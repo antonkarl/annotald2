@@ -10,7 +10,7 @@ save shows up in a diff only where something was edited (or an ID changed).
 Changed trees are written in the file's own layout:
 
 - **CorpusSearch layout:** daughters that are all words share a line. The
-  output is byte for byte what CorpusSearch 2.003.04 writes (`nothing.q`).
+  output is byte for byte what CorpusSearch 2.003.04 writes.
 - **Expanded layout:** every daughter on its own line, as Annotald 1.x
   wrote it.
 

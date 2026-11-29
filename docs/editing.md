@@ -25,8 +25,8 @@ the node and keeps its daughters.
 ## Splitting and merging trees
 
 - **Split:** select a tree's first or last daughter, then right-click the
-  grey area between the trees: the daughter becomes a tree of its own. With
-  two sisters selected at the start or end of a tree, each of them and
+  area between and around the trees: the daughter becomes a tree of its own. 
+  With two sisters selected at the start or end of a tree, each of them and
   those between becomes a tree of its own.
 - Deleting a tree's top node (`d`), such as an `IP-MAT` over two conjoined
   clauses, splits the tree into one tree per daughter.
