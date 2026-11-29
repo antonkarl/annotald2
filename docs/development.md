@@ -28,6 +28,9 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
   browser
 - `packaging/`: the installers and guides of the download
 - `tools/release.py`: builds the download
+- `treebankstudio/`: Treebank Studio's code, exported from its own
+  repository at a tagged version (`EXPORTED-FROM.txt`). Change it there,
+  not here; each update arrives as one commit, "Treebank Studio X.Y.Z"
 
 ## Tests
 
@@ -47,7 +50,8 @@ python3 tools/release.py
 ```
 
 This builds `dist/annotald-tbs-v<version>.zip`: Annotald's wheel, Treebank
-Studio's wheel (its version is fixed in `tools/release.py`), the installers,
-the guides, the keys page and an example. An existing download is never
+Studio's wheel (built from `treebankstudio/`, with its own version number),
+the installers, the guides, the keys page and an example. It needs
+[uv](https://docs.astral.sh/uv/). An existing download is never
 overwritten without `--force`. The version is Annotald's, in
 `src/annotald2/__init__.py`.

@@ -5,3 +5,4 @@ dist/
 .venv/
 *.bak
 releases/
+CLAUDE.local.md
