@@ -1,0 +1,302 @@
+// Annotald 2 — tree model: nodes, labels, coindices, serialization.
+// Copyright (c) 2026 Anton Karl Ingason.  GPL-3.0-or-later.
+//
+// The document is a list of tokens.  A token is the unlabeled outermost
+// bracket of a tree, "( (IP-MAT ...) (ID ...))".  Its daughters are the
+// "roots" the annotator works with, plus an optional ID leaf, which is
+// never shown as an editable node and always stays last.
+//
+// A node is {uid, label, text, children, parent, collapsed}.  Leaves have
+// text !== null and no children.
+
+"use strict";
+
+const Model = (() => {
+    let nextUid = 1;
+
+    function node(label, children, text) {
+        const n = {
+            uid: nextUid++,
+            label: label,
+            text: text === undefined ? null : text,
+            children: children || [],
+            parent: null,
+            collapsed: false,
+        };
+        n.children.forEach((c) => (c.parent = n));
+        return n;
+    }
+
+    function token(children) {
+        const t = node("", children);
+        t.isToken = true;
+        return t;
+    }
+
+    // Server JSON: a leaf is [label, "text"], a phrase is [label, [kids]].
+    function fromJSON(j) {
+        if (typeof j[1] === "string") return node(j[0], [], j[1]);
+        return node(j[0], j[1].map(fromJSON));
+    }
+
+    function tokensFromJSON(list) {
+        return list.map((j) => {
+            const t = fromJSON(j);
+            t.isToken = true;
+            return t;
+        });
+    }
+
+    // Deep copy that keeps uids, so a restored snapshot is the "same" tree.
+    function clone(n) {
+        const c = {
+            uid: n.uid,
+            label: n.label,
+            text: n.text,
+            children: n.children.map(clone),
+            parent: null,
+            collapsed: n.collapsed,
+        };
+        if (n.isToken) c.isToken = true;
+        if (n.group !== undefined) c.group = n.group;
+        c.children.forEach((k) => (k.parent = c));
+        return c;
+    }
+
+    // Make `t` take on the content of snapshot `snap` (in place).
+    function restoreInto(t, snap) {
+        const c = clone(snap);
+        t.label = c.label;
+        t.text = c.text;
+        t.collapsed = c.collapsed;
+        t.children = c.children;
+        t.children.forEach((k) => (k.parent = t));
+    }
+
+    // ------------------------------------------------------------------
+    // kinds of nodes
+
+    const isLeaf = (n) => n.text !== null;
+    const isIdNode = (n) => isLeaf(n) && n.label === "ID";
+
+    // Empty categories and comments: not part of the text of the corpus.
+    function isEmptyLeaf(n) {
+        if (!isLeaf(n)) return false;
+        const t = n.text;
+        return (
+            t.startsWith("*") ||
+            t === "0" ||
+            t.startsWith("{") ||
+            n.label.startsWith("CODE")
+        );
+    }
+
+    const isTextLeaf = (n) => isLeaf(n) && !isEmptyLeaf(n) && !isIdNode(n);
+
+    function tokenOf(n) {
+        while (n.parent) n = n.parent;
+        return n;
+    }
+
+    // Daughters other than the ID node.
+    const contentChildren = (n) => n.children.filter((c) => !isIdNode(c));
+
+    function isAncestor(a, b) {
+        // is a a proper ancestor of b?
+        for (let p = b.parent; p; p = p.parent) if (p === a) return true;
+        return false;
+    }
+
+    function walk(n, f) {
+        f(n);
+        n.children.forEach((c) => walk(c, f));
+    }
+
+    function leaves(n) {
+        const out = [];
+        walk(n, (k) => isLeaf(k) && out.push(k));
+        return out;
+    }
+
+    // The words of the corpus text under n (no empty categories, no IDs).
+    function words(n) {
+        return leaves(n)
+            .filter(isTextLeaf)
+            .map((l) => l.text);
+    }
+
+    // Lemmata are written word-lemma (IcePaHC style).
+    function splitLemma(text) {
+        const i = text.lastIndexOf("-");
+        if (i <= 0 || i === text.length - 1) return null;
+        return { word: text.slice(0, i), lemma: text.slice(i + 1) };
+    }
+
+    // ------------------------------------------------------------------
+    // labels: BASE(-DASH)*([-=]INDEX)?
+
+    const LABEL_INDEX = /^(.*[^-=])([-=])(\d+)$/;
+    const TEXT_INDEX = /^(\*[^-]*\*?|\*)-(\d+)$/;
+
+    function splitIndex(label) {
+        const m = LABEL_INDEX.exec(label);
+        if (!m || label === "ID") return { core: label, sep: "", index: null };
+        return { core: m[1], sep: m[2], index: parseInt(m[3], 10) };
+    }
+
+    const coreLabel = (label) => splitIndex(label).core;
+    const baseCat = (label) => coreLabel(label).split("-")[0];
+    const dashTags = (label) => coreLabel(label).split("-").slice(1);
+
+    function withIndex(core, sep, index) {
+        return index === null || index === undefined ? core : core + sep + index;
+    }
+
+    // Index of a node: on its label, or on the text of a trace (*T*-1).
+    function getIndex(n) {
+        const s = splitIndex(n.label);
+        if (s.index !== null) return { index: s.index, sep: s.sep, onText: false };
+        if (isLeaf(n)) {
+            const m = TEXT_INDEX.exec(n.text);
+            if (m) return { index: parseInt(m[2], 10), sep: "-", onText: true };
+        }
+        return null;
+    }
+
+    function removeIndex(n) {
+        const s = splitIndex(n.label);
+        if (s.index !== null) {
+            n.label = s.core;
+        } else if (isLeaf(n)) {
+            const m = TEXT_INDEX.exec(n.text);
+            if (m) n.text = m[1];
+        }
+    }
+
+    function setIndex(n, index, sep) {
+        removeIndex(n);
+        // Traces carry ordinary indices in their text; gapping (=) and all
+        // other nodes carry them on the label. An expletive subject's index
+        // goes on the label too, as the annotation guidelines say:
+        // (NP-SBJ-1 *exp*), not (NP-SBJ *exp*-1).
+        if (sep === "-" && isLeaf(n) && n.text.startsWith("*") && n.text !== "*exp*") {
+            n.text = n.text + "-" + index;
+        } else {
+            n.label = n.label + sep + index;
+        }
+    }
+
+    function maxIndex(n) {
+        let max = 0;
+        walk(n, (k) => {
+            if (isIdNode(k)) return;
+            const i = getIndex(k);
+            if (i) max = Math.max(max, i.index);
+        });
+        return max;
+    }
+
+    // Shift all indices under n by `offset` (used when merging trees).
+    function shiftIndices(n, offset) {
+        walk(n, (k) => {
+            if (isIdNode(k)) return;
+            const s = splitIndex(k.label);
+            if (s.index !== null) k.label = withIndex(s.core, s.sep, s.index + offset);
+            if (isLeaf(k)) {
+                const m = TEXT_INDEX.exec(k.text);
+                if (m) k.text = m[1] + "-" + (parseInt(m[2], 10) + offset);
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // order
+
+    function path(n) {
+        const p = [];
+        while (n.parent) {
+            p.unshift(n.parent.children.indexOf(n));
+            n = n.parent;
+        }
+        return p;
+    }
+
+    // Does a come before b in the document?  (tokenIndex: token -> number)
+    function precedes(a, b, tokenIndex) {
+        const pa = [tokenIndex(tokenOf(a))].concat(path(a));
+        const pb = [tokenIndex(tokenOf(b))].concat(path(b));
+        for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+            if (pa[i] !== pb[i]) return pa[i] < pb[i];
+        }
+        return pa.length < pb.length;
+    }
+
+    // ------------------------------------------------------------------
+    // structure editing primitives (no checks; callers check)
+
+    function detach(n) {
+        const p = n.parent;
+        p.children.splice(p.children.indexOf(n), 1);
+        n.parent = null;
+        return p;
+    }
+
+    function insertAt(parent, i, n) {
+        parent.children.splice(i, 0, n);
+        n.parent = parent;
+    }
+
+    function insertBefore(ref, n) {
+        insertAt(ref.parent, ref.parent.children.indexOf(ref), n);
+    }
+
+    function insertAfter(ref, n) {
+        insertAt(ref.parent, ref.parent.children.indexOf(ref) + 1, n);
+    }
+
+    // Append as last daughter, but keep a token's ID node last.
+    function appendChild(parent, n) {
+        let i = parent.children.length;
+        while (i > 0 && isIdNode(parent.children[i - 1])) i--;
+        insertAt(parent, i, n);
+    }
+
+    // Wrap the sisters a..b (inclusive, in order) in a new node.
+    function wrap(a, b, label) {
+        const p = a.parent;
+        const i = p.children.indexOf(a);
+        const j = p.children.indexOf(b);
+        const kids = p.children.splice(i, j - i + 1);
+        const w = node(label, kids);
+        insertAt(p, i, w);
+        return w;
+    }
+
+    // Replace n by its daughters.
+    function unwrap(n) {
+        const p = n.parent;
+        const i = p.children.indexOf(n);
+        p.children.splice(i, 1, ...n.children);
+        n.children.forEach((c) => (c.parent = p));
+        return n.children;
+    }
+
+    // ------------------------------------------------------------------
+    // serialization (the server re-indents)
+
+    function toBrackets(n) {
+        if (isLeaf(n)) return "(" + n.label + " " + n.text + ")";
+        const inner = n.children.map(toBrackets).join(" ");
+        return n.isToken || n.label === "" ? "( " + inner + ")" : "(" + n.label + " " + inner + ")";
+    }
+
+    return {
+        node, token, fromJSON, tokensFromJSON, clone, restoreInto,
+        isLeaf, isIdNode, isEmptyLeaf, isTextLeaf, tokenOf, contentChildren,
+        isAncestor, walk, leaves, words, splitLemma,
+        splitIndex, coreLabel, baseCat, dashTags, withIndex,
+        getIndex, removeIndex, setIndex, maxIndex, shiftIndices,
+        precedes, detach, insertAt, insertBefore, insertAfter, appendChild,
+        wrap, unwrap, toBrackets,
+    };
+})();

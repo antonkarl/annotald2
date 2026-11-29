@@ -1,0 +1,92 @@
+import unittest
+
+from annotald2.psd import PsdError, format_tree, format_trees, parse
+from annotald2.psd import renumber_indices
+from annotald2.server import tree_json, trees_from_client
+
+SAMPLE = """( (IP-MAT (NP-SBJ (D דער) (N זײגער))
+          (HVP האָט)
+          (IP-SUB (NP-SBJ *con*)
+                  (VBPI drepur-drepa))
+          (NP (CODE {COM:x})
+              (N y))
+          (QTP (N-N sar-sár) (, :-:))
+          (PUNC @…))
+  (ID 1900E-X,.4))
+
+( (CODE {page_num:52}))
+"""
+
+
+class PrintTest(unittest.TestCase):
+    def test_roundtrip_spaces(self):
+        self.assertEqual(format_trees(parse(SAMPLE)), SAMPLE)
+
+    def test_tabs(self):
+        out = format_tree(parse(SAMPLE)[0], tabs=True)
+        self.assertIn("\n\t  (HVP", out)
+        self.assertIn("\n\t\t  (VBPI", out)
+
+    def test_inline_rules(self):
+        out = format_trees(parse(SAMPLE))
+        self.assertIn("(NP-SBJ (D דער) (N זײגער))", out)       # plain words: one line
+        self.assertIn("(IP-SUB (NP-SBJ *con*)\n", out)          # empty category: break
+        self.assertIn("(NP (CODE {COM:x})\n", out)              # CODE with colon: break
+        self.assertIn("(QTP (N-N sar-sár) (, :-:))", out)       # colon in a word: no break
+
+    def test_errors(self):
+        for bad in ["( (X y)", "( (X y)))", "( (X y z))", "( (X y (Z w)))", "word ( (X y))"]:
+            with self.assertRaises(PsdError, msg=bad):
+                parse(bad)
+
+
+class WordCountTest(unittest.TestCase):
+    def test_words(self):
+        from annotald2.psd import word_count
+        cases = [
+            # split words once; punctuation, traces, comments, IDs, line breaks not
+            ("( (IP (NP (N tungur$-tunga) (D $nar-hinn)) (, ,-,) (VBD sá-sjá) (LB |-|) (NP *T*-1) (CODE {COM:x})) (ID a))", 2),
+            ("( (IP (RP אױס>) (VBN <געשלאָגן) (NUM דרײַצן@) (PUNC @…) (C 0) (NUM 15)))", 3),
+            # nothing under a CODE phrase (IcePaHC headings)
+            ("( (CODE (CODE <heading>) (NP (N-N Þjónusta-þjónusta))))", 0),
+            # markup is not a split
+            ("( (IP (N fjár>) (NS-N <dash/>skipti-skipti)))", 2),
+        ]
+        for src, want in cases:
+            self.assertEqual(word_count(parse(src)), want, src)
+
+
+class ClientTest(unittest.TestCase):
+    def client_serialize(self, trees):
+        # What model.js toBrackets() produces.
+        def node(t):
+            if t.is_leaf:
+                return f"({t.label} {t.text})"
+            inner = " ".join(node(c) for c in t.children)
+            return f"( {inner})" if t.label == "" else f"({t.label} {inner})"
+        return "\n\n".join(node(t) for t in trees)
+
+    def test_roundtrip_through_client_format(self):
+        trees = parse(SAMPLE)
+        back = trees_from_client(self.client_serialize(trees))
+        self.assertEqual(format_trees(back), SAMPLE)
+
+    def test_json(self):
+        self.assertEqual(tree_json(parse("( (NP (D a) (N b)) (ID x))")[0]),
+                         ["", [["NP", [["D", "a"], ["N", "b"]]], ["ID", "x"]]])
+
+    def test_rejects_labeled_top(self):
+        with self.assertRaises(PsdError):
+            trees_from_client("(IP (X y))")
+
+
+class RenumberTest(unittest.TestCase):
+    def test_label_order(self):
+        t = parse("( (IP (NP *ICH*-1) (WNP-2 x) (NP *T*-2) (NP-PRN-1 y) (ADVP *T*-7)) (ID A,.1))")[0]
+        renumber_indices(t)
+        self.assertEqual(format_tree(t).replace("\n", " "),
+                         format_tree(parse("( (IP (NP *ICH*-2) (WNP-1 x) (NP *T*-1) (NP-PRN-2 y) (ADVP *T*-7)) (ID A,.1))")[0]).replace("\n", " "))
+
+
+if __name__ == "__main__":
+    unittest.main()

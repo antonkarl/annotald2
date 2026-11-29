@@ -1,0 +1,81 @@
+# Annotald 2
+
+Annotald is a keyboard-driven editor for Penn-style phrase-structure
+treebanks: `.psd` files, the labeled bracketing of the Penn parsed corpora
+of historical English, IcePaHC and their relatives. It runs in your browser,
+on your own computer, and shows the trees as text: labels and words,
+indented, edited with one key per operation.
+
+Annotald 2 works together with **Treebank Studio**, a search engine for
+these corpora with the PaCQL query language. The download installs both.
+
+- **Fast, keyboard-first editing.** Label keys cycle through a project's
+  labels, one key inserts a trace or coindexes two nodes, and a right-click
+  moves a node. Settings files written for Annotald 1.x work unchanged.
+- **The text is safe.** No edit can change or reorder the words of the
+  corpus. Saving checks the bracketing first, keeps the previous version,
+  and rewrites only the trees you changed, so a `git diff` shows just your
+  edits.
+- **Live checks.** A project's sanity checks, written as PaCQL queries, run
+  on the trees as you edit, unsaved. Problems are marked in the tree and
+  listed at the side.
+- **Edit what a query finds.** Give a query and a folder: Annotald opens only
+  the trees with a match, from all the files, and saving writes each tree
+  back into its own file.
+- **Files as CorpusSearch writes them.** Changed trees keep the file's
+  layout, byte for byte what CorpusSearch writes, and tree IDs are kept
+  right when trees are split or merged.
+
+## Install
+
+Download `annotald-tbs-v<version>.zip` from the
+[releases](../../releases), unzip it, and run the installer for your system:
+
+- **Windows:** double-click `install-windows.cmd`.
+- **Linux and macOS:** `sh install-linux-mac.sh` in a terminal.
+
+The installer uses [uv](https://docs.astral.sh/uv/), which brings its own
+Python, so nothing else is needed. `annotald-guide.html` in the download
+takes you from there.
+
+## A first file
+
+```bash
+annotald2 mytext.psd
+```
+
+Annotald opens the file in your browser. Save with Ctrl-S; stop Annotald
+with Ctrl-C in the terminal. Checks and settings for a corpus go in an
+`annotald.toml` at the top of its folder (see
+[configuration](docs/configuration.md)).
+
+## Documentation
+
+- [Editing](docs/editing.md): selecting, moving, splitting and merging,
+  coindexing, saving. The default keys are listed in the download's
+  `annotald-keys.html` ([source](packaging/annotald-keys.html))
+- [Checks and queries](docs/checks-and-queries.md)
+- [Configuration](docs/configuration.md): options, settings files,
+  `annotald.toml`
+- [File format](docs/file-format.md): layout, tree IDs, comments
+- [Development](docs/development.md): running from a checkout, tests,
+  building the download
+
+## From a checkout
+
+Annotald needs Python 3.11 or newer and nothing else:
+
+```bash
+./annotald2 mytext.psd
+```
+
+Checks and query mode need Treebank Studio (`--tbs`, see
+[configuration](docs/configuration.md)).
+
+## Licence
+
+Annotald 2 is free software under the GNU General Public License, version 3
+or later ([LICENSE](LICENSE)). Copyright © 2026 Anton Karl Ingason.
+
+Annotald began as the annotation tool of the Icelandic Parsed Historical
+Corpus (IcePaHC). Annotald 2 is a new line of development from that version.

@@ -1,0 +1,3 @@
+# Clause with a finite verb but no subject
+@IP-MAT|IP-SUB idoms VBD|VBP|HVD|HVP|BED|BEP|MD
+IP-MAT|IP-SUB !idoms NP-SBJ.*

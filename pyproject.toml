@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "annotald2"
+dynamic = ["version"]
+description = "Annotald: efficient annotation of Penn-style phrase-structure treebanks"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Anton Karl Ingason" }]
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.scripts]
+annotald2 = "annotald2.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "annotald2.__version__" }
+
+[tool.setuptools.package-data]
+annotald2 = ["default_settings.js", "static/**/*"]

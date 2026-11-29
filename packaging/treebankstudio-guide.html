@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treebank Studio guide</title>
+<style>
+  :root {
+    --page: #d2b48c; --edit: #feedd5; --edit-border: #857259; --surface: #fef6ea;
+    --ink: #1d1b18; --muted: #6f6150; --accent: #4682b4;
+    --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+    --mono: ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 var(--sans); }
+  main { max-width: 820px; margin: 24px auto; padding: 24px 32px 36px; background: var(--edit); border: 1px solid var(--edit-border); }
+  h1 { font-size: 26px; margin: 0 0 4px; font-weight: 650; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  h2 { font-size: 19px; margin: 30px 0 8px; font-weight: 650; }
+  p, li { margin: 6px 0; }
+  ul { padding-left: 22px; }
+  a { color: var(--accent); }
+  code { font: 14px var(--mono); }
+  pre { background: var(--surface); border: 1px solid var(--edit-border); border-radius: 8px; padding: 10px 14px; overflow-x: auto; }
+  pre code { font-size: 14px; }
+  .note { color: var(--muted); font-size: 14.5px; }
+  @media (max-width: 640px) { main { margin: 0; padding: 16px; border-left: none; border-right: none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Treebank Studio on your computer</h1>
+<p class="sub">Treebank Studio {TBS_VERSION}, installed with Annotald {ANNOTALD_VERSION}</p>
+
+<p>Treebank Studio searches Penn-style parsed corpora (<code>.psd</code> files) with PaCQL, the query language of
+<a href="https://treebankstudio.org">treebankstudio.org</a>. This version runs on your own computer: it reads your
+corpora where they are, and works without a network. Annotald uses it for checks and queries; you can also
+search whole corpora with it, as below. The installer of this download installs it (see
+<code>annotald-guide.html</code>). It has two commands, <code>treebankstudio</code> and the short <code>tbs</code>.</p>
+
+<h2>Add a corpus</h2>
+<p>A corpus is a folder of <code>.psd</code> files:</p>
+<pre><code>treebankstudio corpus add ~/corpora/mycorpus --name "My corpus" --id mycorpus</code></pre>
+<p>This takes a few seconds. It writes two files into the folder, both plain text that you may edit and keep
+with the corpus:</p>
+<ul>
+  <li><code>treebankstudio.toml</code>: which label holds the tree IDs, which labels are punctuation and codes,
+  whether words have lemmas;</li>
+  <li><code>texts.tsv</code>: one row per file, with a text id, year and genre where the file names show them.
+  Add columns (author, dialect …) in a spreadsheet: queries can use them.</li>
+</ul>
+<p>It also builds the search index and reports what it noticed, such as trees without an ID.</p>
+
+<h2>Search</h2>
+<pre><code>treebankstudio</code></pre>
+<p>starts Treebank Studio, or finds it if it is already running, and opens it in your browser. It runs in the
+background: you can close the terminal and the tab. It stops by itself after 30 minutes with nothing open, or
+with <code>treebankstudio stop</code>; <code>treebankstudio status</code> says whether it is running. The page's
+menu has the documentation: a tutorial, the reference, and pages on relations, logical operations, searching for
+words and coming from CorpusSearch. The <strong>Corpora</strong> page lists your corpora and the state of each
+index.</p>
+
+<h2>Rebuild after changes</h2>
+<p>When trees are corrected, files added or <code>texts.tsv</code> edited:</p>
+<pre><code>treebankstudio corpus reindex mycorpus
+treebankstudio corpus reindex all</code></pre>
+<p>A running Treebank Studio picks up the rebuilt index by itself. (Annotald's checks and query mode read the
+files directly, so they never need this.)</p>
+<pre><code>treebankstudio corpus list              # your corpora
+treebankstudio corpus remove mycorpus   # forget it; its files stay</code></pre>
+
+<h2>Checks from the command line</h2>
+<pre><code>treebankstudio check --checks checks -m checks/format.toml texts/*.psd</code></pre>
+<p>runs a folder of checks, the same ones Annotald runs, on whole files: one line per problem.</p>
+
+<h2>The Penn Parsed Corpora of Historical English</h2>
+<p>Treebank Studio recognizes PPCME2 (release 4), PPCEME (release 3) and PPCMBE2 (release 1) in your own copy
+of the PPCHE. Give it the folder that holds them:</p>
+<pre><code>treebankstudio corpus add /path/to/ppche4</code></pre>
+<p>It adds all three, with text attributes from each release's information pages, and writes nothing into that
+folder. The indexes stay on your computer, for your own use under the corpora's licence.</p>
+
+<h2>Where things are</h2>
+<ul>
+  <li>Indexes and the list of your corpora: <code>~/.local/share/treebankstudio/</code> (macOS:
+  <code>~/Library/Application Support/TreebankStudio/</code>; Windows: <code>%LOCALAPPDATA%\TreebankStudio</code>).
+  Somewhere else: set <code>TBS_HOME</code>.</li>
+  <li>Your corpora stay where they are; only the two files <code>corpus add</code> writes are added.</li>
+</ul>
+
+<h2>If something goes wrong</h2>
+<ul>
+  <li><em>It does not start:</em> <code>treebankstudio status</code>; the messages are in <code>logs/server.log</code>
+  in Treebank Studio's folder (above).</li>
+  <li><em>The page says it belongs to the user who started it:</em> open it with the command
+  <code>treebankstudio</code>, not from a bookmark (its address changes each time).</li>
+  <li><em>A corpus is missing:</em> <code>treebankstudio corpus list</code>; if it says "index missing", reindex
+  it. After an update, Treebank Studio may ask you once to run <code>treebankstudio corpus reindex all</code>.</li>
+  <li><em>A corpus folder was moved:</em> <code>corpus remove</code> it and <code>corpus add</code> it from its new
+  place.</li>
+  <li><em>Labels are read wrongly</em> (punctuation counted as words, say): fix <code>treebankstudio.toml</code> in
+  the corpus folder and reindex.</li>
+</ul>
+
+<p class="note">Treebank Studio is free software under the GNU General Public License, version 3 or later.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,53 @@
+# Development
+
+## Running from a checkout
+
+```bash
+./annotald2 mytext.psd
+```
+
+Annotald needs Python 3.11 or newer and no other packages: its server is
+the standard library's. For checks and query mode, point it at Treebank
+Studio with `--tbs` (a command, or a source checkout run through `uv`).
+
+## Layout
+
+- `src/annotald2/psd.py`: the parser and the CorpusSearch-style printer
+- `src/annotald2/server.py`: the local HTTP server, documents and saving
+- `src/annotald2/ids.py`: tree IDs
+- `src/annotald2/checks.py`: runs a project's checks through Treebank
+  Studio's `check-server`
+- `src/annotald2/query.py`: editing the trees a query finds, across files
+- `src/annotald2/config.py`: config files
+- `src/annotald2/tips.py`: corpus tips (experimental, not available yet:
+  how a reference corpus analyses the selected words)
+- `src/annotald2/default_settings.js`: the built-in keys
+- `src/annotald2/static/model.js`: the tree model, labels, coindices
+- `src/annotald2/static/annotald.js`: the editor, commands, the settings API
+- `tests/`: unit tests; `tests/browser/`: tests of the editor in a headless
+  browser
+- `packaging/`: the installers and guides of the download
+- `tools/release.py`: builds the download
+
+## Tests
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests
+python3 tests/browser/run.py      # also run_query.py, run_paging.py, run_toggles.py, run_tips.py
+```
+
+The browser tests need Chrome, Chromium or Edge. They drive the editor with
+synthetic events and read the page; a stand-in for Treebank Studio
+(`tests/fixtures/fake_tbs.py`) answers their checks and queries.
+
+## Building the download
+
+```bash
+python3 tools/release.py
+```
+
+This builds `dist/annotald-tbs-v<version>.zip`: Annotald's wheel, Treebank
+Studio's wheel (its version is fixed in `tools/release.py`), the installers,
+the guides, the keys page and an example. An existing download is never
+overwritten without `--force`. The version is Annotald's, in
+`src/annotald2/__init__.py`.

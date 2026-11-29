@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotald 2 keys</title>
+<style>
+  :root {
+    --page: #d2b48c;
+    --edit: #feedd5;
+    --edit-border: #857259;
+    --surface: #fef6ea;
+    --ink: #1d1b18;
+    --muted: #6f6150;
+    --accent: #4682b4;
+    --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+    --mono: ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.5 var(--sans);
+  }
+  main {
+    max-width: 1040px;
+    margin: 24px auto;
+    padding: 24px 28px 32px;
+    background: var(--edit);
+    border: 1px solid var(--edit-border);
+  }
+  h1 { font-size: 24px; margin: 0 0 4px; font-weight: 650; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; font-weight: 650; }
+  p { margin: 6px 0; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--edit-border);
+    border-radius: 8px;
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 12px; border-bottom: 1px solid #ead7b9; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 650; background: #f9ead2; }
+  tr:last-child td { border-bottom: none; }
+  td.key { white-space: nowrap; width: 1%; }
+  kbd {
+    display: inline-block;
+    min-width: 1.6em;
+    padding: 1px 6px;
+    font: 600 13px var(--mono);
+    text-align: center;
+    background: #fff;
+    border: 1px solid #b9a383;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+  }
+  code { font: 13px var(--mono); }
+  .note { color: var(--muted); font-size: 13.5px; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  @media (max-width: 640px) {
+    main { margin: 0; padding: 16px; border-left: none; border-right: none; }
+    th, td { padding: 6px 8px; }
+  }
+</style>
+</head>
+<body>
+<main>
+<h1>Annotald 2: the default keys</h1>
+<p class="sub">Annotald's built-in keys (those of the IcePaHC project). A project's settings file can
+change any of them; see <code>default_settings.js</code> in Annotald's source for the file to start from.</p>
+
+<p class="note">A label key cycles through its list. On a label that is not in the list it starts at the
+list's first label, keeping only the coindex (<code>NP-SBJ</code> with <kbd>2</kbd> gives <code>NP</code>;
+<code>NP-SBJ-3</code> gives <code>NP-3</code>).</p>
+
+<h2>Keys from the settings</h2>
+<div class="card">
+<table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td class="key"><kbd>a</kbd> <kbd>b</kbd></td><td>Insert a leaf after / before the selection (with two nodes selected: a trace)</td></tr>
+<tr><td class="key"><kbd>e</kbd></td><td><code>CP-ADV</code>, <code>CP-CMP</code></td></tr>
+<tr><td class="key"><kbd>r</kbd></td><td><code>CP-REL</code>, <code>CP-FRL</code>, <code>CP-CAR</code>, <code>CP-CLF</code></td></tr>
+<tr><td class="key"><kbd>s</kbd></td><td><code>IP-SUB</code>, <code>IP-MAT</code>, <code>IP-IMP</code></td></tr>
+<tr><td class="key"><kbd>v</kbd></td><td><code>IP-SMC</code>, <code>IP-INF</code>, <code>IP-INF-PRP</code></td></tr>
+<tr><td class="key"><kbd>t</kbd></td><td><code>CP-THT</code>, <code>CP-THT-PRN</code>, <code>CP-DEG</code>, <code>CP-QUE</code></td></tr>
+<tr><td class="key"><kbd>g</kbd></td><td><code>ADJP</code>, <code>ADJP-SPR</code>, <code>NP-MSR</code>, <code>QP</code></td></tr>
+<tr><td class="key"><kbd>f</kbd></td><td><code>PP</code>, <code>ADVP</code>, <code>ADVP-TMP</code>, <code>ADVP-LOC</code>, <code>ADVP-DIR</code></td></tr>
+<tr><td class="key"><kbd>2</kbd></td><td><code>NP</code>, <code>NP-PRN</code>, <code>NP-POS</code>, <code>NP-COM</code></td></tr>
+<tr><td class="key"><kbd>w</kbd></td><td><code>NP-SBJ</code>, <code>NP-OB1</code>, <code>NP-OB2</code>, <code>NP-PRD</code></td></tr>
+<tr><td class="key"><kbd>q</kbd></td><td><code>CONJP</code>, <code>ALSO</code>, <code>FP</code></td></tr>
+<tr><td class="key"><kbd>x</kbd> / <kbd>X</kbd></td><td>Wrap the selection in an <code>XP</code> / relabel to <code>XP</code></td></tr>
+<tr><td class="key"><kbd>4</kbd> / <kbd>5</kbd></td><td>Toggle <code>-PRN</code> / <code>-SPE</code></td></tr>
+<tr><td class="key"><kbd>c</kbd></td><td>Coindex the two selected nodes. Pressed again: <code>=</code> on the later (or more deeply embedded) node, then on the earlier, then on both, then no index. A trace gets its index on its text (<code>*T*-1</code>), an expletive on its label (<code>NP-SBJ-1 *exp*</code>). One node selected: remove its index.</td></tr>
+<tr><td class="key"><kbd>C</kbd></td><td>Collapse a node (or expand it again)</td></tr>
+<tr><td class="key"><kbd>@</kbd></td><td>Split a word (shift-2)</td></tr>
+<tr><td class="key"><kbd>d</kbd></td><td>Delete a node. Of words, only empty categories and comments; a tree's top node splits the tree</td></tr>
+<tr><td class="key"><kbd>l</kbd></td><td>Edit a label (and an empty category's text; comments get their own editor)</td></tr>
+<tr><td class="key"><kbd>z</kbd> / <kbd>y</kbd></td><td>Undo / redo</td></tr>
+<tr><td class="key"><kbd>space</kbd></td><td>Clear the selection</td></tr>
+<tr><td class="key"><kbd>`</kbd></td><td>Show or hide lemmas</td></tr>
+<tr><td class="key"><kbd>/</kbd></td><td>Search (a regular expression, on labels, words or lemmas)</td></tr>
+<tr><td class="key"><kbd>n</kbd></td><td>Next problem found by the checks</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Keys that work everywhere</h2>
+<div class="card">
+<table>
+<tbody>
+<tr><td class="key"><kbd>Ctrl</kbd>-<kbd>S</kbd></td><td>Save</td></tr>
+<tr><td class="key"><kbd>Esc</kbd></td><td>Close a menu or a dialog; give up a label edit</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>The mouse</h2>
+<div class="card">
+<table>
+<tbody>
+<tr><td class="key">Click</td><td>Select a node; a second click selects a second node (also in another tree). Clicking a selected node unselects it.</td></tr>
+<tr><td class="key"><kbd>Ctrl</kbd>-click</td><td>An <code>XP</code> over the clicked node; with one node selected, over the span from it to the clicked sister</td></tr>
+<tr><td class="key">Right-click a node</td><td>Move the selected node (or two sisters and what lies between them) there. With the top nodes of two trees selected: move both trees, and any between them, into it. With nothing selected: the label menu.</td></tr>
+<tr><td class="key">Right-click the background</td><td>Split the tree: the selected first or last daughter (or several sisters, each) becomes a tree of its own</td></tr>
+<tr><td class="key">Drag over words</td><td>Select the words' text, to copy (<kbd>Ctrl</kbd>-<kbd>C</kbd>); lemmas are left out</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Changing the keys</h2>
+<p>Keys, label lists and menus come from a project's settings file (JavaScript, as in Annotald 1.x):
+<code>addCommand({keycode: 87}, setLabel, ["NP-SBJ", "NP-OB1"])</code> binds <kbd>w</kbd>. Several settings
+files can be given; a later one (for example your own, listed after the project's in
+<code>annotald.toml</code>) overrides an earlier one. Settings files written for Annotald 1.x work unchanged.</p>
+</main>
+</body>
+</html>

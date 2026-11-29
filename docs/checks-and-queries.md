@@ -1,0 +1,78 @@
+# Checks and queries
+
+Both use Treebank Studio and its query language, PaCQL. Treebank Studio's
+own documentation (in its search page's menu) describes PaCQL; a query that
+works in a search works as a check.
+
+## Checks
+
+A project can keep **checks**: queries for things its guidelines rule out,
+such as a clause with two subjects or a relative clause without a gap.
+
+- A checks folder holds one `.pacql` file per check. The file name is the
+  check's name, and the first line starting with `# ` describes it. `@`
+  marks the node that gets the red frame:
+
+  ```
+  # Two subjects in one clause
+  IP.* idoms @[1]NP-SBJ.*
+  IP.* idoms [2]NP-SBJ.*
+  [1]NP-SBJ.* prec [2]NP-SBJ.*
+  ```
+
+  (`[1]` and `[2]` name two different nodes; the last line flags each such
+  clause once.)
+
+- Annotald runs every check on the trees as they are in the browser,
+  unsaved, about half a second after each edit. A file of a few hundred
+  trees takes well under a second.
+- Flagged nodes get a **red frame and the check's name**. The side panel
+  lists the problems; click one to go to it, or use **Next problem** (`n`).
+  The problem you are on has its note in dark red and bold, with ▶, and
+  **Current** brings it back into view.
+- The checkbox in front of "Checks" turns them off and on.
+- Checks in a subfolder `inactive/` are not run.
+
+Definitions shared by several checks go in a `.def` file, used with
+`define: myproject.def` at the top of a check.
+
+The same checks run on whole files from the command line, one line per
+problem:
+
+```bash
+treebankstudio check --checks checks -m checks/format.toml texts/*.psd
+```
+
+`checks/format.toml` is the corpus's format settings (its punctuation and
+CODE labels, the ID label, lemmas), so that a check means what the same
+query means in a search. `treebankstudio corpus add` writes one for a corpus.
+
+Checks written for CorpusSearch can be translated to PaCQL by hand, one by
+one; `tools/cs_to_pacql.py` has helpers for label patterns and definitions.
+
+## Editing what a query finds
+
+```bash
+annotald2 --query checks/missing-subject.pacql texts/
+annotald2 --query 'IP-SUB idoms @NP-SBJ\nNP-SBJ idoms PRO' texts/ more-texts/
+```
+
+Annotald searches all `.psd` files in the folders (or files) you give and
+opens only the trees with a match. The query is a `.pacql` file or the query
+itself, with `\n` between lines.
+
+- Each tree has its file and tree number above it, and the node the query
+  found is highlighted. **Next match** goes from match to match (a
+  settings file can bind it to a key: `nextQueryMatch`).
+- Saving writes each tree back into its own file. Files you did not edit
+  are not touched.
+- A tree can be split (the new tree stays next to it in its file), but not
+  merged with a tree from another place.
+- The list is made when Annotald starts. To see what is left after a round
+  of corrections, start it again.
+
+A check as the query gives one list of every tree with that problem, across
+the whole corpus: a quick way to work through one kind of error.
+
+The search reads the files as they are, so no index needs to be up to date.
+For the 73,000 trees of IcePaHC it takes about 20 seconds.

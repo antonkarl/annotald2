@@ -1,0 +1,425 @@
+// Browser tests: injected into the page by run.py (annotald2 --inject-js).
+// Drives the UI with synthetic mouse and key events and writes PASS/FAIL
+// lines into a pre element with id "results".
+(async () => {
+    const R = [];
+    const ok = (c, name) => R.push((c ? "PASS " : "FAIL ") + name);
+    const all = () => { const o = []; A2.tokens.forEach((t) => Model.walk(t, (n) => o.push(n))); return o; };
+    const find = (label, text) => all().find((n) => n.label === label && (text === undefined || n.text === text || (n.children[0] && n.children[0].text === text)));
+    const el = (n) => A2.elOfUid.get(n.uid);
+    const click = (n, o) => el(n).dispatchEvent(new MouseEvent("mousedown", Object.assign({ bubbles: true, button: 0 }, o || {})));
+    const rclick = (n) => (n ? el(n) : document.getElementById("sn0")).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 2 }));
+    const key = (code, o) => document.dispatchEvent(new KeyboardEvent("keydown", Object.assign({ bubbles: true, keyCode: code }, o || {})));
+    const doc = () => A2.tokens.map(Model.toBrackets).join("\n");
+    const original = doc();
+    const step = (name, f) => { try { f(); } catch (e) { ok(false, name + " threw " + e); } };
+
+    step("no Lemmas checkbox unless configured", () => {
+        ok(document.getElementById("lemmatoggle").style.display === "none", "Lemmas checkbox hidden by default");
+        ok(!document.body.classList.contains("hidelemmata"), "lemmas shown");
+    });
+
+    step("select + setLabel + undo", () => {
+        const np = find("NP-SBJ", "דער");
+        click(np);
+        ok(A2.start === np, "click selects");
+        key(87);
+        ok(np.label === "NP-OB1", "w cycles NP-SBJ -> NP-OB1");
+        key(90);
+        ok(find("NP-SBJ", "דער") !== undefined, "z undoes");
+        ok(doc() === original, "document back to original");
+    });
+
+    step("extensions", () => {
+        key(32);
+        let np = find("NP-SBJ", "דער");
+        click(np);
+        key(52);
+        ok(np.label === "NP-SBJ-PRN", "4 adds -PRN: " + np.label);
+        key(52);
+        ok(np.label === "NP-SBJ", "4 again removes it");
+        key(53);
+        key(87);
+        ok(np.label === "NP-SBJ", "a label not in the key's list (NP-SBJ-SPE) gives the list's first, as in 1.x: " + np.label);
+        key(90); key(90); key(90); key(90);
+        ok(doc() === original, "undo all");
+        // NP-SBJ with the NP key gives NP, not NP-PRN-SBJ, NP-POS-SBJ ...
+        np = find("NP-SBJ", "דער");
+        key(32);
+        click(np);
+        const NPKEY = ["NP", "NP-PRN", "NP-POS", "NP-COM"]; // the 2 key's list (IcePaHC)
+        setLabel(NPKEY);
+        ok(np.label === "NP", "NP-SBJ, then 2: NP (" + np.label + ")");
+        setLabel(NPKEY);
+        ok(np.label === "NP-PRN", "2 again: the next in the list (" + np.label + ")");
+        ok(cycleLabel("NP-SBJ-3", ["NP", "NP-PRN"]) === "NP-3" && cycleLabel("NP-PRN=2", ["NP", "NP-PRN"]) === "NP=2",
+           "the index is kept: NP-SBJ-3 -> NP-3, NP-PRN=2 -> NP=2");
+        key(90); key(90);
+        ok(doc() === original, "undo");
+    });
+
+    step("makeNode + pruneNode", () => {
+        key(32);
+        click(find("HVP"));
+        click(find("VBN"));
+        key(88);
+        const xp = A2.start;
+        ok(xp && xp.label === "XP" && xp.children.length === 2, "x wraps two sisters in XP");
+        key(68);
+        ok(doc() === original, "d removes the XP again");
+    });
+
+    step("deleting a tree's top node splits it", () => {
+        key(32);
+        const n0 = A2.tokens.length;
+        const top = all().find((n) => n.label === "IP-MAT" && Model.words(n).join(" ").startsWith("I saw"));
+        const tok = Model.tokenOf(top);
+        const i = A2.tokens.indexOf(tok);
+        const kids = top.children.slice();
+        click(top);
+        key(68);
+        ok(A2.tokens.length === n0 + kids.length - 1, "one tree per daughter: " + (A2.tokens.length - n0 + 1));
+        ok(A2.tokens[i] === tok && tok.children[0] === kids[0] && tok.children.some(Model.isIdNode),
+           "the first daughter keeps the tree's place and ID");
+        ok(kids.slice(1).every((k, j) => A2.tokens[i + 1 + j].children[0] === k && A2.tokens[i + 1 + j].children.length === 1),
+           "the others follow, each a tree of its own");
+        ok(A2.start === kids[0], "the first daughter is selected");
+        key(90);
+        ok(doc() === original, "undo puts the tree back together");
+        key(32);
+    });
+
+    step("ctrl-click", () => {
+        key(32);
+        const vbn = find("VBN");
+        click(vbn, { ctrlKey: true });
+        ok(vbn.parent.label === "XP" && vbn.parent.children.length === 1, "ctrl-click with nothing selected: XP over the node");
+        key(90);
+        key(32);
+        const hvp = find("HVP");
+        const ob = find("NP-OB1", undefined);
+        click(hvp);
+        click(ob, { ctrlKey: true });
+        const xp = hvp.parent;
+        ok(xp.label === "XP" && xp.children[0] === hvp && xp.children[xp.children.length - 1] === ob && xp.children.length === 3,
+           "ctrl-click a sister with one node selected: XP from the first to the second, " + (xp.children.length) + " daughters");
+        ok(A2.start === xp && !A2.end, "the new XP is selected");
+        key(90);
+        ok(doc() === original, "undo");
+        key(32);
+        click(find("HVP"));
+        click(find("D", "דער"), { ctrlKey: true });
+        ok(doc() === original, "not sisters: nothing made");
+        key(32);
+    });
+
+    step("text-preserving moves", () => {
+        key(32);
+        click(find("PUNC", "."));
+        rclick(find("NP-SBJ", "דער"));
+        ok(doc() === original, "moving . into an earlier NP is refused");
+        const before = A2.tokens.length;
+        key(32);
+        click(find("CONJ", "and"));
+        rclick(null);
+        ok(A2.tokens.length === before + 1, "first daughter moved to the file: tree split");
+        const conjToken = A2.tokens.find((t) => t.children[0].label === "CONJ");
+        ok(conjToken && conjToken.children.length === 1, "split-off token has no ID");
+        click(find("CONJ", "and"));
+        rclick(find("IP-MAT", undefined) && all().find((n) => n.label === "IP-MAT" && Model.words(n).join(" ") === "he ran ."));
+        ok(A2.tokens.length === before, "moved back: trees merged");
+        ok(doc() === original, "merged tree equals the original");
+    });
+
+    step("two sisters moved out to the file", () => {
+        // two IP-MATs (or other sisters) moved out of their tree together
+        // stayed in one wrapper; each must become a tree of its own
+        key(32);
+        const ip = all().find((n) => n.label === "IP-MAT" && Model.words(n).join(" ") === "and he ran .");
+        const tok = Model.tokenOf(ip);
+        const at = A2.tokens.indexOf(tok);
+        const n0 = A2.tokens.length;
+        const words0 = A2.tokens.flatMap(Model.words).join(" ");
+        click(ip.children[0]);
+        click(ip.children[1]); // CONJ and NP-SBJ, the first two daughters
+        rclick(null);
+        const t1 = A2.tokens[at], t2 = A2.tokens[at + 1];
+        ok(A2.tokens.length === n0 + 2, "two trees split off: " + n0 + " -> " + A2.tokens.length);
+        ok(Model.contentChildren(t1).length === 1 && t1.children[0].label === "CONJ" &&
+           Model.contentChildren(t2).length === 1 && t2.children[0].label === "NP-SBJ",
+           "each moved node is a tree of its own, in order");
+        ok(A2.tokens[at + 2] === tok && Model.contentChildren(tok)[0].label === "IP-MAT", "the rest stays in its tree");
+        ok(A2.elOfToken.get(t1) && A2.elOfToken.get(t2) && A2.elOfToken.get(t1) !== A2.elOfToken.get(t2),
+           "drawn as two trees");
+        ok(A2.tokens.flatMap(Model.words).join(" ") === words0, "the words, in order, are unchanged");
+        key(90);
+        ok(doc() === original, "undo: back to one tree");
+        // the last two daughters: after the tree
+        const ip2 = all().find((n) => n.label === "IP-MAT" && Model.words(n).join(" ") === "and he ran .");
+        const tok2 = Model.tokenOf(ip2);
+        const at2 = A2.tokens.indexOf(tok2);
+        key(32);
+        const kids = Model.contentChildren(ip2);
+        click(kids[kids.length - 2]);
+        click(kids[kids.length - 1]); // VBD and PUNC
+        rclick(null);
+        ok(A2.tokens.length === n0 + 2 && A2.tokens[at2] === tok2 &&
+           A2.tokens[at2 + 1].children[0].label === "VBD" && A2.tokens[at2 + 2].children[0].label === "PUNC",
+           "the last two daughters: two trees after it");
+        key(90);
+        ok(doc() === original, "undo again");
+        key(32);
+    });
+
+    step("two whole trees moved into another tree", () => {
+        // select two trees' top nodes (IP-MATs that are trees of their
+        // own) and move both into another IP-MAT; before, only one moved
+        key(32);
+        const n0 = A2.tokens.length;
+        const words0 = A2.tokens.flatMap(Model.words).join(" ");
+        const top = (i) => Model.contentChildren(A2.tokens[i])[0];
+        const [r1, r2] = [top(1), top(2)]; // the CODE-only tree and "I saw the man who left ."
+        click(r1);
+        click(r2);
+        ok(A2.start === r1 && A2.end === r2, "two trees' top nodes selected");
+        rclick(top(0)); // into the IP-MAT of the tree before them
+        const ip0 = top(0);
+        const kids = Model.contentChildren(ip0);
+        ok(A2.tokens.length === n0 - 2, "both trees moved: " + n0 + " -> " + A2.tokens.length + " trees");
+        ok(kids[kids.length - 2] === r1 && kids[kids.length - 1] === r2, "at the end of the earlier tree, in order");
+        ok(A2.tokens.flatMap(Model.words).join(" ") === words0, "the words, in order, are unchanged");
+        key(90);
+        ok(doc() === original, "undo: both trees back");
+        // into a later tree: at its start
+        const [s1, s2] = [top(1), top(2)];
+        key(32);
+        click(s1);
+        click(s2);
+        rclick(top(3));
+        const k3 = Model.contentChildren(Model.contentChildren(A2.tokens[1])[0]);
+        ok(A2.tokens.length === n0 - 2 && k3[0] === s1 && k3[1] === s2, "into a later tree: at its start, in order");
+        ok(A2.tokens.flatMap(Model.words).join(" ") === words0, "the words, in order, are unchanged");
+        key(90);
+        ok(doc() === original, "undo again");
+        // out to the file: they are trees already
+        key(32);
+        click(top(1));
+        click(top(2));
+        rclick(null);
+        ok(doc() === original, "right-clicking the file with two trees selected: nothing to do");
+        key(32);
+    });
+
+    step("CODE-only trees merge into neighbours", () => {
+        const code = find("CODE", "{page_num:1}");
+        const n0 = A2.tokens.length;
+        const next = A2.tokens[A2.tokens.indexOf(Model.tokenOf(code)) + 1].children[0];
+        const prev = A2.tokens[A2.tokens.indexOf(Model.tokenOf(code)) - 1].children[0];
+        key(32);
+        click(code);
+        rclick(next);
+        ok(A2.tokens.length === n0 - 1 && next.children[0] === code, "CODE tree moved into the next tree as first daughter");
+        key(90);
+        key(32);
+        click(find("CODE", "{page_num:1}"));
+        rclick(prev);
+        ok(A2.tokens.length === n0 - 1 && prev.children[prev.children.length - 1].text === "{page_num:1}", "CODE tree moved into the previous tree as last daughter");
+        key(90);
+        ok(doc() === original, "undo both merges");
+    });
+
+    step("leaves and traces", () => {
+        key(32);
+        click(find("NP-SBJ", "he"));
+        key(66);
+        const leaf = A2.start;
+        ok(leaf && leaf.label === "NP-SBJ" && leaf.text === "*con*", "b makes (NP-SBJ *con*)");
+        key(68);
+        ok(doc() === original, "d deletes the empty leaf");
+        key(32);
+        click(find("VBD", "left"));
+        click(find("WNP-1"));
+        key(65);
+        const t = A2.start;
+        ok(t && t.label === "NP" && t.text === "*T*-1", "a after VBD with WNP-1 selected makes (NP *T*-1): " + (t && t.label + " " + t.text));
+        key(90);
+        ok(doc() === original, "undo trace");
+        key(32);
+        click(find("VBD", "saw"));
+        key(68);
+        ok(doc() === original, "words cannot be deleted");
+    });
+
+    step("coindexing", () => {
+        key(32);
+        const a = find("NP-SBJ", "I");
+        const b = all().find((n) => n.label === "NP-OB1" && Model.words(n).includes("man"));
+        click(a); click(b);
+        key(67);
+        ok(a.label === "NP-SBJ-2" && b.label === "NP-OB1-2", "c coindexes with a new index: " + a.label + " " + b.label);
+        key(67);
+        ok(a.label === "NP-SBJ-2" && b.label === "NP-OB1=2",
+           "c a second time: \"=\" on the later node (gapping): " + a.label + " " + b.label);
+        key(67);
+        ok(a.label === "NP-SBJ=2" && b.label === "NP-OB1-2", "a third time: \"=\" on the earlier one: " + a.label + " " + b.label);
+        key(67);
+        ok(a.label === "NP-SBJ=2" && b.label === "NP-OB1=2", "a fourth time: both: " + a.label + " " + b.label);
+        key(67);
+        ok(a.label === "NP-SBJ" && b.label === "NP-OB1", "a fifth time: no index: " + a.label + " " + b.label);
+        // clicked the other way round: still "=" on the later node at the second press
+        key(32);
+        click(b); click(a);
+        key(67); key(67);
+        ok(a.label === "NP-SBJ-2" && b.label === "NP-OB1=2",
+           "clicked later node first: the second press still puts \"=\" on it: " + a.label + " " + b.label);
+        key(90); key(90);
+        // a node and one inside it: "=" on the one inside
+        // (undo restores trees from snapshots: find the live nodes again)
+        const outer = all().find((n) => n.label === "NP-OB1" && Model.words(n).includes("man"));
+        const inner = outer.children.find((n) => n.label.startsWith("CP-REL"));
+        key(32);
+        select(inner); selectNode(outer); // (a click on the outer box's middle would land on the inner one)
+        key(67); key(67);
+        ok(/^CP-REL=\d$/.test(inner.label) && /^NP-OB1-\d$/.test(outer.label),
+           "a node and one inside it: \"=\" on the embedded one: " + outer.label + " " + inner.label);
+        key(90); key(90);
+        for (let k = 0; k < 5; k++) key(90);
+        ok(doc() === original, "undo all that");
+        key(32);
+        click(find("NP-SBJ", "he"));
+        click(a);
+        const before = doc();
+        key(67);
+        ok(doc() === before, "c refuses nodes in different trees");
+        ok(doc() === original, "nothing changed by the refused c");
+        // an expletive subject's index goes on its label, (NP-SBJ-2 *exp*),
+        // not on the text (*exp*-2); traces keep theirs on the text
+        const sbjT = all().find((n) => n.label === "NP-SBJ" && n.text === "*T*-1");
+        sbjT.text = "*exp*"; // for the test only (undone below)
+        refresh([Model.tokenOf(sbjT)]);
+        const obj = all().find((n) => n.label === "NP-OB1" && Model.words(n).includes("man"));
+        key(32);
+        select(sbjT); selectNode(obj);
+        key(67);
+        ok(/^NP-SBJ-\d$/.test(sbjT.label) && sbjT.text === "*exp*" && /^NP-OB1-\d$/.test(obj.label),
+           "c on (NP-SBJ *exp*): the index on its label: (" + sbjT.label + " " + sbjT.text + ")");
+        key(90);
+        // (undo restores the tree from a snapshot: find the live node again)
+        const sbjE = all().find((n) => n.text === "*exp*");
+        ok(sbjE && sbjE.label === "NP-SBJ", "undo: no index again");
+        const trace = Model.node("NP-OB1", [], "*T*");
+        Model.setIndex(trace, 3, "-");
+        ok(trace.text === "*T*-3" && trace.label === "NP-OB1", "a trace keeps its index on the text: *T*-3");
+        const exp = Model.node("NP-SBJ", [], "*exp*");
+        Model.setIndex(exp, 3, "-");
+        ok(exp.label === "NP-SBJ-3" && exp.text === "*exp*", "*exp*: on the label: NP-SBJ-3");
+        sbjE.text = "*T*-1";
+        refresh([Model.tokenOf(sbjE)]);
+        ok(doc() === original, "the tree as it was");
+    });
+
+    step("sentence bar and copying words", () => {
+        key(32);
+        const bar = document.getElementById("urtext");
+        ok(bar.style.display === "none", "nothing selected: no sentence bar");
+        click(find("NP-SBJ", "I"));
+        ok(bar.style.display === "" && bar.textContent === "TEST,.3: I saw the man who left.",
+           "a node selected: its tree's text, ID first, no empty categories: " + bar.textContent);
+        ok(getComputedStyle(bar).position === "fixed" && getComputedStyle(bar).userSelect === "text",
+           "fixed at the bottom, and it can be selected and copied");
+        key(32);
+        const yid = A2.tokens[0];
+        select(Model.contentChildren(yid)[0]);
+        const span = bar.querySelector("span");
+        ok(/דער זײגער האָט געשלאָגן דרײַצן\.$/.test(bar.textContent) && span.dir === "auto",
+           "Hebrew script: the sentence, right to left: " + bar.textContent);
+        const t = Model.token([Model.node("IP-MAT", [Model.node("N", [], "mál$-mál"), Model.node("D", [], "$inu-hinn"),
+                                                     Model.node("NP-SBJ", [], "*pro*"), Model.node("VBDI", [], "kom-koma"),
+                                                     Model.node(".", [], ".-.")])]);
+        ok(sentenceText(t) === "málinu kom.", "split words joined, lemmas and empty categories left out: " + sentenceText(t));
+        clearSelection();
+        ok(bar.style.display === "none", "selection cleared: the bar goes");
+        // words can be selected with the mouse (and so copied); labels and lemmas not
+        const w = document.querySelector(".wnode:not(.empty)");
+        ok(getComputedStyle(w).userSelect === "text" && getComputedStyle(w.closest(".snode")).userSelect === "none",
+           "words can be selected with the mouse, labels cannot");
+        const lem = document.querySelector(".wnode .lemma");
+        ok(!lem || getComputedStyle(lem).userSelect === "none", "a lemma is left out of a copied selection");
+        const ev = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+        w.dispatchEvent(ev);
+        ok(!ev.defaultPrevented, "a click on a word does not stop a drag from selecting text");
+        key(32);
+    });
+
+    step("context menu", () => {
+        key(32);
+        const np = find("NP-SBJ", "I");
+        rclick(np);
+        const menu = document.getElementById("conMenu");
+        ok(menu.style.display !== "none", "right click with no selection opens the menu");
+        const item = [...menu.querySelectorAll(".conMenuItem")].find((i) => i.textContent === "NP-OB2");
+        ok(!!item, "menu suggests NP-OB2");
+        if (item) item.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        ok(np.label === "NP-OB2", "clicking a suggestion relabels");
+        ok(menu.style.display === "none", "menu closes");
+        key(90);
+        ok(doc() === original, "undo relabel");
+    });
+
+    step("editNode", () => {
+        key(32);
+        const np = find("NP-SBJ", "I");
+        click(np);
+        key(76);
+        const input = document.querySelector("input.edit-label");
+        ok(!!input, "l opens the label editor");
+        input.value = "np-x";
+        input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+        ok(np.label === "NP-X", "editor sets an upper-cased label: " + np.label);
+        key(90);
+        ok(doc() === original, "undo edit");
+    });
+
+    step("collapse and split word", () => {
+        key(32);
+        const np = find("NP-OB1");
+        click(np);
+        key(67, { shiftKey: true });
+        ok(el(np).classList.contains("collapsed"), "C collapses");
+        key(67, { shiftKey: true });
+        key(32);
+        click(find("N", "man"));
+        key(50, { shiftKey: true });
+        const input = document.querySelector("#dialog input");
+        ok(!!input, "@ opens the split dialog");
+        input.value = "ma@n";
+        input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+        ok(find("N", "ma@") && find("N", "@n"), "word split into ma@ and @n");
+        key(90);
+        ok(doc() === original, "undo split");
+    });
+
+    // split a tree, save: IDs are renumbered; undo, save: back to the original
+    key(32);
+    click(find("NP-SBJ", "דער"));
+    rclick(null);
+    ok(document.querySelectorAll(".tokid.idpending").length === 1, "split-off phrase is marked as getting an ID");
+    await save();
+    const idTexts = () => A2.tokens.map((t) => { const l = t.children.find(Model.isIdNode); return l ? l.text : "-"; }).join(" ");
+    ok(idTexts() === "TEST,.1 TEST,.2 - TEST,.4 TEST,.5", "after saving the split, IDs are positional: " + idTexts());
+    ok(document.querySelectorAll(".tokid.idpending").length === 0, "no pending IDs after saving");
+    key(32);
+    click(find("CONJ", "and"));
+    rclick(null);
+    ok(A2.tokens.length === 6 && document.querySelectorAll(".tokid.idpending").length === 0, "a split-off single word gets no ID (reid rule)");
+    key(90);
+    key(90);
+    ok(A2.tokens.length === 4, "undo both splits");
+
+    await save();
+    ok(!A2.dirty, "saved");
+    const pre = document.createElement("pre");
+    pre.id = "results";
+    pre.textContent = R.join("\n");
+    document.body.appendChild(pre);
+})();

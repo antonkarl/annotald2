@@ -1,0 +1,146 @@
+"""Tree IDs.
+
+The projects number trees by position, as the reid scripts (rm-id.prl +
+add-id.prl) do: a tree's ID is ``NAME,PAGE.N`` where
+
+* NAME is the text name, the first three dot-separated parts of the file
+  name in capitals (1150.FIRSTGRAMMAR.SCI-LIN), or the name already used
+  by the IDs in the file;
+* PAGE is the last page code ``<P_388>`` seen so far in the file, or empty;
+* N is the tree's position in the file, counting every tree, including
+  those that get no ID.
+
+Trees whose only content is a word-level node, such as ``( (CODE {...}))``,
+get no ID.  Annotald renumbers on every save, so that splits and merges never
+leave stale or duplicate IDs.
+
+Only files whose IDs already follow this scheme are renumbered (at least
+half of their IDs are what reid would give; in IcePaHC, 62%
+and more in every finished file, 0% in every file of other schemes).  Files
+straight from a parser often have IDs of another kind, e.g. ``TEXT,5.3``
+(page 5, sentence 3, numbered per page): those are kept exactly as they are.
+"""
+
+from __future__ import annotations
+
+import collections
+import re
+from pathlib import Path
+
+from .psd import Tree
+
+_PAGE = re.compile(r"<P_([^>]+)>")
+_ID = re.compile(r"^(.*),([^,]*)\.(\d+)$")
+
+
+def id_leaf(t: Tree) -> Tree | None:
+    for c in t.children:
+        if c.is_leaf and c.label == "ID":
+            return c
+    return None
+
+
+def wants_id(t: Tree) -> bool:
+    return any(not c.is_leaf for c in t.children)
+
+
+def name_from_filename(path: Path) -> str:
+    parts = path.name.split(".")
+    return ".".join(parts[:3]).upper() if len(parts) >= 4 else path.stem.upper()
+
+
+def text_name(trees: list[Tree], path: Path) -> str:
+    """The NAME the file's IDs use (the most common one), else from the
+    file name."""
+    names = collections.Counter()
+    for t in trees:
+        leaf = id_leaf(t)
+        m = leaf and _ID.match(leaf.text)
+        if m:
+            names[m.group(1)] += 1
+    return names.most_common(1)[0][0] if names else name_from_filename(path)
+
+
+def uses_ids(trees: list[Tree]) -> bool:
+    return any(id_leaf(t) for t in trees)
+
+
+def _first_page(t: Tree) -> str | None:
+    stack = [t]
+    while stack:
+        n = stack.pop()
+        for s in (n.label, n.text or ""):
+            m = _PAGE.search(s)
+            if m:
+                return m.group(1)
+        stack.extend(reversed(n.children))
+    return None
+
+
+def expected_ids(trees: list[Tree], name: str) -> list[str | None]:
+    page = ""
+    out: list[str | None] = []
+    for i, t in enumerate(trees, 1):
+        p = _first_page(t)
+        if p is not None:
+            page = p
+        out.append(f"{name},{page}.{i}" if wants_id(t) else None)
+    return out
+
+
+def reid(trees: list[Tree], name: str) -> None:
+    """Give every tree its positional ID (in place)."""
+    for t, new in zip(trees, expected_ids(trees, name)):
+        leaf = id_leaf(t)
+        if new is None:
+            if leaf:
+                t.children.remove(leaf)
+        elif leaf:
+            leaf.text = new
+        else:
+            t.children.append(Tree("ID", text=new))
+
+
+def positional(trees: list[Tree], name: str) -> bool:
+    """Do the file's IDs follow the reid scheme (so that renumbering on save
+    keeps them, and only fixes what editing changed)?"""
+    have = [(id_leaf(t).text if id_leaf(t) else None) for t in trees]
+    n = sum(1 for h in have if h)
+    same = sum(1 for h, e in zip(have, expected_ids(trees, name)) if h and h == e)
+    return n > 0 and same * 2 >= n
+
+
+def check_kept(trees: list[Tree]) -> dict[int, str]:
+    """Problems with IDs that are kept as they are (another scheme)."""
+    problems: dict[int, str] = {}
+    seen: dict[str, int] = {}
+    for i, t in enumerate(trees):
+        leaf = id_leaf(t)
+        if leaf is None:
+            if wants_id(t):
+                problems[i] = "no ID"
+        elif leaf.text in seen:
+            problems[i] = f"duplicate ID (also tree {seen[leaf.text] + 1})"
+        else:
+            seen[leaf.text] = i
+    return problems
+
+
+def check(trees: list[Tree], name: str) -> dict[int, str]:
+    """Problems with the IDs as they are in the file, by tree index."""
+    problems: dict[int, str] = {}
+    seen: dict[str, int] = {}
+    for i, (t, want) in enumerate(zip(trees, expected_ids(trees, name))):
+        leaf = id_leaf(t)
+        have = leaf.text if leaf else None
+        if have and have in seen:
+            problems[i] = f"duplicate ID (also tree {seen[have] + 1}); will be renumbered"
+        elif want and not have:
+            problems[i] = "no ID; will get one when saved"
+        elif have and not want:
+            problems[i] = "ID on a tree that gets none; will be removed when saved"
+        elif have != want:
+            problems[i] = f"out of order; will become {want} when saved"
+        if have:
+            seen.setdefault(have, i)
+    return problems

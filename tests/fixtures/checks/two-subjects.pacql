@@ -1,0 +1,3 @@
+# Two subjects in one clause
+IP.* idoms @[1]NP-SBJ
+IP.* idoms [2]NP-SBJ

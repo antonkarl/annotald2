@@ -1,0 +1,624 @@
+/* Annotald 2. The colours are Annotald 1.x's (1.3.10, its
+   data/css/treedrawing.css), as its users know them: a tan page and file, a
+   light peach editing area with a brown border, grey phrase nodes with a
+   steel-blue edge, white words, dusty-rose clause nodes. Softer than a white
+   page in a long session. The layout and type of the side panel follow
+   Treebank Studio. */
+
+:root {
+    /* Treebank Studio's light theme (web/static/style.css) */
+    /* Annotald 1.x */
+    --page: #d2b48c;        /* body, #sn0 */
+    --edit: #feedd5;        /* #editpane */
+    --edit-border: #857259;
+    --ipnode: #c5908e;      /* clause nodes (styleIpNodes) */
+    --surface: #fef6ea;     /* .menuPane: side panel, tips card */
+    --surface-2: #feedd5;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #6f6e69;
+    --hairline: #e2cfb0;
+    --axis: #c3c2b7;
+    --border: rgba(11, 11, 11, 0.12);
+    --accent: #2a78d6;
+    --accent-wash: rgba(42, 120, 214, 0.10);
+    --error: #b42d2d;
+    --warn: #8a5d10;
+    --ok: #2f7d5b;
+    --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Hebrew", "DejaVu Sans", sans-serif;
+    --radius: 8px;
+    color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    font-family: var(--sans);
+    font-size: 12px;
+    margin: 0;
+    padding: 0;
+    background: var(--page);
+    color: var(--ink);
+}
+
+/* --- side panel --------------------------------------------------------- */
+
+#floatMenu {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    width: 196px;
+    max-height: calc(100vh - 20px);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px;
+    background: var(--surface);
+    border: 1px solid var(--edit-border);
+    border-radius: var(--radius);
+    box-shadow: 0 1px 3px rgba(11, 11, 11, 0.10);
+    z-index: 10;
+    font-size: 13px;
+}
+
+/* the name, as Treebank Studio's (.brand in its style.css): the version
+   beside it as TBS's subtitle */
+#floatMenu .brand {
+    font-weight: 650;
+    font-size: 17px;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    padding-top: 2px;
+}
+
+#floatMenu .brand small {
+    font-weight: 400;
+    font-size: 13px;
+    letter-spacing: 0;
+    color: var(--muted);
+    margin-left: 8px;
+}
+
+#floatMenu .filename {
+    color: var(--muted);
+    font-size: 12px;
+    word-break: break-all;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--hairline);
+    margin-bottom: 4px;
+}
+
+.menubutton {
+    width: 100%;
+    font: inherit;
+    font-size: 13px;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    cursor: pointer;
+    text-align: center;
+}
+
+.menubutton:hover {
+    background: var(--surface-2);
+}
+
+#butsave.dirty {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+}
+
+.paneltitle {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--hairline);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+}
+
+#messages {
+    margin-top: 6px;
+    padding-top: 4px;
+    border-top: 1px solid var(--hairline);
+    overflow-y: auto;
+    min-height: 3em;
+    flex: 1;
+    font-size: 12px;
+    color: var(--ink-2);
+}
+
+.msg { padding: 2px 0; border-bottom: 1px solid var(--surface-2); }
+.msg-warn { color: var(--warn); }
+.msg-error { color: var(--error); font-weight: 600; }
+.msg-ok { color: var(--ok); }
+
+#checkpane, #querypane, #pagepane, #tippane {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+#problemcount.bad { color: var(--error); }
+
+#querysummary, #pageinfo {
+    color: var(--ink-2);
+    font-size: 12px;
+}
+
+#problemlist {
+    position: relative; /* the lines' offsets are within the list */
+    max-height: 30vh;
+    overflow-y: auto;
+    font-size: 12px;
+}
+
+.problem {
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+}
+
+.problem:hover { background: var(--accent-wash); }
+.problem.more { cursor: default; color: var(--muted); }
+.problem.more:hover { background: none; }
+
+.pagebuttons { display: flex; gap: 4px; }
+
+label.toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+}
+
+label.toggle input {
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+label.toggle:not(.paneltitle) {
+    padding: 4px 2px;
+}
+
+#checkbody {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* --- trees -------------------------------------------------------------- */
+
+#editpane {
+    margin: 10px 20px 0 226px;
+    padding: 10px 10px 60vh 0;
+    background: var(--edit);
+    border: 1px solid var(--edit-border);
+}
+
+/* the file: a tinted, framed surface, so that the space between the trees
+   (right-click there to make a node its own tree) can be seen */
+#sn0 {
+    background: var(--page);
+    border: 1px solid black;
+    margin-left: 10px;
+    padding: 8px 8px 8px 0;
+    min-height: 50vh;
+}
+
+.token {
+    margin: 0 0 10px 0;
+}
+
+.tokid {
+    margin-left: 20px;
+    font-size: 10px;
+    color: var(--muted);
+    padding: 0 0 2px 4px;
+    user-select: text;
+}
+
+.tokhead {
+    margin: 4px 0 2px 20px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-2);
+}
+
+.snode.querymatch > .label {
+    background: #f2d600;
+    padding: 0 3px;
+}
+
+.tokid.idproblem {
+    color: #b00000;
+    font-weight: bold;
+}
+
+.tokid.idpending {
+    color: #1d5a8a;
+    font-style: italic;
+}
+
+.snode {
+    margin-left: 20px;
+    border: 1px solid silver;
+    border-left: 4px solid #4682b4;
+    background-color: #efefef;
+    padding: 2px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.snode.root {
+    border: 2px solid black;
+    border-left: 4px solid #4682b4;
+}
+
+.label {
+    padding-right: 4px;
+}
+
+.wnode {
+    margin-left: 20px;
+    padding: 0 4px;
+    border: 1px solid black;
+    background-color: white;
+    unicode-bidi: isolate;
+    /* words can be selected with the mouse and copied (as in Annotald 1.x),
+       e.g. to look them up in a dictionary; the lemma is left out */
+    user-select: text;
+    cursor: text;
+}
+
+.wnode .lemma { user-select: none; }
+
+.wnode.empty {
+    color: #555;
+    background-color: #f6f6f6;
+}
+
+.hidelemmata .lemma { display: none; }
+.lemma { color: #777; }
+
+.ipnode {
+    border-top: 1px solid black;
+    border-bottom: 1px solid black;
+    background-color: var(--ipnode);
+}
+
+.collapsed {
+    border-left-color: #7b3fa0;
+    border-color: #7b3fa0;
+}
+
+.snodesel,
+.snode.snodesel.ipnode {
+    background-color: #4682b4;
+}
+
+.searchmatch {
+    outline: 3px solid #f2d600;
+    outline-offset: -1px;
+}
+
+.editor input.labeledit {
+    font: inherit;
+    background-color: #dcdbff;
+    margin: 0 4px 0 0;
+    border: 1px solid #8a89c9;
+}
+
+.editor input.labeledit:disabled {
+    background-color: #eee;
+    color: #555;
+}
+
+/* --- check flags --------------------------------------------------------- */
+
+.snode.flagged {
+    outline: 2px solid #d40000;
+    outline-offset: -2px;
+}
+
+.flagnote {
+    color: #fff;
+    background: #d40000;
+    font-size: 10px;
+    padding: 0 4px;
+    margin-left: 6px;
+    border-radius: 3px;
+}
+
+/* the problem being reviewed (Next problem, the list, or a click): its
+   note dark red and bold, with a pointer, and no more than that */
+.currentproblem > .flagnote {
+    background: #8b0000;
+    font-weight: 700;
+}
+
+.currentproblem > .flagnote::before { content: "\25B6  "; }
+
+.problem.current {
+    background: #fbe3e3;
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 #d40000;
+}
+
+#problembuttons { display: flex; gap: 4px; }
+#problembuttons .menubutton { width: auto; flex: 1; }
+
+/* --- context menu ------------------------------------------------------ */
+
+#conMenu {
+    display: none;
+    position: absolute;
+    z-index: 999;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 4px 14px rgba(11, 11, 11, 0.14);
+    max-height: 80vh;
+    overflow: hidden;
+    font-size: 12px;
+}
+
+.conMenuColumn {
+    min-width: 120px;
+    border-right: 1px solid var(--hairline);
+    overflow-y: auto;
+}
+
+.conMenuColumn:last-child { border-right: none; }
+
+.conMenuHeading {
+    color: var(--ink-2);
+    background: var(--surface-2);
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--hairline);
+}
+
+.conMenuItem {
+    padding: 2px 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    unicode-bidi: plaintext;
+}
+
+.conMenuItem:hover { background: var(--accent-wash); }
+
+/* --- dialogs ------------------------------------------------------------ */
+
+#dialogBack {
+    position: fixed;
+    inset: 0;
+    background: rgba(11, 11, 11, 0.2);
+    z-index: 1000;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 15vh;
+}
+
+#dialog {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    min-width: 340px;
+    box-shadow: 0 8px 28px rgba(11, 11, 11, 0.18);
+    font-size: 13px;
+}
+
+.dialogTitle {
+    font-weight: 600;
+    font-size: 14px;
+    margin-bottom: 10px;
+}
+
+.dialogButtons {
+    margin-top: 12px;
+    text-align: right;
+}
+
+.dialogButtons button {
+    margin-left: 6px;
+    font: inherit;
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    cursor: pointer;
+}
+
+.dialogButtons button:first-child {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+}
+
+#dialog input, #dialog textarea, #dialog select {
+    font: inherit;
+    margin: 4px 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 3px 5px;
+}
+
+/* corpus tips (tips.py): a card beside the selection (right of its words,
+   or below it where the window is narrow) */
+#tipfloat {
+    position: absolute;
+    z-index: 50;
+    min-width: 260px;
+    max-height: 70vh;
+    overflow: auto;
+    padding: 6px 10px 8px;
+    background: var(--surface, #fff);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius, 6px);
+    box-shadow: 0 6px 24px rgba(20, 20, 20, 0.12), 0 1px 3px rgba(20, 20, 20, 0.08);
+    font-size: 12px;
+    line-height: 1.4;
+    transition: opacity 0.15s;
+}
+#tipfloat.busy { opacity: 0.55; }
+#tipfloat.below { box-shadow: 0 8px 28px rgba(20, 20, 20, 0.16), 0 1px 3px rgba(20, 20, 20, 0.08); }
+.tiphead {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-size: 11px;
+}
+#tiptitle { flex: 1; }
+#tipclose {
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
+}
+#tipclose:hover { color: inherit; }
+#tipbody { display: flex; flex-direction: column; gap: 4px; }
+.tipcorpus { color: var(--muted); font-size: 11px; }
+.tiplevel { font-weight: 600; margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--hairline); }
+.tiplabels { font-size: 11.5px; }
+.tipnone { color: var(--muted); font-size: 11px; }
+.tipitem { border-radius: 4px; }
+.tipitem.same {
+    background: var(--accent-wash);
+    padding: 2px 4px 4px;
+    margin: 0 -4px;
+}
+.tipsame {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--accent);
+}
+.tip { padding: 1px 4px; border-radius: 4px; white-space: nowrap; }
+.tip.more { cursor: pointer; }
+.tip.more:hover { background: var(--accent-wash); }
+.tip .tipcount { font-weight: 650; min-width: 3em; display: inline-block; font-variant-numeric: tabular-nums; }
+.tip .tipshape { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; }
+.tipitem:first-of-type .tipshape { font-weight: 600; }
+.tip.open .tipshape { text-decoration: underline; }
+.tipcased, .tipex {
+    color: var(--muted);
+    padding-left: calc(3em + 4px);
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11px;
+    white-space: nowrap;
+}
+.tiptrees { padding-left: calc(3em + 4px); display: flex; flex-direction: column; gap: 1px; }
+.tipwhere { color: var(--muted); font-size: 10.5px; margin-top: 3px; }
+.tipthis {
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-weight: 600;
+}
+.tiptree {
+    margin: 0;
+    padding: 3px 6px;
+    background: var(--surface-2);
+    border-radius: 4px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: pre;
+    color: inherit;
+}
+.tipwhere { display: flex; align-items: center; gap: 4px; }
+.tipctx {
+    margin-left: auto;
+    border: 1px solid var(--hairline);
+    background: var(--surface, #fff);
+    color: var(--muted);
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 1;
+    padding: 1px 4px;
+    cursor: pointer;
+}
+.tipctx:hover { color: var(--accent); border-color: var(--accent); }
+.tipctx.on { color: var(--accent); background: var(--accent-wash); border-color: transparent; }
+.tipctx.busy { opacity: 0.5; }
+.tipcontext { display: flex; flex-direction: column; gap: 3px; }
+.tipsentence { font-size: 11.5px; line-height: 1.45; color: var(--ink-2, inherit); }
+.tipsentence b { color: var(--ink, inherit); background: var(--accent-wash); padding: 0 2px; border-radius: 3px; }
+.tipwhole { max-height: 40vh; overflow: auto; }
+.tipmatch {
+    background: var(--accent-wash);
+    color: inherit;
+    box-shadow: inset 2px 0 0 var(--accent);
+    border-radius: 2px;
+}
+.tiplabel {
+    cursor: pointer;
+    padding: 0 4px;
+    border-radius: 4px;
+    border: 1px solid var(--hairline);
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11px;
+}
+.tiplabel:hover { border-color: var(--accent); color: var(--accent); }
+.tiplabel.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tipsuggest {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 4px 8px;
+    margin: 0 -4px 2px;
+    border-radius: 6px;
+    font-size: 12.5px;
+}
+.tipsuggest.change { background: #2f7d5b; color: #fff; }
+.tipsuggest.same { background: var(--surface-2); color: var(--muted); }
+.tipsuggest kbd {
+    font: 600 10.5px var(--sans);
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+}
+.tipsuggest.same kbd { border-color: var(--hairline); }
+.tipsuggest .tipnext { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; font-size: 13px; }
+.tiplabel.next { background: #2f7d5b; border-color: #2f7d5b; color: #fff; }
+
+/* the selected tree's text, as in Annotald 1.x (#urtext): fixed at the
+   bottom, selectable */
+#urtext {
+    position: fixed;
+    bottom: 4px;
+    left: 226px;
+    right: 20px;
+    z-index: 40;
+    max-height: 5.2em;
+    overflow-y: auto;
+    padding: 4px 8px;
+    background: var(--surface);   /* the side panel's colour: black text reads well on it */
+    border: 1px solid var(--edit-border);
+    box-shadow: 0 1px 4px rgba(11, 11, 11, 0.15);
+    font-size: 13px;
+    line-height: 1.3;
+    user-select: text;
+    cursor: text;
+}

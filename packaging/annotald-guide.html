@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotald 2 guide</title>
+<style>
+  :root {
+    --page: #d2b48c; --edit: #feedd5; --edit-border: #857259; --surface: #fef6ea;
+    --ink: #1d1b18; --muted: #6f6150; --accent: #4682b4;
+    --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+    --mono: ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 var(--sans); }
+  main { max-width: 820px; margin: 24px auto; padding: 24px 32px 36px; background: var(--edit); border: 1px solid var(--edit-border); }
+  h1 { font-size: 26px; margin: 0 0 4px; font-weight: 650; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  h2 { font-size: 19px; margin: 30px 0 8px; font-weight: 650; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  a { color: var(--accent); }
+  code { font: 14px var(--mono); }
+  pre { background: var(--surface); border: 1px solid var(--edit-border); border-radius: 8px; padding: 10px 14px; overflow-x: auto; }
+  pre code { font-size: 14px; }
+  kbd { display: inline-block; min-width: 1.5em; padding: 0 5px; font: 600 13px var(--mono); text-align: center;
+        background: #fff; border: 1px solid #b9a383; border-bottom-width: 2px; border-radius: 4px; }
+  .note { color: var(--muted); font-size: 14.5px; }
+  @media (max-width: 640px) { main { margin: 0; padding: 16px; border-left: none; border-right: none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Annotald 2</h1>
+<p class="sub">Annotald {ANNOTALD_VERSION}, with Treebank Studio {TBS_VERSION}</p>
+
+<p>Annotald is a keyboard-driven editor for Penn-style parsed corpora (<code>.psd</code> files). It runs in
+your browser, on your own computer. Treebank Studio, installed with it, runs your project's checks while
+you edit and finds the trees a query asks for; it also searches whole corpora (see
+<code>treebankstudio-guide.html</code>).</p>
+
+<h2>1. Install</h2>
+<ul>
+  <li><strong>Windows:</strong> double-click <code>install-windows.cmd</code>. Windows may first ask whether
+  to run it, since it came from the internet: choose <em>More info</em>, then <em>Run anyway</em>.</li>
+  <li><strong>Linux and macOS:</strong> in a terminal, in this folder: <code>sh install-linux-mac.sh</code></li>
+</ul>
+<p>The installer uses uv, a small installer for Python programs, and installs it first if needed (this
+needs the internet once). uv brings its own Python, so nothing else is needed. When it says Done, open a
+<strong>new</strong> terminal (on Windows: PowerShell or Terminal) and check:</p>
+<pre><code>annotald2 --version</code></pre>
+
+<h2>2. Try the example</h2>
+<p>The <code>example</code> folder holds five short trees and two checks. In a terminal, in this folder:</p>
+<pre><code>annotald2 example/sample.psd</code></pre>
+<p>Annotald opens the file in your browser. Two trees are flagged with a red frame: tree 3 has two subjects,
+and tree 5 has no subject. The side panel lists them; <kbd>n</kbd> goes to the next one. Try fixing tree 5: with
+nothing selected, right-click its <code>VBD</code> and choose <code>NP-SBJ *con*</code> among the leaves the menu
+offers to insert before it.
+The red frame goes away. Save with <kbd>Ctrl</kbd>-<kbd>S</kbd>; stop Annotald with <kbd>Ctrl</kbd>-<kbd>C</kbd>
+in the terminal.</p>
+
+<h2>3. Editing</h2>
+<ul>
+  <li><strong>Select:</strong> click a node; click a second one to select two (a span of sisters, or a trace and
+  its antecedent). <kbd>space</kbd> clears the selection.</li>
+  <li><strong>Move:</strong> with a node selected, right-click where it should go.</li>
+  <li><strong>Menu:</strong> right-click with nothing selected: labels, leaves to insert, dash tags.</li>
+  <li><strong>Keys:</strong> label keys cycle through a list of labels; <kbd>c</kbd> coindexes, <kbd>a</kbd>
+  and <kbd>b</kbd> insert a leaf, <kbd>x</kbd> wraps in an XP, <kbd>z</kbd> undoes. <code>annotald-keys.html</code>
+  lists them all.</li>
+  <li><strong>Split a tree:</strong> select its first or last daughter, then right-click the grey area between
+  the trees. <strong>Merge:</strong> move a tree's top node into the tree next to it.</li>
+</ul>
+<p>No edit can change or reorder the words. Saving checks the bracketing, keeps the previous version as
+<code>.bak</code>, and rewrites only the trees you changed, in the file's own layout. If the file changed on
+disk after Annotald opened it, Annotald won't overwrite it.</p>
+
+<h2>4. Your own corpus</h2>
+<p>Put an <code>annotald.toml</code> at the top of the corpus's folder, as in the example. Annotald finds it
+for any <code>.psd</code> file in that folder or below:</p>
+<pre><code>settings = "settings.js"        # your keys and label lists (optional)
+checks = "checks"               # one .pacql file per check
+manifest = "checks/format.toml" # how the files are read: ID, punctuation, CODE
+lemmas = true                   # words written word-lemma (optional)</code></pre>
+<ul>
+  <li><strong>Settings:</strong> without a settings file Annotald uses its built-in keys. Settings files
+  written for Annotald 1.x work unchanged.</li>
+  <li><strong>Checks:</strong> each <code>.pacql</code> file is a Treebank Studio query for something your
+  guidelines rule out. Its first <code>#</code> line is the description shown; <code>@</code> marks the node to
+  frame. The example's two checks are a start.</li>
+</ul>
+
+<h2>5. Editing what a query finds</h2>
+<pre><code>annotald2 --query example/checks/missing-subject.pacql example
+annotald2 --query 'IP-SUB idoms @NP-SBJ\nNP-SBJ idoms PRO' my-corpus/</code></pre>
+<p>Annotald searches all <code>.psd</code> files in the folders you give and opens only the trees with a match,
+from every file. Saving writes each tree back into its own file. A check as the query gives you every tree
+with that problem, across the whole corpus.</p>
+
+<h2>Update and uninstall</h2>
+<ul>
+  <li><strong>Update:</strong> run the installer of a new download. Your settings and corpora stay.</li>
+  <li><strong>Uninstall:</strong> <code>uv tool uninstall annotald2</code> and
+  <code>uv tool uninstall treebankstudio</code>.</li>
+</ul>
+
+<h2>If something goes wrong</h2>
+<ul>
+  <li><em>"annotald2" is not found:</em> open a new terminal, so that it sees the newly installed commands.</li>
+  <li><em>The browser says "This site can't be reached":</em> wait a second and reload.</li>
+  <li><em>"Checks off: Treebank Studio not found":</em> check that <code>treebankstudio --version</code> works in
+  a new terminal.</li>
+  <li><em>A check shows an error in the side panel:</em> its <code>.pacql</code> file has a mistake; the message
+  says where.</li>
+  <li><em>On Windows, with the corpus in git:</em> add a file <code>.gitattributes</code> with the line
+  <code>*.psd text eol=lf</code> at the top of the repository, so that git keeps the line endings Annotald
+  writes.</li>
+</ul>
+
+<p class="note">Annotald 2 is free software under the GNU General Public License, version 3 or later
+(<code>LICENSE</code>). Source code and documentation: <a href="https://github.com/antonkarl/annotald2">github.com/antonkarl/annotald2</a>.</p>
+</main>
+</body>
+</html>

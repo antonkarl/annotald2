@@ -1,0 +1,74 @@
+# Configuration
+
+## Command line
+
+```
+annotald2 [options] FILE.psd
+annotald2 --query QUERY [options] FILES-OR-FOLDERS ...
+```
+
+| option | what it does |
+|---|---|
+| `-s FILE`, `--settings FILE` | a settings file (keys, label lists, menus); give it again to add your own after a project's |
+| `-q`, `--query QUERY` | edit only the trees a PaCQL query finds (a `.pacql` file, or the query with `\n` between lines) |
+| `--checks DIR` | the folder of `.pacql` checks |
+| `--manifest FILE` | the corpus's format settings for Treebank Studio |
+| `--tbs TBS` | how to run Treebank Studio: a command, or a source checkout (run through `uv`) |
+| `--lemmas` | show the Lemmas checkbox (corpora written word-lemma) |
+| `-p PORT` | the port (default 8484; a free one is picked if it is taken) |
+| `--no-browser` | don't open a browser window |
+| `--no-renumber` | don't renumber coindices when saving |
+
+Without `--tbs`, Annotald runs the command in `$ANNOTALD_TBS`, or else
+`tbs` (installed with Treebank Studio). Without Treebank Studio, Annotald works,
+and says that checks are off.
+
+## Config files
+
+Instead of giving options every time, put them in a config file.
+
+**A project's `annotald.toml`**, at the top of a corpus's folder: it
+applies to every `.psd` file in that folder and below, for everyone who
+works on the corpus. Paths are relative to its folder.
+
+```toml
+settings = "settings.js"        # or a list, read in order
+checks = "checks"
+manifest = "checks/format.toml"
+lemmas = true                   # words are written word-lemma
+```
+
+**Your own `~/.config/annotald2/config.toml`** (on Windows
+`%USERPROFILE%\.config\annotald2\config.toml`), with a `[[project]]`
+section per folder; the deepest folder that holds the file wins:
+
+```toml
+tbs = "tbs"
+
+[[project]]
+folder = "~/corpora/mycorpus"
+settings = ["settings.js", "~/my-keys.js"]
+checks = "checks"
+```
+
+Options on the command line come first, then a project's `annotald.toml`,
+then your own config file. When Annotald starts, it prints which settings
+and checks it uses, and where each came from.
+
+## Settings files
+
+A settings file is JavaScript, as in Annotald 1.x. Annotald's built-in
+defaults are the IcePaHC keys; copy `src/annotald2/default_settings.js` as
+a starting point. What it can set:
+
+- keys: `addCommand({keycode: 65}, leafAfter)`, with `shift`, `ctrl`;
+- label lists that a key cycles through: `setLabel, ["NP-SBJ", "NP-OB1"]`;
+- dash tags switched on and off (`extensions`), clause labels shown with
+  their own colour (`ipnodes`), comment types, the case menu;
+- the right-click menu: `addConMenuGroup`, `addConLeafBefore`;
+- colours: `styleTag`, `styleDashTag`.
+
+Settings files written for Annotald 1.x, and for the IcePaHC version of
+Annotald (`addCommand(65, "leafafter")`), work unchanged. Several files can
+be given: later ones override earlier ones, so your own changes can go in a
+file of their own after the project's. Reload the page after changing one.
