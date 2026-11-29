@@ -1,0 +1,21 @@
+# OV/VO in subordinate clauses
+# corpora: penn-yiddish-*
+# The corpus began as data for Santorini's work on Yiddish subordinate
+# clauses (Santorini 1989, ch. 4: the loss of INFL-final clauses).
+IP-SUB idoms MDF
+IP-SUB idoms VB
+IP-SUB idoms NP-ACC
+# overt objects only (no traces)
+NP-ACC domswords> 0
+
+ov:1
+MDF sprec NP-ACC
+NP-ACC sprec VB
+
+ov:0
+MDF sprec VB
+VB sprec NP-ACC
+
+meta:
+text dialect
+text century

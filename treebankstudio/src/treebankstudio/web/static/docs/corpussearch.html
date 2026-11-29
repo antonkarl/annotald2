@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Coming from CorpusSearch · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body data-corpus="icepahc-v2024.03">
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h2>Coming from CorpusSearch</h2>
+
+<p>While many places in the PaCQL documentation make connections with CorpusSearch,
+  this is a page that collect some of the most important similarities and differences 
+  thematically.
+</p>
+
+<p>CorpusSearch has had an amazing impact on research in historical syntax, and while 
+  Treebank Studio aims to offer improvements, the fact that we are doing this kind of
+  research at all goes back to work on CS and related projects at the University of
+  Pennsylvania. CS was written by Beth Randall and the project was directed by Tony 
+  Kroch. The design of CS is due to Beth Randall, Tony Kroch, and Ann Taylor (see CS
+  information pages). CS is an immensely successful system, and beyond being a system,
+  it defines a certain way of thinking about treebank research.
+</p>
+
+<h3>Speed</h3>
+
+   It must be mentioned that PaCQL queries run on the Treebank Studio search engine 
+   are faster than CorpusSearch queries. By one measure in testing thousands of 
+   equivalent queries, Treebank Studio was about 270 times faster. This is particularly
+   noticable in complex coding queries. 
+
+<h3>Relations</h3>
+
+<p>PaCQL offers the same relations as CorpusSearch, including doms, idoms, precedes, 
+   idomsviatrace and others that will be familiar to CS users. In PaCQL, the convention
+   is to write these in all lowercase, but like in CS, aliases are supported, so while 
+   the examples here show <code>idoms</code>, you can write <code>iDoms</code> if you prefer that.
+</p>
+
+<h3>Nodes and leaves</h3>
+
+While CS treats everything as nodes, PaCQL treats everything as nodes except the leaves (terminals)
+in the tree. This means that while <code>idoms</code> works as you are used to when relating two 
+phraes or a phrase and a PoS-tag, <code>idoms</code> does not see words. For that you must use 
+special relations, <code>idomsleaf</code>, <code>idomslemma</code>, and <code>idomsempty</code>.
+Of these, idomsleaf works basically the same as A idoms B in CS where B is a leaf, but idomslemma 
+matches lemma B, and idomsempty has a shortcut syntax for empty categories, so you can write 
+<code>NP-SBJ idomsempty exp</code>. It also works to use the patterns you are used to like 
+<code>\*exp\*</code>, but it is not needed.
+
+
+<h3>PaCQL uses plain standard regular expressions</h3>
+
+CS users are used to special wildcards in patterns like <code>NP-SBJ*</code> where the * means 
+that anything can come after the J. This is not standard regular expression syntax. If you want 
+to achieve the same in PaCQL, write <code>NP-SBJ.*</code> instead. 
+
+<h3>On node and anchor</h3>
+
+In CS, one uses <code>node:</code> to search within some type of node or nodes and get results 
+that are matched within the node. There is no equivalent node in PaCQL, but instead there is 
+an anchor, and one name (pattern for a label) in the query is the anchor. By default, this is 
+the first name that you type, such as IP-SUB in a query that starts <code>IP-SUB idoms NP-SBJ</code>.
+The results are reporting how many of these anchors match the pattern described by the query. 
+If you want some other node in the query to be the anchor, prefix it with @. 
+For example <code>IP-SUB idoms @NP-.*</code> gives one result for each NP that is the daughter
+of a finite subordinate clause. 
+
+
+<h3>Restricting locality</h3>
+
+CS had workflows for restricting locality that involved removing nodes from results and then
+searching the output with these removed. In PaCQL, there is no equivalent workflow, but in 
+many cases, the same patterns can be expressed using <code>domslocal</code>, a relation that 
+allows you to express A dominates B, but C is a barrier for how far doms sees. See documentation 
+for this relation for more details. 
+
+<h3>Help reading the queries</h3>
+
+If you have written a query but would like to get more details on what it means, exactly, there 
+is a button in the user interface that shows how to read the query. You may not need this, but 
+if you are in doubt, try the button and see if it is more clear what is meant. 
+
+<h3>Logic: and, or, not</h3>
+
+<p>CS has great support for expressing logic in its syntax, but as its manual says, it varies 
+  how dependable the meaning of logical operations is in how it works. Conjunction works well 
+  but OR and NOT over relations are less safe to use, and while it allows for nested combinations 
+  of these, they are not guaranteed to work right. Negation of labels mostly works, but not 
+  in all cases. PaCQL has ways to express such logic at various levels, and theoretically, and 
+  by a bunch of testing, these work right, but do send a message if it does not for you. 
+  There is a special section in the documentation that covers all of this. That includes nested 
+  recursive logical operations in logic variables, but only over the output of other variables 
+  present in the context. For simpler logic, you can express it within the regular part of the 
+  query. Negated relations like <code>A !idoms B</code> mean that A does not idom any B, but 
+  negated names like <code>A idoms !B</code> mean A idoms some B that does not match the regular 
+  expression B. For negation of a whole pattern, a <code>none:</code> block can be used, and
+  <code>either:/or:</code> sections express simple disjunction over whole patterns (here we 
+  are using whole pattern in the sense of one or more query lines). Read the other sections of
+  the documentation for more details. PaCQL does function correctly in some cases where CS 
+  is expected to match negation but does not.
+</p>
+
+
+</main>
+<script src="/static/docs.js"></script>
+</body>
+</html>

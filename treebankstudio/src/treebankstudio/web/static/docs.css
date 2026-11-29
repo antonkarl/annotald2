@@ -1,0 +1,103 @@
+/* documentation pages */
+main.doc { max-width: 820px; padding-top: 24px; padding-bottom: 80px; line-height: 1.6; }
+main.doc h1 { font-size: 26px; letter-spacing: -0.01em; margin: 8px 0 12px; }
+main.doc h2 { font-size: 19px; margin: 32px 0 8px; }
+main.doc h3 { font-size: 16px; margin: 24px 0 6px; }
+main.doc a { color: var(--accent-ink); }
+.brand a { color: inherit; text-decoration: none; }
+pre.query, pre.output {
+  font: 13.5px/1.55 var(--mono); background: var(--surface); border: 1px solid var(--hairline);
+  border-radius: 6px; padding: 10px 12px; overflow-x: auto; margin: 10px 0 4px;
+}
+pre.output { color: var(--ink-2); background: var(--page); }
+.run-link { font-size: 13px; margin: 0 0 12px; }
+.run-link a { text-decoration: none; }
+aside.note {
+  margin: 12px 0; padding: 10px 14px; border-left: 3px solid var(--hairline); color: var(--ink-2);
+  background: var(--surface); border-radius: 0 6px 6px 0;
+}
+main.doc table { border-collapse: collapse; margin: 10px 0; font-size: 14.5px; }
+main.doc table td { padding: 4px 14px 4px 0; vertical-align: top; border-bottom: 1px solid var(--hairline); }
+main.doc table td.header, main.doc table th { font-weight: 600; color: var(--ink-2); }
+table.ref td:first-child { font-family: var(--mono); font-size: 13.5px; white-space: nowrap; }
+nav.toc { font-size: 14px; color: var(--muted); margin: 12px 0 8px; line-height: 1.9; }
+.doc-list li { margin: 6px 0; }
+table.attrs td:first-child { width: 36%; font-weight: 600; padding-right: 18px; }
+table.attrs td { font-size: 14px; }
+.corpus-cite { margin: 0 0 14px; }
+.corpus-cite b { display: block; }
+@media (max-width: 640px) { table.ref td:first-child { white-space: normal; } }
+details.attr-corpus { border-bottom: 1px solid var(--hairline); padding: 6px 0; }
+details.attr-corpus > summary { font-weight: 600; cursor: pointer; padding: 4px 0; }
+details.attr-corpus table.attrs { margin: 6px 0 10px; width: 100%; }
+table.attrs td:first-child { width: 30%; }
+table.attrs code { font-size: 13px; }
+.per-tree { display: inline-block; margin-left: 8px; font-size: 11.5px; color: var(--accent-ink);
+  background: var(--accent-wash); border-radius: 4px; padding: 0 6px; }
+
+/* the Relations page (docs/relations.html): one entry per relation */
+table.notation td:first-child { white-space: nowrap; padding-right: 18px; font-style: normal; }
+main.doc var { font-style: italic; font-family: Georgia, "Times New Roman", serif; }
+section.rel { border-top: 1px solid var(--hairline); margin-top: 28px; padding-top: 4px; scroll-margin-top: 12px; }
+section.rel h3 { margin-top: 14px; }
+section.rel h3 code { font-size: 17px; }
+p.syntax { margin: 4px 0 8px; }
+section.rel dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px 14px; margin: 8px 0 12px; font-size: 15px; }
+section.rel dt { color: var(--muted); font-size: 13.5px; padding-top: 2px; }
+section.rel dd { margin: 0; }
+section.rel dd ol { margin: 4px 0; padding-left: 20px; }
+@media (max-width: 640px) { section.rel dl { grid-template-columns: 1fr; gap: 0 0; } section.rel dd { margin-bottom: 8px; } }
+
+/* memos for the author: only with `tbs serve --drafts`, removed by the server otherwise */
+aside.memo {
+  margin: 10px 0 14px; padding: 8px 14px 8px 12px; font-size: 14px; color: var(--ink-2);
+  border: 1px dashed #c9a227; border-radius: 6px; background: rgba(201, 162, 39, 0.08);
+}
+aside.memo::before { content: "Memo"; display: block; font-weight: 600; font-size: 12px; color: #a3831d;
+  text-transform: uppercase; letter-spacing: 0.04em; }
+aside.memo ul { margin: 2px 0; padding-left: 18px; }
+
+/* inline code: a faint wash so a code unit stands apart from the text around
+   it; not inside pre blocks, which have their own box */
+:root { --code-wash: rgba(11, 11, 11, 0.055); --code-edge: rgba(11, 11, 11, 0.07); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --code-wash: rgba(255, 255, 255, 0.08); --code-edge: rgba(255, 255, 255, 0.07); }
+}
+:root[data-theme="dark"] { --code-wash: rgba(255, 255, 255, 0.08); --code-edge: rgba(255, 255, 255, 0.07); }
+main.doc code {
+  font-family: var(--mono); font-size: 0.9em; background: var(--code-wash);
+  box-shadow: inset 0 0 0 1px var(--code-edge); border-radius: 4px; padding: 0.08em 0.32em;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+main.doc pre code { background: none; box-shadow: none; padding: 0; font-size: inherit; }
+main.doc h3 code, section.rel h3 code { background: none; box-shadow: none; padding: 0; }
+/* a code unit is not split over two lines, except on narrow screens */
+main.doc p code, main.doc li code, main.doc dd code, main.doc td code { white-space: nowrap; }
+@media (max-width: 640px) { main.doc p code, main.doc li code, main.doc dd code, main.doc td code { white-space: normal; } }
+
+/* "Example output" above matched trees: <pre class="output example"> gets the
+   label by itself, so it is the same everywhere */
+/* a header bar across the top of the box, in a shade of the page's greys */
+:root { --label-wash: rgba(11, 11, 11, 0.065); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --label-wash: rgba(255, 255, 255, 0.085); } }
+:root[data-theme="dark"] { --label-wash: rgba(255, 255, 255, 0.085); }
+pre.output.example { padding-top: 0; }
+pre.output.example::before {
+  content: "Example output"; display: block; margin: 0 -12px 10px; padding: 6px 12px;
+  background: var(--label-wash); border-bottom: 1px solid var(--hairline); border-radius: 5px 5px 0 0;
+  font: 600 12px/1.4 var(--sans); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2);
+}
+
+/* the recommended order of sections (reference, "Structure of a query") */
+main.doc ol.order { margin: 4px 0 10px; padding-left: 24px; }
+main.doc ol.order li { margin: 1px 0; }
+/* "How the sections fit together": what each section can see */
+main.doc table.visibility th { text-align: left; padding: 4px 14px 4px 0; border-bottom: 1px solid var(--axis); }
+main.doc table.visibility td:first-child { white-space: nowrap; }
+@media (max-width: 640px) { main.doc table.visibility td:first-child { white-space: normal; } }
+main.doc table.visibility.wrap td:first-child { white-space: normal; min-width: 12em; }
+@media (max-width: 640px) { main.doc table.visibility.wrap td:first-child { min-width: 0; } }
+/* a formal definition on its own line (Logical operations page) */
+p.formula { margin: 10px 0 10px 24px; font-size: 15px; line-height: 1.6; }
+/* a count that links to the query that gives it (docs.js, a[data-query]) */
+a.count { text-decoration-style: dotted; text-underline-offset: 2px; }

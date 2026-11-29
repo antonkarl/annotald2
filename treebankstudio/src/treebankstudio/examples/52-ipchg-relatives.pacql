@@ -1,0 +1,13 @@
+# Subject vs object relatives
+# corpora: ipchg-*
+CP-REL.* idoms WNP.*
+
+object:1
+WNP.* sameindex NP-OB[12]
+
+object:0
+WNP.* sameindex NP-SBJ
+
+meta:
+text period
+text century

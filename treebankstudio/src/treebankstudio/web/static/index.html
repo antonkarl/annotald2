@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">Treebank Studio<small>PaCQL search for parsed corpora</small></div>
+    <label class="inline">Corpus <select id="corpus" aria-label="Corpus"></select></label>
+    <nav class="links"><a href="/corpora" id="corpora-link" hidden>Corpora</a> <a href="/docs" target="_blank" rel="noopener">Documentation</a></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="corpus-card" id="corpus-card" aria-label="About the selected corpus" hidden>
+    <div class="cc-text">
+      <span class="cc-title" id="cc-title"></span>
+      <span class="cc-by" id="cc-by"></span>
+      <span class="cc-meta" id="cc-meta"></span>
+    </div>
+    <div class="cc-actions">
+      <a class="button" id="cc-web" target="_blank" rel="noopener" hidden>Corpus website ↗</a>
+      <button id="cc-cite" hidden>Cite this corpus</button>
+    </div>
+  </section>
+
+  <dialog id="cite-dialog" aria-labelledby="cite-title">
+    <div class="dlg-head">
+      <h2 id="cite-title">Cite this corpus</h2>
+      <button class="close" id="cite-close" aria-label="Close">×</button>
+    </div>
+    <p class="hint">Please cite the corpus in work that uses results from it, and the paper describing it where there is one.</p>
+    <h3>APA</h3>
+    <div class="cite-apa" id="cite-apa"></div>
+    <div class="dlg-row"><button id="copy-apa">Copy</button><span class="copied" id="copied-apa"></span></div>
+    <h3>BibTeX</h3>
+    <pre class="cite-bib" id="cite-bib"></pre>
+    <div class="dlg-row"><button id="copy-bib">Copy</button><a class="button" id="download-bib" download>Download .bib</a><span class="copied" id="copied-bib"></span></div>
+  </dialog>
+
+  <section class="panel" aria-label="Query">
+    <div class="editor-head">
+      <h2>Query</h2>
+      <label class="inline">Recent <select id="recent"><option value="">–</option></select></label>
+      <label class="inline">Examples <select id="examples"><option value="">Choose…</option></select></label>
+    </div>
+    <div class="editor">
+      <pre class="gutter" id="query-lines" aria-hidden="true"></pre>
+      <pre class="hl" id="query-hl" aria-hidden="true"></pre>
+      <textarea id="query" spellcheck="false" aria-label="PaCQL query" autocomplete="off"></textarea>
+    </div>
+    <div class="editor-foot">
+      <button class="primary" id="run">Run</button>
+      <button id="clear" title="Empty the query box (Ctrl+Z brings it back)">Clear</button>
+      <button id="cancel" hidden>Cancel</button>
+      <button id="copy-link" title="Copy a link that opens this query on this corpus">Copy link</button>
+      <button id="reading-toggle" aria-expanded="false" aria-controls="reading"
+              title="The query in plain words: which names are nodes, and what each line says">How it is read</button>
+      <span class="hint" id="link-note">Ctrl+Enter to run</span>
+      <span class="status" id="status" aria-live="polite"></span>
+    </div>
+    <div class="reading" id="reading" hidden aria-live="polite"></div>
+    <div class="progress" id="progress"><div></div></div>
+    <div class="error" id="error" hidden></div>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="results">Results</button>
+    <button role="tab" aria-selected="false" data-tab="summary">Summary</button>
+  </nav>
+
+  <section id="tab-results" role="tabpanel">
+    <div class="toolbar" id="results-toolbar" hidden>
+      <span class="count" id="count"></span>
+      <label class="inline"><input type="checkbox" id="anchor-only" checked> Anchor only</label>
+      <label class="inline"><input type="checkbox" id="lemmas"> Lemmas <span class="hint" id="lemmas-cover"></span></label>
+      <a class="button" id="download" href="#" download>Download TSV</a>
+    </div>
+    <p class="notice" id="query-note" role="status" hidden></p>
+    <p class="notice" id="lemmas-note" role="status" hidden></p>
+    <div class="loading" id="results-loading" hidden role="status"><span class="spinner"></span><span id="results-loading-text"></span></div>
+    <div id="results"><p class="empty">Run a query to see results.</p></div>
+    <div class="more"><button id="more" hidden>Show more</button></div>
+  </section>
+
+  <section id="tab-summary" role="tabpanel" hidden>
+    <div id="summary"><p class="empty">Run a query to see a summary.</p></div>
+  </section>
+
+</main>
+<button class="results-peek" id="results-peek" hidden></button>
+<script src="/static/app.js"></script>
+</body>
+</html>

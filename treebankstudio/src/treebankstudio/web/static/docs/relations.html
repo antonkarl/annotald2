@@ -1,0 +1,1156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relations · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body data-corpus="icepahc-v2024.03">
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h1>Relations</h1>
+<p>This page defines every relation of PaCQL exactly: when it holds, what it does with
+punctuation, traces and words, how its negation works, and how it compares with
+CorpusSearch. The <a href="/docs/reference">reference</a> gives the same relations in
+short tables, and the <a href="/docs/tutorial">tutorial</a> introduces them with
+examples.</p>
+<p>Every line of a query is one of four kinds:</p>
+<ul>
+  <li><a href="#two-node"><b>Two-node relations</b></a> (binary relations), such as <code>A idoms B</code>:
+      they relate the nodes of two names.</li>
+  <li><a href="#one-node"><b>One-node relations</b></a> (unary relations: properties of a node), such as
+      <code>A domswords 2</code>: they test the node of one name. What follows the relation is a value, a
+      parameter of the property, not a second node.</li>
+  <li><a href="#finding"><b>Exists lines</b></a>, such as <code>X wordexists</code>: they introduce a name
+      for a node found anywhere in the tree.</li>
+  <li><a href="#lookups"><b>Word lookups</b></a>, such as <code>'í gær' stringexists</code> and
+      <code>góður near 2 maður</code>: they find a node by the words of the text, and are not names.</li>
+</ul>
+<nav class="toc">
+  <b>Reading the definitions:</b>
+  <a href="#notation">Trees and notation</a> · <a href="#patterns">Patterns</a> ·
+  <a href="#bindings">Names and results</a> · <a href="#negation">Negation</a><br>
+  <b>Two-node relations:</b>
+  <a href="#idoms">idoms</a> · <a href="#idomsfirst">idomsfirst</a> ·
+  <a href="#idomslast">idomslast</a> · <a href="#idomsonly">idomsonly</a> ·
+  <a href="#idomsnumber">idomsnumber</a> · <a href="#doms">doms</a> ·
+  <a href="#domslowest">domslowest</a> · <a href="#domslocal">domslocal</a> ·
+  <a href="#idomsmod">idomsmod</a> ·
+  <a href="#sprec">sprec</a> · <a href="#isprec">isprec</a> ·
+  <a href="#hassister">hassister</a> · <a href="#precedes">precedes</a> ·
+  <a href="#iprecedes">iprecedes</a> · <a href="#ccommands">ccommands</a> ·
+  <a href="#sameindex">sameindex</a> · <a href="#idomsviatrace">idomsviatrace</a><br>
+  <b>One-node relations:</b>
+  <a href="#haslabel">haslabel</a> · <a href="#hasindex">hasindex</a> · <a href="#idomsleaf">idomsleaf</a> ·
+  <a href="#idomslemma">idomslemma</a> · <a href="#idomsempty">idomsempty</a> ·
+  <a href="#domswords">domswords</a> · <a href="#domswordslocal">domswordslocal</a> ·
+  <a href="#idomstotal">idomstotal</a> ·
+  <a href="#domsstring">domsstring</a> · <a href="#spansstring">spansstring</a> ·
+  <a href="#domslemmastring">domslemmastring</a> · <a href="#spanslemmastring">spanslemmastring</a> ·
+  <a href="#domsstringlowest">domsstringlowest</a> ·
+  <a href="#domslemmastringlowest">domslemmastringlowest</a><br>
+  <b>Exists lines:</b>
+  <a href="#exists">exists</a> · <a href="#labelexists">labelexists</a> ·
+  <a href="#wordexists">wordexists</a> · <a href="#lemmaexists">lemmaexists</a><br>
+  <b>Word lookups:</b>
+  <a href="#stringexists">stringexists</a> · <a href="#lemmastringexists">lemmastringexists</a> ·
+  <a href="#near">near</a> · <a href="#lemmanear">lemmanear</a>
+</nav>
+
+<h2 id="reading">Reading the definitions</h2>
+
+<h3 id="notation">Trees and notation</h3>
+<p>A corpus is a set of trees. A tree has <b>nodes</b>, each with a label, and
+<b>terminals</b>: the words, punctuation marks and empty categories (<code>*T*-1</code>,
+<code>*pro*</code>, <code>0</code>) at the bottom of the tree. Terminals are not nodes in
+PaCQL. A terminal belongs to the node right above it, and one-node relations such as
+<a href="#idomsleaf"><code>idomsleaf</code></a> reach it from there. The terminals of a tree
+are numbered 1, 2, 3, … from left to right, all of them, including punctuation and empty
+categories. The definitions use this notation for nodes <var>x</var>, <var>y</var>:</p>
+<table class="notation">
+  <tr><td><var>x</var> ⊳ <var>y</var></td><td><var>x</var> immediately dominates <var>y</var>:
+      <var>x</var> is the mother of <var>y</var>, written mother(<var>y</var>) = <var>x</var></td></tr>
+  <tr><td><var>x</var> ⊳⁺ <var>y</var></td><td><var>x</var> dominates <var>y</var>: there is a chain
+      <var>x</var> ⊳ … ⊳ <var>y</var> of one or more steps (so never <var>x</var> ⊳⁺ <var>x</var>)</td></tr>
+  <tr><td>children(<var>x</var>)</td><td>what stands right under <var>x</var>, nodes and terminals,
+      in order</td></tr>
+  <tr><td>children°(<var>x</var>)</td><td>children(<var>x</var>) without the skipped nodes
+      (terminals and traces stay)</td></tr>
+  <tr><td>first(<var>x</var>), last(<var>x</var>)</td><td>the numbers of the first and the last
+      terminal under <var>x</var>. Every node has at least one terminal under it</td></tr>
+  <tr><td>label(<var>x</var>)</td><td><var>x</var>'s label without a final <code>-</code><i>n</i>
+      index: <code>NP-SBJ-1</code> is <code>NP-SBJ</code>. A gapping index stays:
+      <code>IP-MAT=1</code> is <code>IP-MAT=1</code></td></tr>
+  <tr><td>idx(<var>s</var>)</td><td>the index of a label or terminal <var>s</var>: the number after
+      its last <code>-</code> or <code>=</code>, if <var>s</var> ends in one (<code>NP-SBJ-1</code>,
+      <code>IP-MAT=1</code>, <code>*T*-1</code>: 1); otherwise none</td></tr>
+  <tr><td>word(<var>x</var>)</td><td>the terminal that is <var>x</var>'s first child, if its first
+      child is a terminal; otherwise <var>x</var> has no word. In corpora with lemmas,
+      without the lemma</td></tr>
+  <tr><td>lemma(<var>x</var>)</td><td>the lemma of that terminal, if it has one</td></tr>
+  <tr><td>words(<var>x</var>)</td><td>the words under <var>x</var>: terminals that are not punctuation,
+      <code>CODE</code>, empty categories or markup. A word split by the annotation
+      (<code>mál$ $inu</code>) counts as one</td></tr>
+</table>
+<p><b>Skipped nodes</b> are punctuation and <code>CODE</code> nodes. Which labels these are is
+set for each corpus. As in CorpusSearch (its <code>ignore_nodes</code>), broad patterns do not
+match them, and the relations that count or look at neighbours pass over them, as each entry
+below says.</p>
+
+<h3 id="patterns">Patterns</h3>
+<p>A name such as <code>NP-SBJ</code> or <code>IP-(MAT|SUB)</code> is a pattern for labels.
+L(<var>P</var>) is the set of labels that the pattern <var>P</var> matches:</p>
+<ol>
+  <li><var>P</var> is a regular expression (Python's syntax) that must match the
+      <b>whole</b> label(<var>x</var>). <code>NP</code> does not match <code>NP-SBJ</code>;
+      <code>NP.*</code> does. <code>A|B</code> means exactly A or exactly B. A <code>^</code>
+      after another character is a character of the label (IPCHG: <code>N^A^SG</code>).</li>
+  <li>If the labels that <var>P</var> matches include any label of a node that is not skipped,
+      the labels of skipped nodes are left out, except a label written exactly as <var>P</var>.
+      Otherwise all are kept. So <code>.*</code> matches no punctuation; <code>,</code> and
+      <code>\.</code> match only punctuation; <code>.</code> matches <code>C</code>,
+      <code>P</code> and the period.</li>
+  <li><code>!</code><var>P</var> matches the labels that <code>.*</code> matches and
+      <var>P</var> does not: L(<code>!</code><var>P</var>) = L(<code>.*</code>) − L(<var>P</var>).</li>
+  <li>A number prefix makes a separate name with the same pattern: <code>[1]NP.*</code> and
+      <code>[2]NP.*</code> both mean <code>NP.*</code>. <code>![1]P</code> and <code>[1]!P</code>
+      are the same.</li>
+</ol>
+<p>Words and lemmas are matched in the same way: a regular expression for the whole word or
+lemma. In <b>single quotes</b> case is ignored (<code>'guð'</code> matches <i>guð</i> and
+<i>Guð</i>). In double quotes, or without quotes, it is not. A word pattern <code>!</code><var>w</var>
+matches a word (or lemma) that is there and that <var>w</var> does not match: for a word
+<var>s</var>, <var>s</var> ≠ none and <var>s</var> ∉ W(<var>w</var>), where W(<var>w</var>) is the set
+of words <var>w</var> matches. In quotes the <code>!</code> goes inside: <code>'!hann'</code>,
+<code>'í !gær'</code>. A lone <code>!</code> is the exclamation mark. The same holds for the kinds
+of empty category (<code>idomsempty !T</code>: an empty category of another kind).</p>
+
+<h3 id="bindings">Names and results</h3>
+<p>Each <b>name</b> in a query stands for one node. A name is introduced by a two-node relation
+(both its sides) or by an <a href="#finding">exists line</a>. One-node relations and
+negated lines only test nodes that other lines name.</p>
+<p>A <b>binding</b> assigns a node of one tree to every name, so that:</p>
+<ol>
+  <li>different names get different nodes, also when their patterns overlap;</li>
+  <li>each node fits its name: its label is in L(name), or, for a name introduced by an exists
+      line, it passes that line's test;</li>
+  <li>every line of the section holds.</li>
+</ol>
+<p>The first name of the first line is the <b>anchor</b>, unless another name is made the 
+  anchor by prefixing it with <code>@</code>. The query has one result for each node
+that is the anchor of at least one binding, however many bindings it has. The other nodes
+only have to exist; nothing is used up, so one node can serve several anchors.</p>
+<p>A first section with no two-node relations, only one-node relations, finds
+the node of each line anywhere in the tree, as an exists line would. Once a section has a
+two-node relation, every name in a one-node relation must also appear in a
+two-node relation (so a mistyped name is reported rather than searched for
+elsewhere).</p>
+
+<p>After an empty line that follows the main query section, other sections can follow. This
+  includes coding sections, which code variables that appear in the structure being matched,
+  resulting in columns in the tsv output that can be used in statistical analysis,
+  disjunction sections (<code>either:</code>/<code>or:</code>) and negation sections 
+  <code>none:</code>. 
+</p>
+
+<p>It is an important principle in the design of this query language that there is only
+  <b>one result per anchor</b>. Since the anchor is the first name of the first line, 
+  (unless another anchor is explicitly selected with the <code>@</code>-prefix, see below) 
+  it matters
+  what is written first. It is common to search for a pattern associated with a clause
+  whose label starts with <code>IP-</code>. It is natural to start such a query 
+  with a name that matches this clause type and build the query from that with the 
+  <code>IP-</code> node, e.g. <code>IP-MAT</code> (finite main clause) or 
+  <code>IP-INF</code> (infinitival clause), as the anchor. The following queries illustrate
+  the importance of which node is the anchor. The first query has <code>IP-MAT</code>
+  (the main clause) as the anchor, because it is the first name,
+  and it returns 60,368 rows in IcePaHC 2024.03.
+  For any IP-MAT, the query returns a result if it dominates any NP (<code>NP.*</code>),
+  i.e., the result count reflects how many main clauses dominate noun phrases.
+</p>
+
+<pre class="query">IP-MAT doms NP.*</pre>
+
+This second query is the same except here the <code>@</code>-prefix is used to 
+make the noun phrase the anchor. In the same corpus, this returns 324,148 results,
+which reflects how many noun phrases are dominated by a main clause. There are many
+more noun phrases than main clauses and most noun phrases are dominated by main 
+clauses; note that <code>doms</code> matches at any depth in the tree, including inside 
+subordinate clauses.
+
+<pre class="query">IP-MAT doms @NP.*</pre>
+
+<p>While the <code>@</code>-prefix is a convenient way to change which node is 
+the anchor, it is worthwile to point out that the query below is equivalent to
+the previous one. The name <code>NP.*</code> is the same in both lines, so both
+lines are about the same node, and both must be true to return a result. Since <code>NP.*</code> is now
+the first name of the first line, it is the anchor, even without using the
+<code>@</code>-prefix to pick out an anchor. Here, <code>labelexists</code> is 
+an exists line: it finds a node whose label matches <code>NP.*</code> anywhere in the tree.
+The second line adds that this noun phrase is dominated by 
+a main clause. This query returns the exact same 324,148 results.</p>
+
+<pre class="query">NP.* labelexists
+IP-MAT doms NP.*</pre>
+
+Only one name in the query can have the <code>@</code> prefix.
+The anchor symbol can be written before any occurrence of that name, and if the name has other
+prefixes, <code>@</code> must be the first one (e.g., preceding a number prefix
+(<code>@[2]NP</code>), label negation (<code>@!PRO</code>), or both, in either 
+order (<code>@[1]!PRO</code> or <code>@![1]PRO</code>).
+
+<h3 id="negation">Negation</h3>
+<p>A two-node relation can be negated with <code>!</code>: <code>A !idoms B</code>.
+A must be named by a line that is not negated. What the line means depends on B:</p>
+<ul>
+  <li>If B is named by another line that is not negated, the relation does not hold between
+      the two nodes: not R(<var>a</var>, <var>b</var>).</li>
+  <li>Otherwise B is the pattern of a new node: there is <b>no</b> node <var>x</var> with
+      label(<var>x</var>) ∈ L(B) such that R(<var>a</var>, <var>x</var>), where <var>x</var> is
+      neither <var>a</var> nor any other node the query names. As for any new node, different
+      names are different nodes. (In a <code>none:</code> block, the nodes it must differ from are the
+      main section's and the block's own; with coding values or <code>either:</code>/<code>or:</code>
+      sections, the nodes of the combination.)</li>
+</ul>
+<p>The <a href="/docs/logic#not">Logical operations</a> page sets out how negation works
+together with <i>and</i> and <i>or</i>.</p>
+<p>A one-node relation can also be negated, apart from the two lowest string relations:
+<code>A !<i>rel</i> <i>v</i></code> keeps the node <var>a</var> only if the relation does
+<b>not</b> hold for it (<code>NP-SBJ !domsstring 'hann'</code>: the subject does not contain
+<i>hann</i>). The node is found as without the <code>!</code>: by another line, or by the line
+itself when the section has no two-node relation. A negated exists line says that no
+node of the tree passes its test (<a href="#exists">exists</a>).</p>
+
+
+<p>The second bullet above means that the B node in a negated relation, when it is not named
+  by any non-negated line, is a new node like any other: it cannot be a node that a different
+  name in the same query stands for, even when their patterns overlap. To
+  illustrate this, consider the following query. Here, the <code>NP.*</code> pattern is not
+  used in a non-negated relation, and it cannot match the same node as <code>NP-SBJ</code>
+  in the tree. The query looks for a main clause with a noun phrase daughter that
+   is a subject while the same main clause does not have any <b>other</b> daughter that is a noun phrase.
+   The query returns main clauses whose only NP daughter is
+their subject, a total of 33,792 results in IcePaHC 2024.03. This excludes clauses that have
+objects (direct or indirect) as well as clause-level NP adverbials.
+</p>
+
+<pre class="query">IP-MAT idoms NP-SBJ
+IP-MAT !idoms NP.* 
+</pre>
+
+<p>The above use of relation negation gives the same results as a negation section (<code>none:</code>)
+with the same line, as the query below demonstrates. 
+A node introduced in a negation section under a name that does not appear in the main 
+section is a new node, and it must differ from the main section’s nodes. A negation section 
+only applies to the main section: it cannot use names that appear only in coding sections 
+or in either/or sections (that is an error), and its new nodes may coincide with nodes
+those sections find. A negation section is needed when what is ruled out takes more
+than one line.
+</p>
+
+<pre class="query">IP-MAT idoms NP-SBJ
+
+none:
+IP-MAT idoms NP.*
+</pre>
+
+<p>The new node of a negated relation is looked for in the <b>whole tree</b>, not only in the
+clause that A belongs to. This matters for relations that reach beyond a clause, such as
+<code>precedes</code>. The first query below finds main clauses with a finite verb that no
+object follows anywhere in the tree, so an object of a later clause counts too (5,582 in
+IcePaHC 2024.03). The second, with a <code>none:</code> block, finds main clauses where no
+object <b>of this clause</b> follows the verb (7,714). The second is usually what is meant:
+name the clause in the lines that are ruled out.</p>
+
+<pre class="query">IP-MAT idoms VBPI
+VBPI !precedes NP-OB1</pre>
+
+<pre class="query">IP-MAT idoms VBPI
+
+none:
+IP-MAT idoms NP-OB1
+VBPI precedes NP-OB1</pre>
+
+Consider also the contrast between the next two queries where the first one negates the idoms
+relation and the second one negates the pattern that matches the label on the node that is 
+the daughter of the subject. The following query returns main clauses (<code>IP-MAT</code>)
+that immediately dominates a noun phrase subject (<code>NP-SBJ</code>) and the subject node 
+does not have a daughter that has the PoS-tag of a pronoun, i.e., the main clause has a subject 
+and the subject is not a pronoun, for a total of 37,759 results.
+
+<pre class="query">IP-MAT idoms NP-SBJ
+NP-SBJ !idoms PRO.*</pre>
+
+In contrast, the query below matches a main clause that also has a noun phrase subject,
+but here, the subject does have a daughter that is not a pronoun (the negation applies to the 
+pattern that matches the PoS-tag). This yields 25,823 results.
+
+<pre class="query">IP-MAT idoms NP-SBJ
+NP-SBJ idoms !PRO.*</pre>
+
+The queries match the same trees in many cases, but the latter does not match empty subjects 
+like in the following clause where conjunction reduction has applied as indicated by 
+<code>*con*</code>. The empty category below the subject is a terminal, and in PaCQL, 
+terminals are not nodes. Therefore, <code>idoms</code>, which relates two nodes, will
+not match anything with <code>NP-SBJ idoms !PRO.*</code> in this tree.
+
+<pre class="output example">(IP-MAT
+  (CONJ en)
+  (NP-SBJ *con*)
+  (BEDI var)
+  (ADVP
+    (ADV þó))
+  (ADJP
+    (ADVR betur)
+    (NP
+      (NS-D bæjum))
+    (VAN skipað))
+  (PP
+    (P á)
+    (NP
+      (NS-D dögum)
+      (NP-POS
+        (NPR-G Síðu&lt;dash/&gt;Halls))))
+  (. ,))</pre>
+
+<p>Applying negation to a one-node relation as opposed to not applying it splits the 
+set matched by the one name. A query that uses <code>idomstotal</code> to find direct objects 
+with one daughter each finds 23,146 results in IcePaHC 2024.03:
+</p>
+
+<pre class="query">NP-OB1 idomstotal 1</pre>
+
+<p>Negating the relation yields 24,022 results:</p>
+
+<pre class="query">NP-OB1 !idomstotal 1</pre>
+
+<p>The total number of <code>NP-OB1</code> nodes in the corpus is 47,168
+  as confirmed by looking up all of them with <code>exists</code>. 
+  This adds up correctly, since 23,146 + 24,022 = 47,168.</p>
+
+<pre class="query">NP-OB1 exists</pre>
+
+In general, negation is allowed on one-node relations, except for 
+<code>domsstringlowest</code> and <code>domslemmastringlowest</code>
+where negating the relation would not have a sensible meaning.
+
+
+<h2 id="two-node">Two-node relations</h2>
+<p>Each of these relates the node of the name on the left, <var>a</var>, to the node of the name
+on the right, <var>b</var>. Both names introduce nodes.</p>
+
+<section class="rel" id="idoms">
+<h3><code>idoms</code></h3>
+<p class="syntax"><code>A idoms B</code>: A immediately dominates B (B is a child of A).</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳ <var>b</var></dd>
+  <dt>Notes</dt><dd>B is a node. To find a word under A, use <a href="#idomsleaf"><code>idomsleaf</code></a>;
+    for an empty category, <a href="#idomsempty"><code>idomsempty</code></a>. A word or a trace written where
+    a label belongs (<code>NP idoms maður</code>, <code>NP-SBJ idoms \*T*</code>) is an error that says
+    so.</dd>
+  <dt>Negation</dt><dd><code>A !idoms B</code>: A has no child that matches B.</dd>
+  <dt>CorpusSearch</dt><dd><code>iDoms</code>. In CorpusSearch B can also be a word.</dd>
+  <dt>Also written</dt><dd><code>iDominates</code>, <code>idominates</code>, <code>iDoms</code></dd>
+</dl>
+
+This relation is used to match a node and its daughter and in the tradition of the 
+Penn historical corpora, common use cases include relating some type of a clause, e.g., a label like <code>IP-MAT</code> for finite main 
+clause or <code>IP-SUB</code> for finite subordinate clause, with a clause level constituent like a subject (<code>NP-SBJ</code>) or a 
+direct object (<code>NP-OB1</code>). The query below matches trees where a finite main clause immediately dominates
+a subject and the same subject node immediately dominates a PoS-tag node with any label that ends with <code>-D</code> (here, the 
+<code>.*</code> pattern is a regular expression for any character, any number of times, e.g., any string). Writing the name <code>NP-SBJ</code>
+twice in the same query means the same node in both <code>idoms</code> relations. 
+In the IcePaHC corpus, words in the dative case have PoS-tags ending with <code>-D</code> and therefore this query
+returns main clauses with dative subjects.
+<pre class="query">IP-MAT idoms NP-SBJ
+NP-SBJ idoms .*-D
+</pre>
+
+<pre class="example output">
+(IP-MAT
+  (CONJ og)
+  (VBDI þótti)
+  (NP-SBJ
+    (PRO-D honum))
+  (ADJP
+    (ADV harla)
+    (ADJ-N vænt))
+  (PP
+    (P um)
+    (NP
+      (PRO-A hana)))
+  (. ;))
+</pre>
+
+Similarly, to find main clauses with direct objects that are conjunctions of two or more noun phrases,
+the following query can be used to match a conjunction phrase <code>CONJP</code> that is the daughter
+of <code>NP-OB1</code>. 
+
+<pre class="query">IP-MAT idoms NP-OB1
+NP-OB1 idoms CONJP</pre>
+
+<pre class="example output">(IP-MAT
+  (CONJ og)
+  (VBPI lofar)
+  (NP-SBJ
+    (Q-N hver)
+    (N-N maður))
+  (NP-OB1
+    (N-A hreysti)
+    (NP-POS
+      (NPR-G Orms))
+    (CONJP
+      (CONJ og)
+      (NX
+        (N-A framgöngu))))
+  (. .)) 
+</pre>
+
+Negating the second <code>idoms</code> relation with <code>!idoms</code> finds main clauses that do have direct
+objects (<code>NP-OB1</code>), but ones that are not conjoined noun phrases, i.e., the direct object phrase does not 
+immediately dominate a <code>CONJP</code>.
+
+<pre class="query">IP-MAT idoms NP-OB1
+NP-OB1 !idoms CONJP</pre>
+
+<pre class="example output">(IP-MAT
+  (PP
+    (P í)
+    (NP
+      (NP-POS
+        (NPR-G Indriðahólssveitar))
+      (N-A kirkjubók)))
+  (VBDI fundu)
+  (NP-SBJ
+    (PRO-N þeir))
+  (NP-OB1
+    (N-A nafn))
+  (. ,))
+</pre>
+</section>
+
+<section class="rel" id="idomsfirst">
+<h3><code>idomsfirst</code></h3>
+<p class="syntax"><code>A idomsfirst B</code>: B is A's first child.</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳ <var>b</var>, and <var>b</var> is the first element of
+    C(<var>a</var>, <var>b</var>), where C(<var>a</var>, <var>b</var>) = children°(<var>a</var>) if
+    <var>b</var> is not a skipped node, and children(<var>a</var>) if it is</dd>
+  <dt>Notes</dt><dd>Punctuation and codes in front of B do not count: in <code>(IP-MAT (, ,) (NP-SBJ …) …)</code>
+    the subject is the first child. Traces are nodes like any other and do count. A skipped node
+    named in the query (<code>IP-MAT idomsfirst ,</code>) is counted among all children.</dd>
+  <dt>Negation</dt><dd><code>A !idomsfirst B</code>: A's first child does not match B.</dd>
+  <dt>CorpusSearch</dt><dd><code>iDomsFirst</code>, with the same skipping.</dd>
+  <dt>Also written</dt><dd><code>iDomsFirst</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="idomslast">
+<h3><code>idomslast</code></h3>
+<p class="syntax"><code>A idomslast B</code>: B is A's last child.</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳ <var>b</var>, and <var>b</var> is the last element of
+    C(<var>a</var>, <var>b</var>) (as for <a href="#idomsfirst"><code>idomsfirst</code></a>)</dd>
+  <dt>Notes</dt><dd>A subject followed only by the final period is last.</dd>
+  <dt>Negation</dt><dd><code>A !idomslast B</code>: A has no last child that matches B.</dd>
+  <dt>CorpusSearch</dt><dd><code>iDomsLast</code>, with the same skipping.</dd>
+  <dt>Also written</dt><dd><code>iDomsLast</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="idomsonly">
+<h3><code>idomsonly</code></h3>
+<p class="syntax"><code>A idomsonly B</code>: B is A's only child.</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳ <var>b</var>, and C(<var>a</var>, <var>b</var>) has exactly one
+    element (as for <a href="#idomsfirst"><code>idomsfirst</code></a>)</dd>
+  <dt>Notes</dt><dd><code>(NP (N man) (. .))</code>: the N is the only child.</dd>
+  <dt>Negation</dt><dd><code>A !idomsonly B</code>: A does not have a B as its only child.</dd>
+  <dt>CorpusSearch</dt><dd><code>iDomsOnly</code>, with the same skipping.</dd>
+  <dt>Also written</dt><dd><code>iDomsOnly</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="idomsnumber">
+<h3><code>idomsnumber</code></h3>
+<p class="syntax"><code>A idomsnumber <i>n</i> B</code>: B is A's <i>n</i>-th child.</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳ <var>b</var>, and <var>b</var> is element number <i>n</i> of
+    C(<var>a</var>, <var>b</var>), counting from 1 (as for <a href="#idomsfirst"><code>idomsfirst</code></a>)</dd>
+  <dt>Notes</dt><dd><i>n</i> is a whole number from 1 up. <code>idomsnumber 1</code> is
+    <code>idomsfirst</code>.</dd>
+  <dt>Negation</dt><dd><code>A !idomsnumber 2 B</code>: A's second child does not match B.</dd>
+  <dt>CorpusSearch</dt><dd><code>iDomsNumber</code>. Identical results on PPCME2, PPCEME and YCOE (50,750
+    matches), except one PPCEME tree where CorpusSearch also skips the word <code>'</code>.</dd>
+  <dt>Also written</dt><dd><code>iDomsNumber</code>, <code>iDomsNum</code>, <code>idomsnum</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="doms">
+<h3><code>doms</code></h3>
+<p class="syntax"><code>A doms B</code>: A dominates B, at any depth.</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳⁺ <var>b</var></dd>
+  <dt>Notes</dt><dd>A node does not dominate itself. Every node above B that matches A is found, up to
+    the root; for only the lowest one, use <a href="#domslowest"><code>domslowest</code></a>. To keep
+    out of subordinate clauses and the like, use <a href="#domslocal"><code>domslocal</code></a>.</dd>
+  <dt>Negation</dt><dd><code>A !doms B</code>: there is no B anywhere inside A.</dd>
+  <dt>CorpusSearch</dt><dd><code>Doms</code> (<code>dominates</code>).</dd>
+  <dt>Also written</dt><dd><code>Dominates</code>, <code>dominates</code>, <code>Doms</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="domslowest">
+<span id="domsclosest"></span>
+<h3><code>domslowest</code></h3>
+<p class="syntax"><code>A domslowest B</code>: A dominates B, and A is the lowest node of its kind
+above B.</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳⁺ <var>b</var>, and there is no node <var>m</var> with
+    <var>a</var> ⊳⁺ <var>m</var> ⊳⁺ <var>b</var> that fits A: label(<var>m</var>) ∈ L(A), or, if A is
+    introduced by an exists line, <var>m</var> passes its test</dd>
+  <dt>Notes</dt><dd>Only A's pattern decides what stands in the way. With <code>NP.*|PP</code> as A, both
+    NPs and PPs do; nodes of other labels never do. <code>NP.*</code> also matches <code>NPR</code>.
+    With <code>.*</code> as A, the relation is nearly <code>idoms</code>. B never stands in its own way:
+    <code>[1]NP.* domslowest [2]NP.*</code> is an NP with another NP inside it and no NP between them.
+    Each B is looked at on its own: an A that is the lowest for one B and not for another is found.</dd>
+  <dt>Negation</dt><dd><code>A !domslowest B</code>: A is not the lowest A above any B (which includes
+    an A with no B inside).</dd>
+  <dt>CorpusSearch</dt><dd>None. PaCQL's own (19 November 2026).</dd>
+  <dt>Also written</dt><dd><code>DomsLowest</code>, <code>domsLowest</code></dd>
+  <dt>Former name</dt><dd><code>domsclosest</code> (until 23 November 2026); still works for now, with a
+    notice</dd>
+</dl>
+</section>
+
+<section class="rel" id="domslocal">
+<h3><code>domslocal</code></h3>
+<p class="syntax"><code>A domslocal <i>Z</i> B</code>: A dominates B, and no node in between
+matches <i>Z</i>.</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳⁺ <var>b</var>, and there is no node <var>m</var> with
+    <var>a</var> ⊳⁺ <var>m</var> ⊳⁺ <var>b</var> and label(<var>m</var>) ∈ L(<i>Z</i>)</dd>
+  <dt>Notes</dt><dd>For locality: <code>doms</code> that does not look into subordinate clauses, or
+    whatever <i>Z</i> names. <i>Z</i> is a label pattern, as for <a href="#idomsmod"><code>idomsmod</code></a>
+    (which names the labels allowed in between; <code>domslocal</code> names those that are not). Only
+    the nodes strictly between A and B count: A and B may themselves match <i>Z</i>.
+    <code>IP-SUB.* domslocal IP-SUB.* NEG</code> is a negation in this subordinate clause and not in one
+    inside it; <code>IP-MAT domslocal IP-SUB.* IP-SUB.*</code> finds the outermost subordinate clauses.
+    Which labels to name is the user's choice: with <code>IP-SUB.*</code> a complementizer
+    (<code>C</code>, under <code>CP-THT</code>) still belongs to the main clause, with
+    <code>IP-SUB.*|CP.*</code> it does not. A pattern that matches no label keeps nothing out, and
+    the relation is <code>doms</code>.</dd>
+  <dt>Negation</dt><dd><code>A !domslocal <i>Z</i> B</code>: every B inside A is inside a node that
+    matches <i>Z</i> below A (or there is no B).</dd>
+  <dt>CorpusSearch</dt><dd>None. PaCQL's own (23 November 2026). In CorpusSearch one removes the
+    subordinate clauses in a first run and searches its output.</dd>
+  <dt>Also written</dt><dd><code>DomsLocal</code>, <code>domsLocal</code></dd>
+</dl>
+<p>IcePaHC 2024.03: <a class="count" data-query="IP-MAT doms NP-OB1">27,398</a> main clauses dominate
+an object, and <a class="count" data-query="IP-MAT domslocal IP-SUB.* NP-OB1">20,286</a> have one
+outside their subordinate clauses.</p>
+<pre class="query">IP-MAT domslocal IP-SUB.* NP-OB1</pre>
+<p>Of <a class="count" data-query="IP-SUB.* labelexists">62,790</a> subordinate clauses,
+<a class="count" data-query="IP-SUB.* doms NEG">6,126</a> dominate a <code>NEG</code>, but only
+<a class="count" data-query="IP-SUB.* domslocal IP-SUB.* NEG">4,190</a> have one of their own; the
+others have it only in a clause inside them.</p>
+<pre class="query">IP-SUB.* domslocal IP-SUB.* NEG</pre>
+</section>
+
+<section class="rel" id="idomsmod">
+<h3><code>idomsmod</code></h3>
+<p class="syntax"><code>A idomsmod <i>Z</i> B</code>: A dominates B, and every node in between
+matches <i>Z</i>.</p>
+<dl>
+  <dt>Definition</dt><dd><var>a</var> ⊳⁺ <var>b</var>, and every node <var>m</var> with <var>a</var> ⊳⁺
+    <var>m</var> ⊳⁺ <var>b</var> has label(<var>m</var>) ∈ L(<i>Z</i>)</dd>
+  <dt>Notes</dt><dd><i>Z</i> is a label pattern, with <code>|</code> for alternatives and <code>!</code>
+    for "other than". If B is a child of A, nothing is in between and the relation holds.</dd>
+  <dt>Negation</dt><dd><code>A !idomsmod <i>Z</i> B</code>: there is no such B.</dd>
+  <dt>CorpusSearch</dt><dd><code>iDomsMod</code>. Identical results on PPCME2, PPCEME, PPCMBE2 and YCOE,
+    apart from known YCOE annotation oddities.</dd>
+  <dt>Also written</dt><dd><code>iDomsMod</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="sprec">
+<h3><code>sprec</code></h3>
+<p class="syntax"><code>A sprec B</code>: A and B are sisters, and A comes first.</p>
+<dl>
+  <dt>Definition</dt><dd>mother(<var>a</var>) = mother(<var>b</var>), and <var>a</var> comes before
+    <var>b</var> in children(mother(<var>a</var>))</dd>
+  <dt>Notes</dt><dd>Any number of sisters may stand between them. For B right after A, use
+    <a href="#isprec"><code>isprec</code></a>.</dd>
+  <dt>Negation</dt><dd><code>A !sprec B</code>: no sister of A after it matches B.</dd>
+  <dt>CorpusSearch</dt><dd><code>sPrecedes</code>.</dd>
+  <dt>Also written</dt><dd><code>sPrecedes</code>, <code>sprecedes</code>, <code>sPrec</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="isprec">
+<h3><code>isprec</code></h3>
+<p class="syntax"><code>A isprec B</code>: A and B are sisters, and B begins right after A.</p>
+<dl>
+  <dt>Definition</dt><dd><code>A sprec B</code> and <code>A iprecedes B</code> both hold</dd>
+  <dt>Notes</dt><dd>The same as writing the two lines. Punctuation and codes between them are passed over,
+    as for <code>iprecedes</code>. It is not "the next sister": a trace between them is a sister
+    and a node, so it is in the way.</dd>
+  <dt>Negation</dt><dd><code>A !isprec B</code>: B does not follow A in this way.</dd>
+  <dt>CorpusSearch</dt><dd>None; it combines <code>sPrecedes</code> and <code>iPrecedes</code>.</dd>
+  <dt>Also written</dt><dd><code>isPrecedes</code>, <code>isprecedes</code>, <code>isPrec</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="hassister">
+<h3><code>hassister</code></h3>
+<p class="syntax"><code>A hassister B</code>: A and B are sisters, in either order.</p>
+<dl>
+  <dt>Definition</dt><dd>mother(<var>a</var>) = mother(<var>b</var>) and <var>a</var> ≠ <var>b</var></dd>
+  <dt>Negation</dt><dd><code>A !hassister B</code>: no other child of A's mother matches B.</dd>
+  <dt>CorpusSearch</dt><dd><code>HasSister</code>.</dd>
+  <dt>Also written</dt><dd><code>HasSister</code>, <code>hasSister</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="precedes">
+<h3><code>precedes</code></h3>
+<p class="syntax"><code>A precedes B</code>: A ends before B begins.</p>
+<dl>
+  <dt>Definition</dt><dd>last(<var>a</var>) &lt; first(<var>b</var>)</dd>
+  <dt>Notes</dt><dd>Neither node dominates the other. All terminals are counted, so a trace node
+    (<code>(NP-SBJ *T*-1)</code>) has a place in the order and can precede or follow other nodes,
+    although it stands between no words. To leave out such nodes, add <code>domswords&gt; 0</code>.</dd>
+  <dt>Negation</dt><dd><code>A !precedes B</code>: nothing that matches B comes after A.</dd>
+  <dt>CorpusSearch</dt><dd><code>Precedes</code>.</dd>
+  <dt>Also written</dt><dd><code>Precedes</code>, <code>Pres</code>, <code>pres</code>, <code>Prec</code>, <code>prec</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="iprecedes">
+<h3><code>iprecedes</code></h3>
+<p class="syntax"><code>A iprecedes B</code>: B begins right after A ends.</p>
+<dl>
+  <dt>Definition</dt><dd>As in CorpusSearch, by a walk through the tree:
+    <ol>
+      <li>If <var>a</var> or <var>b</var> is a skipped node: first(<var>b</var>) = last(<var>a</var>) + 1.</li>
+      <li>Otherwise, if <var>b</var> is inside a skipped node, it does not hold.</li>
+      <li>Otherwise, go up from <var>a</var> (<var>a</var> itself, then its mother, and so on) to the
+        first node <var>x</var> that has a later sister which is not a skipped node, and let
+        <var>y</var><sub>0</sub> be the first such sister. Let <var>y</var><sub>1</sub> be the first
+        element of children°(<var>y</var><sub>0</sub>), <var>y</var><sub>2</sub> the first of
+        children°(<var>y</var><sub>1</sub>), and so on, as long as these are nodes. The relation holds
+        if <var>b</var> is one of <var>y</var><sub>0</sub>, <var>y</var><sub>1</sub>, … If there is no
+        such <var>x</var>, it does not hold.</li>
+    </ol></dd>
+  <dt>Notes</dt><dd>So B is the next constituent after A, or a node at its left edge, at any depth.
+    A and B need not be sisters: <code>N iprecedes VBDI</code> also finds a subject noun right before
+    the verb. Punctuation and codes in between are passed over; traces are not, since they are nodes.
+    A node inside a skipped node can be A, but not B (rare: annotation oddities only).</dd>
+  <dt>Negation</dt><dd><code>A !iprecedes B</code>: what comes right after A does not match B.</dd>
+  <dt>CorpusSearch</dt><dd><code>iPrecedes</code>, the same walk. Checked against CorpusSearch 2.003.04 on
+    PPCME2: identical, apart from the index difference (<code>NEG</code> also matches
+    <code>NEG-1</code> in PaCQL). CorpusSearch also finds a second node inside a skipped node.</dd>
+  <dt>Also written</dt><dd><code>iPrecedes</code>, <code>iPres</code>, <code>ipres</code>, <code>iPrec</code>, <code>iprec</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="ccommands">
+<h3><code>ccommands</code></h3>
+<p class="syntax"><code>A ccommands B</code>: A c-commands B.</p>
+<dl>
+  <dt>Definition</dt><dd>neither <var>a</var> ⊳⁺ <var>b</var> nor <var>b</var> ⊳⁺ <var>a</var>, and
+    β(<var>a</var>) ⊳⁺ <var>b</var>, where β(<var>a</var>) is the lowest node above <var>a</var> with two
+    or more children. Children of every kind count here: nodes, terminals, skipped nodes and traces</dd>
+  <dt>Notes</dt><dd>Sisters c-command each other and everything inside each other. A node below a
+    non-branching mother does not c-command that mother: in <code>(NP (N man))</code>, N does not
+    c-command NP. The root c-commands nothing. Patterns match labels only.</dd>
+  <dt>Negation</dt><dd><code>A !ccommands B</code>: A c-commands no B.</dd>
+  <dt>CorpusSearch</dt><dd><code>cCommands</code>, as its manual defines it. CorpusSearch's program also
+    counts non-branching nodes above a node, which the definition excludes; PaCQL follows the
+    definition.</dd>
+  <dt>Also written</dt><dd><code>CCommands</code>, <code>cCommands</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="sameindex">
+<h3><code>sameindex</code></h3>
+<p class="syntax"><code>A sameindex B</code>: A and B carry the same index.</p>
+<dl>
+  <dt>Definition</dt><dd>I(<var>a</var>) ∩ I(<var>b</var>) ≠ ∅, where I(<var>x</var>) holds idx of
+    <var>x</var>'s label as written, if it has one, and idx(word(<var>x</var>)), if word(<var>x</var>) is
+    an empty category (it begins with <code>*</code>) with an index</dd>
+  <dt>Notes</dt><dd>So it relates a moved phrase to the node above its trace (<code>WNP-1</code> …
+    <code>(NP-SBJ *T*-1)</code>), two phrases with the same index, and a clause to its gapped
+    counterpart (<code>IP-MAT-1</code> … <code>IP-MAT=1</code>): <code>-</code> and <code>=</code> indexes
+    are read alike. Ordinary words do not carry an index (<code>vii-7</code> is a numeral).</dd>
+  <dt>Negation</dt><dd><code>A !sameindex B</code>: no B carries A's index.</dd>
+  <dt>CorpusSearch</dt><dd><code>sameIndex</code>, which compares the index of the trace itself. PaCQL reads
+    the trace's index on the node above it, since terminals are not nodes.</dd>
+  <dt>Also written</dt><dd><code>SameIndex</code>, <code>sameIndex</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="idomsviatrace">
+<h3><code>idomsviatrace</code></h3>
+<p class="syntax"><code>A idomsviatrace <i>K</i> B</code>: A's trace of kind <i>K</i> leads to an
+antecedent, and B is a child of that antecedent.</p>
+<dl>
+  <dt>Definition</dt><dd>word(<var>a</var>) is an empty category of kind <i>K</i> (as for
+    <a href="#idomsempty"><code>idomsempty</code></a>) with an index <var>i</var>, and the label of
+    mother(<var>b</var>) has the index <var>i</var></dd>
+  <dt>Notes</dt><dd>A is the node right above the trace, such as the empty <code>CP-REL</code> in
+    <code>(CP-REL *ICH*-2)</code>. The antecedent's label is not checked: in <code>(ADVP *T*-5)</code> with
+    <code>NP-5</code>, <code>ADVP idomsviatrace T PRO</code> finds a PRO in the NP. To require a label, name
+    the antecedent and use <a href="#sameindex"><code>sameindex</code></a>.</dd>
+  <dt>Negation</dt><dd><code>A !idomsviatrace <i>K</i> B</code>: there is no such B.</dd>
+  <dt>CorpusSearch</dt><dd><code>iDomsViaTrace</code>, as its program works. Its manual says that the
+    antecedent must have A's label, but the program does not check that.</dd>
+  <dt>Also written</dt><dd><code>iDomsViaTrace</code></dd>
+</dl>
+</section>
+
+<h2 id="one-node">One-node relations</h2>
+<p>These test the node <var>a</var> of a name that another line introduces: its label, its word or
+lemma, its empty category, how many words or children it has, or which words it contains. In logic
+they are unary relations, properties of a node: <code>A domswords&gt; 3</code> is the set of nodes with
+more than three words. The right side is a value, a parameter that picks one property of a family
+(one for each number, word pattern or label pattern), not a second node, so it is not a name. On their
+own (no two-node relation in the section), each line finds its node anywhere in the tree; see
+<a href="#bindings">names and results</a>.</p>
+
+<section class="rel" id="haslabel">
+<h3><code>haslabel</code></h3>
+<p class="syntax"><code>A haslabel <i>P</i></code>: A's label matches the pattern <i>P</i>.</p>
+<dl>
+  <dt>Definition</dt><dd>label(<var>a</var>) ∈ L(<i>P</i>)</dd>
+  <dt>Notes</dt><dd>A's own name is already a pattern, so the node must fit both. <i>P</i> can be
+    <code>!</code><i>X</i>. A word in quotes is an error here, since a label is meant.</dd>
+  <dt>Negation</dt><dd><code>A !haslabel <i>P</i></code>: label(<var>a</var>) ∉ L(<i>P</i>). The same as
+    <code>A haslabel !<i>P</i></code>.</dd>
+  <dt>CorpusSearch</dt><dd><code>hasLabel</code>.</dd>
+  <dt>Also written</dt><dd><code>HasLabel</code>, <code>hasLabel</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="hasindex">
+<h3><code>hasindex</code></h3>
+<p class="syntax"><code>A hasindex</code>: A's label has an index. Nothing follows the relation.</p>
+<dl>
+  <dt>Definition</dt><dd>label(<var>a</var>) as written in the corpus ends in <code>-</code> or
+    <code>=</code> and a number: <code>NP-SBJ-1</code>, <code>WNP-2</code>, <code>IP-MAT=4</code>
+    (gapping)</dd>
+  <dt>Notes</dt><dd>Labels in PaCQL are matched without their index: <code>CP-REL</code> finds
+    <code>CP-REL</code> and <code>CP-REL-1</code> alike. <code>hasindex</code> tells them apart. Only
+    the node's own label counts, not a trace under it: <code>(NP-SBJ *T*-1)</code> has no index of its
+    own (for traces, see <a href="#idomsempty"><code>idomsempty</code></a> and
+    <a href="#idomsviatrace"><code>idomsviatrace</code></a>). In IcePaHC 2024.03, 1,629 of the 13,838
+    CP-REL nodes have an index.</dd>
+  <dt>Negation</dt><dd><code>A !hasindex</code>: A's label has no index.
+    <code>CP-REL !hasindex</code> (12,209 in IcePaHC 2024.03) finds the nodes CorpusSearch's
+    <code>CP-REL</code> finds.</dd>
+  <dt>CorpusSearch</dt><dd>No such function. In CorpusSearch the index is part of the label:
+    <code>CP-REL</code> does not match <code>CP-REL-1</code>, and <code>W*P</code> not
+    <code>WNP-1</code>. Translate such a pattern with <code>!hasindex</code>.</dd>
+  <dt>Also written</dt><dd><code>HasIndex</code>, <code>hasIndex</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="idomsleaf">
+<h3><code>idomsleaf</code></h3>
+<p class="syntax"><code>A idomsleaf <i>w</i></code>: A's word matches <i>w</i>.</p>
+<dl>
+  <dt>Definition</dt><dd>word(<var>a</var>) exists and the pattern <i>w</i> matches all of it (in single
+    quotes, ignoring case)</dd>
+  <dt>Notes</dt><dd>The word is A's first child, so A is the node right above the word (<code>N</code>,
+    <code>VBDI</code>), and a phrase has no word of its own. Any terminal counts, including punctuation
+    and empty categories (<code>NP-SBJ idomsleaf \*pro\*</code> finds the same 1,706 subjects as
+    <code>NP-SBJ idomsempty *pro*</code>, which is easier to write). <i>w</i> is a regular expression for the
+    whole word: <code>maður</code> does not find <i>manni</i>. In corpora with lemmas, the lemma is not
+    part of the word. A word split by the annotation is two terminals (<code>mál$</code>,
+    <code>$inu</code>); the string relations match it rejoined.</dd>
+  <dt>Negation</dt><dd><code>A !idomsleaf <i>w</i></code>: A has no word of its own that <i>w</i> matches.
+    Every phrase passes, since a phrase has no word of its own: <code>NP-SBJ !idomsleaf hann</code>
+    finds all subjects. Name the node above the word instead. Compare <code>A idomsleaf !<i>w</i></code>:
+    A has a word, and <i>w</i> does not match it (<code>PRO-N idomsleaf !hann</code>: 39,396 pronouns
+    other than <i>hann</i> in IcePaHC 2024.03; phrases never match).</dd>
+  <dt>CorpusSearch</dt><dd>None as such. CorpusSearch writes <code>N iDoms maður</code>, since its words are
+    nodes; in PaCQL that is an error that points here.</dd>
+  <dt>Also written</dt><dd><code>iDomsLeaf</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="idomslemma">
+<h3><code>idomslemma</code></h3>
+<p class="syntax"><code>A idomslemma <i>l</i></code>: the lemma of A's word matches <i>l</i>.</p>
+<dl>
+  <dt>Definition</dt><dd>lemma(<var>a</var>) exists and the pattern <i>l</i> matches all of it (in single
+    quotes, ignoring case)</dd>
+  <dt>Notes</dt><dd>Only in corpora with lemmas; elsewhere the query is an error. A word split by the
+    annotation has a lemma for each part (<i>manninn</i>, <code>manni$ $nn</code>: <i>maður</i> and
+    <i>hinn</i>). <code>taka.*</code> also finds <i>takast</i>.</dd>
+  <dt>Negation</dt><dd><code>A !idomslemma <i>l</i></code>: A has no lemma that <i>l</i> matches (every
+    phrase passes, as for <code>!idomsleaf</code>). Also only in corpora with lemmas. <code>A idomslemma
+    !<i>l</i></code>: A has a lemma other than <i>l</i>.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>iDomsLemma</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="idomsempty">
+<h3><code>idomsempty</code></h3>
+<p class="syntax"><code>A idomsempty <i>K</i></code>: A's child is an empty category of kind <i>K</i>.</p>
+<dl>
+  <dt>Definition</dt><dd>word(<var>a</var>) ∈ E(<i>K</i>). <i>K</i> is one or more alternatives separated by
+    <code>|</code>, each written as in the corpus (no regular expression). An alternative made of
+    letters, with or without an index (<code>T</code>, <code>T-3</code>), stands for the same with stars
+    (<code>*T*</code>, <code>*T*-3</code>). E(<i>K</i>) holds each alternative, and, for an alternative
+    without an index, that alternative followed by <code>-</code><i>n</i> or <code>=</code><i>n</i></dd>
+  <dt>Notes</dt><dd><code>*T*</code> or <code>T</code> also finds <code>*T*-3</code>; <code>*T*-3</code> finds
+    only that one; <code>*</code> finds <code>*=1</code>. <code>0</code> and <code>*</code> are written as
+    they are. An empty category that does not occur in the corpus is an error. <i>K</i> may be in quotes,
+    as a word can (in single quotes, case is ignored: <code>'PRO'</code> finds <code>*pro*</code>), and
+    backslashes are ignored, so CorpusSearch's <code>\*T*</code> works.</dd>
+  <dt>Negation</dt><dd><code>A !idomsempty <i>K</i></code>: word(<var>a</var>) ∉ E(<i>K</i>): A's child is
+    not an empty category of kind <i>K</i> (overt words and phrases pass). <code>A idomsempty
+    !<i>K</i></code>: A's child is an empty category of another kind (<code>NP-SBJ idomsempty !con</code>:
+    17,139 empty subjects that are not conjunction reduction).</dd>
+  <dt>CorpusSearch</dt><dd>None as such: CorpusSearch writes <code>NP-SBJ iDoms \*T*</code>, which in PaCQL
+    is an error that shows how to write it.</dd>
+  <dt>Also written</dt><dd><code>iDomsEmpty</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="domswords">
+<h3><code>domswords</code>, <code>domswords&lt;</code>, <code>domswords&gt;</code></h3>
+<p class="syntax"><code>A domswords <i>n</i></code>: A contains exactly <i>n</i> words (also fewer than,
+more than).</p>
+<dl>
+  <dt>Definition</dt><dd>|words(<var>a</var>)| = <i>n</i>; for <code>domswords&lt;</code>,
+    |words(<var>a</var>)| &lt; <i>n</i>; for <code>domswords&gt;</code>, |words(<var>a</var>)| &gt; <i>n</i></dd>
+  <dt>Notes</dt><dd>Punctuation, codes, empty categories and markup are not words, and a word split by the
+    annotation counts once (see <a href="#notation">words(<var>x</var>)</a>). <code>domswords 0</code> finds
+    empty nodes such as <code>(NP-OB1 *T*-1)</code>; <code>domswords&gt; 0</code> keeps only nodes with words.</dd>
+  <dt>Negation</dt><dd><code>A !domswords <i>n</i></code>: |words(<var>a</var>)| ≠ <i>n</i>.
+    <code>!domswords&gt; 3</code> ("not more than 3") is the same as <code>domswords&lt; 4</code>.</dd>
+  <dt>CorpusSearch</dt><dd><code>domsWords</code>, <code>domsWords&lt;</code>, <code>domsWords&gt;</code>.</dd>
+  <dt>Also written</dt><dd><code>DomsWords</code>, <code>domsWords</code>, and the same with <code>&lt;</code>
+    and <code>&gt;</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="domswordslocal">
+<h3><code>domswordslocal</code>, <code>domswordslocal&lt;</code>, <code>domswordslocal&gt;</code></h3>
+<p class="syntax"><code>A domswordslocal <i>Z</i> <i>n</i></code>: A has exactly <i>n</i> words outside the
+nodes below it that match <i>Z</i> (also fewer than, more than).</p>
+<dl>
+  <dt>Definition</dt><dd>|words(<var>a</var>)| − Σ |words(<var>m</var>)| = <i>n</i>, summed over the
+    outermost nodes <var>m</var> with <var>a</var> ⊳⁺ <var>m</var> and label(<var>m</var>) ∈
+    L(<i>Z</i>) (no node between <var>a</var> and <var>m</var> matches <i>Z</i>); likewise &lt; and
+    &gt;</dd>
+  <dt>Notes</dt><dd>Words are counted as for <a href="#domswords"><code>domswords</code></a>. For the
+    length of a clause without its subordinate clauses: <code>IP-MAT domswordslocal&gt; IP-SUB.* 20</code>.
+    <i>Z</i> is a label pattern, as for <a href="#domslocal"><code>domslocal</code></a>; A itself may
+    match it. A word split by the annotation whose two halves lie on two sides of such a node counts
+    as in the node.</dd>
+  <dt>Negation</dt><dd><code>A !domswordslocal <i>Z</i> <i>n</i></code>: the count is not <i>n</i>.</dd>
+  <dt>CorpusSearch</dt><dd>None. PaCQL's own (23 November 2026).</dd>
+  <dt>Also written</dt><dd><code>DomsWordsLocal</code>, <code>domsWordsLocal</code>, and the same with
+    <code>&lt;</code> and <code>&gt;</code></dd>
+</dl>
+<p>IcePaHC 2024.03: <a class="count" data-query="IP-MAT domswords&gt; 20">7,893</a> main clauses have more
+than 20 words, but only <a class="count" data-query="IP-MAT domswordslocal&gt; IP-SUB.* 20">940</a>
+outside their subordinate clauses.</p>
+<pre class="query">IP-MAT domswordslocal&gt; IP-SUB.* 20</pre>
+</section>
+
+<section class="rel" id="idomstotal">
+<h3><code>idomstotal</code>, <code>idomstotal&lt;</code>, <code>idomstotal&gt;</code></h3>
+<p class="syntax"><code>A idomstotal <i>n</i></code>: A has exactly <i>n</i> children (also fewer than,
+more than).</p>
+<dl>
+  <dt>Definition</dt><dd>|children°(<var>a</var>)| = <i>n</i>, &lt; <i>n</i> or &gt; <i>n</i></dd>
+  <dt>Notes</dt><dd>Punctuation and codes are not counted. Words and traces are: a node right above a word
+    has one child, and so has <code>(NP-OB1 *T*-1)</code>.</dd>
+  <dt>Negation</dt><dd><code>A !idomstotal <i>n</i></code>: |children°(<var>a</var>)| ≠ <i>n</i>;
+    <code>!idomstotal&gt; <i>n</i></code> is the same as <code>idomstotal&lt; <i>n</i>+1</code>.</dd>
+  <dt>CorpusSearch</dt><dd><code>iDomsTotal</code>, with the same counting.</dd>
+  <dt>Also written</dt><dd><code>iDomsTotal</code>, and the same with <code>&lt;</code> and <code>&gt;</code></dd>
+</dl>
+</section>
+
+<h3 id="strings-defined">The string relations</h3>
+<p>The six string relations below share these definitions. The <b>word units</b> of a tree are its
+words in order, where a word split by the annotation (a part ending in <code>$</code> and the next one
+starting with <code>$</code>) is one unit, written rejoined (<code>mál$ $inu</code> is
+<i>málinu</i>). For the lemma versions, the units are the words themselves, each with its lemma, so a
+split word gives two units. The right side is a list of patterns <i>p</i><sub>1</sub> …
+<i>p</i><sub><i>k</i></sub> in quotes, separated by spaces. An <b>occurrence</b> is a run of
+<i>k</i> consecutive units whose words (or lemmas) the patterns match, each pattern a whole unit,
+ignoring case in single quotes. Units are consecutive if only punctuation, codes and empty categories
+stand between them.</p>
+<p>An occurrence is <b>inside</b> <var>a</var> if all its terminals are under <var>a</var>. One word
+needs no quotes; several do. A string relation can be negated, apart from the lowest ones: <code>A
+!domsstring "w"</code> means that no occurrence is inside A. A single word in the list can be negated
+instead: <code>'í !gær'</code> is <i>í</i> followed by any word but <i>gær</i>.</p>
+
+<section class="rel" id="domsstring">
+<h3><code>domsstring</code></h3>
+<p class="syntax"><code>A domsstring "<i>w</i><sub>1</sub> <i>w</i><sub>2</sub> …"</code>: A contains
+these words, in this order, one right after the other.</p>
+<dl>
+  <dt>Definition</dt><dd>some occurrence is inside <var>a</var></dd>
+  <dt>Notes</dt><dd>Every node around the words is found, up to the root: with <code>.*</code> as A,
+    <code>"þvert á móti"</code> gives 74 nodes in IcePaHC 2024.03. For the lowest one only, use
+    <a href="#domsstringlowest"><code>domsstringlowest</code></a>; for nodes that are exactly the words,
+    <a href="#spansstring"><code>spansstring</code></a>.</dd>
+  <dt>Negation</dt><dd><code>A !domsstring "<i>w</i>"</code>: A does not contain the words.</dd>
+  <dt>CorpusSearch</dt><dd>None. PaCQL's own (18 November 2026).</dd>
+  <dt>Also written</dt><dd><code>DomsString</code>, <code>domsString</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="spansstring">
+<h3><code>spansstring</code></h3>
+<p class="syntax"><code>A spansstring "<i>w</i><sub>1</sub> <i>w</i><sub>2</sub> …"</code>: A's words are
+exactly these.</p>
+<dl>
+  <dt>Definition</dt><dd>some occurrence is inside <var>a</var>, and its terminals include every word
+    under <var>a</var></dd>
+  <dt>Notes</dt><dd>Punctuation and empty categories under A do not matter. This shows which
+    constituents have been made of an expression.</dd>
+  <dt>Negation</dt><dd><code>A !spansstring "<i>w</i>"</code>: A's words are not exactly these.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>SpansString</code>, <code>spansString</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="domslemmastring">
+<h3><code>domslemmastring</code></h3>
+<p class="syntax"><code>A domslemmastring "<i>l</i><sub>1</sub> <i>l</i><sub>2</sub> …"</code>: A contains
+words with these lemmas, in this order.</p>
+<dl>
+  <dt>Definition</dt><dd>as <a href="#domsstring"><code>domsstring</code></a>, with the lemma units</dd>
+  <dt>Notes</dt><dd>Only in corpora with lemmas. A split word has one lemma per part, so <i>manninn</i> is
+    <code>"maður hinn"</code>.</dd>
+  <dt>Negation</dt><dd><code>A !domslemmastring "<i>l</i>"</code>.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>DomsLemmaString</code>, <code>domsLemmaString</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="spanslemmastring">
+<h3><code>spanslemmastring</code></h3>
+<p class="syntax"><code>A spanslemmastring "<i>l</i><sub>1</sub> <i>l</i><sub>2</sub> …"</code>: A's words
+have exactly these lemmas.</p>
+<dl>
+  <dt>Definition</dt><dd>as <a href="#spansstring"><code>spansstring</code></a>, with the lemma units</dd>
+  <dt>Notes</dt><dd>Only in corpora with lemmas. Every part of a split word needs its lemma:
+    <code>"góður maður hinn"</code> for <i>góði maðurinn</i>.</dd>
+  <dt>Negation</dt><dd><code>A !spanslemmastring "<i>l</i>"</code>.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>SpansLemmaString</code>, <code>spansLemmaString</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="domsstringlowest">
+<span id="domsstringclosest"></span>
+<h3><code>domsstringlowest</code></h3>
+<p class="syntax"><code>A domsstringlowest "<i>w</i><sub>1</sub> <i>w</i><sub>2</sub> …"</code>: A is the
+lowest node of its kind around these words.</p>
+<dl>
+  <dt>Definition</dt><dd>some occurrence is inside <var>a</var>, and inside no node <var>m</var> with
+    <var>a</var> ⊳⁺ <var>m</var> that fits A (as for <a href="#domslowest"><code>domslowest</code></a>)</dd>
+  <dt>Notes</dt><dd>Each occurrence is looked at on its own: if two PPs with the words are inside a larger
+    PP, the two small ones are found and not the larger one. With <code>.*</code> as A, the result is the
+    lowest node of any label: the constituent if the words are one, otherwise the node where they meet.
+    For a single word that is the word's own node (<code>N</code>), so use a phrase label for single
+    words.</dd>
+  <dt>Negation</dt><dd>Not allowed; <code>!domsstring</code> is meant (an error message says so). "A
+    smaller node also has the words" is not a useful question.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>DomsStringLowest</code>, <code>domsStringLowest</code></dd>
+  <dt>Former name</dt><dd><code>domsstringclosest</code> (until 23 November 2026); still works for now, with a
+    notice</dd>
+</dl>
+</section>
+
+<section class="rel" id="domslemmastringlowest">
+<span id="domslemmastringclosest"></span>
+<h3><code>domslemmastringlowest</code></h3>
+<p class="syntax"><code>A domslemmastringlowest "<i>l</i><sub>1</sub> <i>l</i><sub>2</sub> …"</code>: the
+same with lemmas.</p>
+<dl>
+  <dt>Definition</dt><dd>as <a href="#domsstringlowest"><code>domsstringlowest</code></a>, with the lemma
+    units</dd>
+  <dt>Notes</dt><dd>Only in corpora with lemmas.</dd>
+  <dt>Negation</dt><dd>Not allowed; <code>!domslemmastring</code> is meant.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>DomsLemmaStringLowest</code>, <code>domsLemmaStringLowest</code></dd>
+  <dt>Former name</dt><dd><code>domslemmastringclosest</code> (until 23 November 2026); still works for now, with a
+    notice</dd>
+</dl>
+</section>
+
+<h2 id="finding">Exists lines</h2>
+<p>A line of the form <code><i>X</i> exists</code> (or one of the versions below) introduces the name
+<i>X</i> for a node anywhere in the tree that passes the line's test. As every name, it is a node other
+than the nodes of all other names, and other lines can use it. Such a line can be a whole query, with
+one result per node found.</p>
+<p><b>Negated</b>, <code><i>X</i> !exists</code> means that no node of the tree passes the test. A
+negated line introduces no name, so it cannot be the first line, and other lines cannot refer to
+it.</p>
+
+<section class="rel" id="exists">
+<h3><code>exists</code></h3>
+<p class="syntax"><code><i>X</i> exists</code>: a node whose label or word matches <i>X</i>.</p>
+<dl>
+  <dt>Definition</dt><dd>a node <var>x</var> with label(<var>x</var>) ∈ L(<i>X</i>), or with word(<var>x</var>)
+    matched by <i>X</i> as a whole</dd>
+  <dt>Notes</dt><dd>For a word, the node found is the one right above it. <i>X</i> takes no quotes here;
+    for a word, <code>wordexists</code> is clearer.</dd>
+  <dt>Negation</dt><dd><code><i>X</i> !exists</code>: no label or word in the tree matches.</dd>
+  <dt>CorpusSearch</dt><dd><code>exists</code>, which matches the whole terminal; in corpora with lemmas,
+    that is the word and the lemma together (<code>konungur-konungur</code>). PaCQL matches the word.</dd>
+  <dt>Also written</dt><dd><code>Exists</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="labelexists">
+<h3><code>labelexists</code></h3>
+<p class="syntax"><code><i>X</i> labelexists</code>: a node whose label matches <i>X</i>.</p>
+<dl>
+  <dt>Definition</dt><dd>a node <var>x</var> with label(<var>x</var>) ∈ L(<i>X</i>)</dd>
+  <dt>Notes</dt><dd>As the first line it makes <i>X</i> the anchor: <code>NPR.* labelexists</code> before
+    <code>PP domslowest NPR.*</code> gives one result per proper noun. <code>@<i>X</i></code> on a name of
+    the main section means exactly this line written first; the search reads it so.</dd>
+  <dt>Negation</dt><dd><code><i>X</i> !labelexists</code>: no node in the tree has such a label.</dd>
+  <dt>CorpusSearch</dt><dd>None as such (<code>exists</code>).</dd>
+  <dt>Also written</dt><dd><code>LabelExists</code>, <code>labelExists</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="wordexists">
+<h3><code>wordexists</code></h3>
+<p class="syntax"><code><i>w</i> wordexists</code>: a node whose word matches <i>w</i>.</p>
+<dl>
+  <dt>Definition</dt><dd>a node <var>x</var> such that word(<var>x</var>) exists and <i>w</i> matches all of
+    it (in single quotes, ignoring case)</dd>
+  <dt>Notes</dt><dd>The name is the word as written, quotes included: after <code>'guð' wordexists</code>,
+    other lines write <code>NP-SBJ idoms 'guð'</code>. <code>guð</code>, <code>"guð"</code> and
+    <code>'guð'</code> are three different names.</dd>
+  <dt>Negation</dt><dd><code><i>w</i> !wordexists</code>: the word does not occur in the tree.</dd>
+  <dt>CorpusSearch</dt><dd>None as such (<code>exists</code>).</dd>
+  <dt>Also written</dt><dd><code>WordExists</code>, <code>wordExists</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="lemmaexists">
+<h3><code>lemmaexists</code></h3>
+<p class="syntax"><code><i>l</i> lemmaexists</code>: a node whose word has a lemma that matches <i>l</i>.</p>
+<dl>
+  <dt>Definition</dt><dd>a node <var>x</var> such that lemma(<var>x</var>) exists and <i>l</i> matches all of
+    it (in single quotes, ignoring case)</dd>
+  <dt>Notes</dt><dd>Only in corpora with lemmas.</dd>
+  <dt>Negation</dt><dd><code><i>l</i> !lemmaexists</code>.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>LemmaExists</code>, <code>lemmaExists</code></dd>
+</dl>
+</section>
+
+<h2 id="lookups">Word lookups</h2>
+<p>A word lookup finds a node by the words of the text: <a href="#stringexists"><code>stringexists</code></a>
+a string, <a href="#near"><code>near</code></a> two words or strings close to each other, and their lemma
+versions. As the first line it finds the lowest node holding the words, one result per such node. It is
+not a name, so other lines cannot refer to it; after the first line it only says that the tree has the
+words. Negated, it says that the tree does not have them.</p>
+
+<section class="rel" id="stringexists">
+<h3><code>stringexists</code></h3>
+<p class="syntax"><code>'<i>w</i><sub>1</sub> <i>w</i><sub>2</sub> …' stringexists</code>: these words, anywhere
+in the tree.</p>
+<dl>
+  <dt>Definition</dt><dd>As the first line: a node <var>x</var> that is not skipped, with an occurrence (see
+    <a href="#strings-defined">the string relations</a>) inside <var>x</var> and inside no node below
+    <var>x</var> that is not skipped: the lowest node holding the words, one per occurrence. The same
+    nodes as <code>.* domsstringlowest</code>. After the first line: the tree has an occurrence; no node
+    is introduced</dd>
+  <dt>Notes</dt><dd>The phrase is not a name, so other lines cannot refer to it; for a node with the
+    words, use <a href="#domsstring"><code>domsstring</code></a> and the other string relations. Because the
+    line introduces no node after the first line, it says exactly "the tree has these words", unlike
+    <code>wordexists</code>.</dd>
+  <dt>Negation</dt><dd><code>'<i>w</i>' !stringexists</code>: the tree does not have the words.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>StringExists</code>, <code>stringExists</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="lemmastringexists">
+<h3><code>lemmastringexists</code></h3>
+<p class="syntax"><code>'<i>l</i><sub>1</sub> <i>l</i><sub>2</sub> …' lemmastringexists</code>: words with these
+lemmas, anywhere in the tree.</p>
+<dl>
+  <dt>Definition</dt><dd>as <a href="#stringexists"><code>stringexists</code></a>, with the lemma units</dd>
+  <dt>Notes</dt><dd>Only in corpora with lemmas.</dd>
+  <dt>Negation</dt><dd><code>'<i>l</i>' !lemmastringexists</code>.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>LemmaStringExists</code>, <code>lemmaStringExists</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="near">
+<h3><code>near</code></h3>
+<p class="syntax"><code><i>S</i> near <i>n</i> <i>T</i></code>: two words or strings with at most <i>n</i>
+words between them, in either order.</p>
+<dl>
+  <dt>Definition</dt><dd><i>S</i> and <i>T</i> are each one word, or words in quotes, read as the right side
+    of <a href="#strings-defined">the string relations</a>, so each has occurrences among the word units. Let
+    the units be numbered 1, 2, … in the tree. Occurrences <var>s</var> of <i>S</i> and <var>t</var> of
+    <i>T</i> are <b>near</b> if they share no unit and the number of units strictly between them is at most
+    <i>n</i>: for <var>s</var> before <var>t</var>, first(<var>t</var>) − last(<var>s</var>) − 1 ≤ <i>n</i>.
+    As the first line: a node <var>x</var> that is not skipped, such that for some near pair all its
+    terminals are under <var>x</var> and under no node below <var>x</var> that is not skipped: the lowest
+    node holding the pair, one per node. After the first line: the tree has a near pair; no node is
+    introduced</dd>
+  <dt>Notes</dt><dd>The distance counts words as the text column does: punctuation, codes, traces and other
+    empty categories are not counted, and a split word is one word (<code>manninn near 0 sá</code>; a pattern
+    for half of it, <code>manni</code>, matches nothing). <code>near 0</code> means next to each other. For
+    words far apart the node found is the clause or the whole sentence. The line is not a name, so other
+    lines cannot refer to it, and words in it are not replaced by <code>define:</code>.</dd>
+  <dt>Negation</dt><dd><code><i>S</i> !near <i>n</i> <i>T</i></code>: the tree has no near pair.</dd>
+  <dt>CorpusSearch</dt><dd>Its <code>neighborhood</code> (in the manual's part on POS-tagged corpora) is
+    similar but counts every word node that is not ignored, so traces and the halves of a split word are
+    steps; it takes labels as well as words. In PaCQL <code>neighborhood</code> is an error that points
+    here.</dd>
+  <dt>Also written</dt><dd><code>Near</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="lemmanear">
+<h3><code>lemmanear</code></h3>
+<p class="syntax"><code><i>S</i> lemmanear <i>n</i> <i>T</i></code>: the same with lemmas.</p>
+<dl>
+  <dt>Definition</dt><dd>as <a href="#near"><code>near</code></a>, with the lemma units (each word terminal
+    with its lemma, so a split word gives two). The distance is still counted in words: a lemma is placed on
+    the word (word unit) it is part of, and the units between are the words strictly between the word of
+    last(<var>s</var>) and the word of first(<var>t</var>). The pair may not share a lemma unit. Two lemmas
+    of one split word are 0 words apart.</dd>
+  <dt>Notes</dt><dd>Only in corpora with lemmas. <code>maður lemmanear 0 hinn</code> finds <i>manninn</i>
+    (<code>manni$ $nn</code>) as well as <i>maður hinn</i>; <code>near 2</code> and <code>lemmanear
+    2</code> measure the same distance.</dd>
+  <dt>Negation</dt><dd><code><i>S</i> !lemmanear <i>n</i> <i>T</i></code>.</dd>
+  <dt>CorpusSearch</dt><dd>None.</dd>
+  <dt>Also written</dt><dd><code>LemmaNear</code>, <code>lemmaNear</code></dd>
+</dl>
+</section>
+
+</main>
+<script src="/static/docs.js"></script>
+</body>
+</html>

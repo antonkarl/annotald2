@@ -1,0 +1,36 @@
+# OV/VO in subordinate clauses
+# corpora: ycoe-*
+# See Taylor & Pintzuk (2011) for a similar study of the YCOE that used
+# CorpusSearch; like them, code verb order and object position separately.
+# They also leave out pronoun, quantified and clausal objects.
+define:
+aux (MD|HV|BE|AX)[PD][IS]?
+verb VB|VBN
+object NP-ACC.*
+
+IP-SUB.* idoms aux
+IP-SUB.* idoms verb
+IP-SUB.* idoms object
+# overt objects only (no traces)
+object domswords> 0
+
+ov:1
+object sprec verb
+
+ov:0
+verb sprec object
+
+verbs:aux-first
+aux sprec verb
+
+verbs:verb-first
+verb sprec aux
+
+np:pro
+object idomsonly PRO.*
+
+np:other
+
+meta:
+node nodewords object
+text period_composition

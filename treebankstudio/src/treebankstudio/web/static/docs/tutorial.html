@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaCQL tutorial · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body data-corpus="icepahc-v2024.03">
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h2>PaCQL tutorial (for "pack-well", the Parsed Corpus Query Language)</h2>
+
+This is an introduction to the PaCQL query language using examples from IcePaHC 2024.03, the Icelandic Parsed Historical Corpus. The best way to use this document is to try out the queries as you go through the material. Note that although this introduction will get you started, you will need to consult further sources of information in order to use parsed corpora for advanced work.
+
+<p>
+
+PaCQL ("pack-well") is designed to meet the following criteria:
+
+<ul>
+  <li>Like CorpusSearch, PaCQL expresses complex linguistic relationships in a way that is natural to linguists and makes it easy to extract rich tabulated results for further processing in one's favorite statistical package. 
+  <li>Like Python and Ruby, PaCQL emphasizes productivity and readability 
+  <li>Like any index-based search engine, the search engine behind PaCQL is pretty fast. Real research queries which code several variables at a time will in most cases not keep you waiting for long.
+</ul> 
+
+Because many linguistic researchers are familiar with CorpusSearch (henceforth CS), this guide will occasionally point out similarities and differences between the two systems. There is considerable overlap in the functionality of the two systems and it should be easy to transfer knowledge of one system to the other.
+
+<h3>Basic concepts</h3>
+
+We will start right away with the first query. Type the following PaCQL query into the search box and click the Run button (or press Ctrl+Enter).
+
+<pre class="query">NP-SBJ idoms N-D</pre>
+
+In the IcePaHC 2024.03 corpus, this query matches 835 noun phrases (NP) which are subjects (NP-SBJ) and which immediately dominate (idoms) a singular common noun (N) in the dative case (N-D). Dative subjects are a well known property of Icelandic syntax so we are already seeing something linguistically interesting!
+
+<p>
+
+<aside class="note">
+If you are familiar with CorpusSearch, this first query will look familiar. For some simple queries, such as this one, there is no difference between the CorpusSearch query language and PaCQL. 
+</aside>
+
+The node you name first in the query, <code>NP-SBJ</code> in this case, becomes the "anchor" for the query (another node can be made the anchor by marking it with <code>@</code>; see the <a href="/docs/reference#anchor">reference</a>). The labels you type in a query (like <code>NP-SBJ</code>) are names for nodes: the same name written twice means the same node, as we will see below. The query answers the question: For which anchors in the corpus does the pattern described by the query hold? By default, the box "Anchor only" is checked and this means that the output will display only the part of the tree which is the matched anchor. 
+
+<pre class="output">(NP-SBJ
+  (Q-D öllu)          'all'-dative
+  (N-D mál$)          'language'-dative
+  (D-D $inu))         'the'-dative</pre>
+
+<aside class="note">
+The glosses above are unfortunately not included in the corpus; they are just added here for clarification. Furthermore, Q-D stands for "quantifier-dative" and D-D for "determiner-dative". Dollar signs indicate that an orthographic word has been split in the annotation. The suffixed definite article is the element which is most commonly split this way in the corpus.
+</aside>
+
+The full text of the tree which contains the anchor is displayed above the anchor tree. Note that the words of the matching anchor are highlighted inside the full text for the matching tree when you are looking at the results, and that every node the query matched has a small label at its first word, so you can see where the NP-SBJ begins in the sentence. To interpret and analyze an example, it is often important to see its preceding and following context. For this, we have the "More context" button at the right side of each result's header line. Pressing it shows three sentences before and after it. When done reading the context, you can press "Less context" to hide them. Try unselecting "Anchor only". Each tree in which there is a matching anchor will now be displayed in full so you may have to scroll down to find the dative subject. The labels NP-SBJ and N-D in the example above are highlighted in the tree so they will still stand out.
+
+<p>
+
+In addition to using colors to highlight important parts of the results, the query box highlights the names of search functions like <code>idoms</code>, which is a <b>relation</b> between two nodes. If relations turn blue as you type, you can be sure that you typed them correctly. The results are shown on the page by default. Above the results there is a "Download TSV" button, which gives you tab-separated values corresponding to the coding values shown above each result tree, as well as the raw text for the relevant tree. The current query only gives us unique identifiers for the text and the tree, but the TSV format will become more interesting as we start coding for more variables.  
+
+<aside class="note">
+Unlike CS, every query is technically a "coding query" in PaCQL, there are no "simple queries". However, unless you specify variables to code for, the output will be much like for a simple CS query.
+</aside>
+
+Below the query box, next to the "Results" tab where it says "835 results" after you run the query, there is a "Summary" tab. Clicking the tab will give you a breakdown of the results by text and century. The following columns are shown in the text table.<p>
+
+<table>
+  <tr><td class='header'>Column</td><td class='header'>Interpretation</td></tr>
+  <tr><td>results (r/T)</td><td>results per text</td></tr>
+  <tr><td>result trees (rt/T)</td><td>result trees per text (fewer than r/T if >1 result per tree)</td></tr>
+  <tr><td>trees (t/T)</td><td>total trees per text</td></tr>
+  <tr><td>per 1,000 words (r/1Kw)</td><td>results per 1000 words for this text
+</td></tr>
+</table>
+
+<p>
+The last of these, r/1Kw, can be used as a rough measure of the frequency of a particular syntactic pattern. The section about coding queries below will introduce more sophisticated ways of studying syntactic change. The table which shows results by century is similar. 
+<p>
+
+<table>
+  <tr><td class='header'>Column</td><td class='header'>Interpretation</td></tr>
+  <tr><td>results (r/C)</td><td>results per century</td></tr>
+  <tr><td>result trees (rt/C)</td><td>result trees per century (fewer than r/C if >1 result per tree)</td></tr>
+  <tr><td>trees (t/C)</td><td>total trees per century</td></tr>
+  <tr><td>per 1,000 words (r/1Kw)</td><td>results per 1000 words for this century</td></tr>
+</table>
+
+<p>
+
+The century table is accompanied by a visualization which displays the development of r/1Kw over time. The drop in dative subject in the 16th century is due to the New Testament translation of Oddur Gottskálksson. He moved to Norway at a young age and perhaps it is for that reason that diagnostics for oblique subjects are weak in his language. Translation effects from Luther are also a plausible source of odd patterns. The reader may feel free to use Treebank Studio to develop their own explanation of these facts!
+
+<p>
+
+<aside class="note">
+  Be warned that it often takes a few tries to get the query to match exactly what we want! Take your time studying the results by scrolling down and looking at the individual examples. To speed things up, Treebank Studio initially only loads the first 20 results but more will appear when you scroll down to the bottom of the page.
+</aside>
+
+<h3>Adding a second relation</h3>
+If we want to look at dative subjects in finite subordinate clauses, we can use the following query. 
+
+<pre class="query">IP-SUB idoms NP-SBJ
+NP-SBJ idoms N-D</pre>
+
+IP-SUB matches finite subordinate clauses and the two instances of NP-SBJ in the query are taken to be the same noun phrase. A label for a node, like <code>NP-SBJ</code>, is a name. When you put the cursor on a name, every place where the same node is named gets a light shade. This query means that the IP-SUB should immediately dominate a phrase NP-SBJ and this same phrase should dominate a dative noun N-D. IP-SUB is the first name in the query, so it is the anchor. There are 260 results in the corpus which match this pattern, one of which is the following:
+
+<pre class="output">(IP-SUB
+  (NEG eigi)
+  (BEPS sé)
+  (NP-SBJ
+    (Q-D öllu)
+    (N-D mál$)
+    (D-D $inu))
+  (ADVP (ADV orðfimlega) (CONJP *ICH*-4))
+  (VAN farið)
+  (CONJP-4 (CONJ eða) (ADVP (ADV skörulega)))) </pre>
+
+<aside class="note">
+Note that unlike CS, PaCQL has no AND between conjoined query expressions. The line break between the expressions is interpreted the same way as AND in CS.
+</aside>
+
+If you want to search for exactly the dative subjects which include quantifiers or determiners, but may or may not include other elements, you can use the following queries.
+
+<pre class="query">IP-SUB idoms NP-SBJ
+NP-SBJ idoms Q-D</pre>
+
+<pre class="query">IP-SUB idoms NP-SBJ
+NP-SBJ idoms D-D</pre>
+
+However, if you want to capture all dative subjects in the same query, you will need to use more advanced pattern matching. 
+For this purpose, we can use regular expressions.
+
+<h3>Using regular expressions</h3>
+In PaCQL, every label pattern in a query is a regular expression. A full treatment of regular expressions is beyond the scope of this guide, but a few basic patterns demonstrate the power of this tool. First, a list of characters inside a bracket matches any one of these characters. The following therefore matches all IP-SUB clauses whose subject immediately dominates one of the labels N-D, Q-D or D-D.
+
+<pre class="query">IP-SUB idoms NP-SBJ
+NP-SBJ idoms [NQD]-D</pre>
+
+A parenthesized list of strings of characters where the strings are separated by the pipe symbol (|) matches any of the strings on the list. We can use this technique to expand the search to include finite main clauses IP-MAT.
+
+<pre class="query">IP-(MAT|SUB) idoms NP-SBJ
+NP-SBJ idoms [NQD]-D</pre>
+
+In fact, there are some more part-of-speech tags beyond N-D, Q-D and D-D which are used to annotate dative elements in the corpus. For example, we have not looked at dative pronouns yet, PRO-D. As the reader may have noticed, all the dative tags end with the "dash tag" -D and we can use the regular expression .*-D "dot star" to capture all of these dative tags in a simple manner. The formal meaning of the star is "zero or more repetitions of the preceding character" and the dot is a special symbol which matches any character! We are now up to 3786 dative subjects!
+
+<pre class="query">IP-(MAT|SUB) idoms NP-SBJ
+NP-SBJ idoms .*-D</pre>
+
+<aside class="note">
+The regular expressions in PaCQL always match full labels. Therefore, if there existed a label that includes -D but does not end in -D, it would not be matched by .*-D in the above query. Also, PaCQL uses standard regular expressions without any shortcuts and therefore *-D will not work as it would in CS, the dot is required!
+</aside>
+
+
+<h3>Coding queries</h3>
+
+When doing quantitative analysis, we usually want a table with columns where each example of interest is coded for whichever variables are under investigation. Coding queries are used for this purpose. In PaCQL, we always get some columns in the output and it is always possible to download a .tsv file for further analysis. But to study a syntactic pattern, we most often need to define the dependent variable and let the query capture when pattern x applied (the 1 values), and when it could have applied but did not (the 0 values). The query below defines the dependent variable "ov" whose value is 1 if "ov:1" holds but 0 if "ov:0" holds. The values are tried in the order written and each result gets the first one that holds; results for which no value holds are left out. As in the other examples above, this is a query for IcePaHC.
+
+<pre class="query">IP-(MAT|SUB) idoms MDPI
+
+ov:1
+MDPI sprec NP-OB[12]
+NP-OB[12] sprec VB   
+
+ov:0
+MDPI sprec VB
+VB sprec NP-OB[12]</pre>
+
+<p>
+We have already learned about finite clauses and the regular expression <code>IP-(MAT|SUB)</code> captures both main clauses and subordinate clauses. The (A|B) notation is regular expression syntax that means that either of the options A or B will match. The query has a <b>main section</b> which is the only PaCQL section that does not have a section header with a column, you can just type the main section without any introduction, and here the line <code>IP-(MAT|SUB) idoms MDPI</code> is the main section. Here, <code>MDPI</code> is a modal (MP) in the present tense (P) and here (I) stands for the indicative. There are more tags for modals, but this is just an example. The important part here are the two <b>coding sections</b>. These sections name a variable, ov, and section <code>ov:1</code> describes a pattern that, combined with the main section, is the sentences where OV syntax applies. The relation <code>sprec</code> stands for sisterwise precedence, so the modal is the sister of some object (<code>NP-OB[12]</code>) and the same object is the sister of a main verb in the infinitive (<code>VB</code>). The <code>[12]</code> pattern is also regular expression syntax for one character alternatives, matching both direct (NP-OB1) and indirect (NP-OB2) objects here. 
+</p>
+
+<p>So, in a finite clause with a finite modal, if the modal sisterwise-precedes <code>sprec</code> an object that sisterwise-precedes a main verb, this result gets code 1 in the ov column. But if the modal sisterwise-precedes the main verb, and the main verb sisterwise-precedes the object, the ov column gets code 0. And these are good diagnostics for OV vs. VO syntax. This is exactly the kind of data that is useful for analysis. These few lines, that make up the query, do the kind of work that has sometimes taken a series of queries and shell scripts and post-processing steps to achieve. For this kind of work, PaCQL is simpler than people in historical syntax may be used to. Not all of it is simple, of course. For the above example, you still need to know a bit about regular expressions, and you also have to understand how the annotation of the treebank works, and you have to know how the syntax of the language (Icelandic) works, the linguistic stuff. However, if you do, the logistics of extracting this distribution from the corpus can be easier with PaCQL than some of the alternatives.
+</p>
+
+<h3>Meta coding</h3>
+
+<p>It is also important to be able to add other types of columns to the result set. Meta coding adds some of these columns in a very simple way. The meta block in the query has to be separated from the rest of the query by a blank line like other sections. The first line of the meta section has to be "meta:" and this first line must be followed by one or more meta lines. Let's add to the example we are working with.</p>
+
+
+<pre class="query">IP-(MAT|SUB) idoms MDPI
+
+ov:1
+MDPI sprec NP-OB[12]
+NP-OB[12] sprec VB   
+
+ov:0
+MDPI sprec VB
+VB sprec NP-OB[12]
+
+meta:
+text century
+text year
+tree treewords
+node nodewords NP-OB[12]
+</pre>
+
+<p>In terms of matching a syntactic pattern, this is exactly the same query as the previous one, it just has the added <code>meta:</code> section.</p> For text level meta coding, it varies depending on the corpus which columns are available. IcePaHC offers century and year, for example, and they have now been added to the output. We can also have tree level meta coding, and here we use <code>treewords</code>, the number of words in the tree (and indicator for whether this is a long sentence). We also have node level meta coding, and <code>node nodewords NP-OB[12]</code> adds a column for how many words there are in the object that was matched. This column is interesting to have if you want to study how heavy phrases behave. Additionally, all queries return the text id of each text, the id of the tree, and the text of the tree that was matched. All of this together outputs a result set with several columns that are all meaningful for the analysis. The PaCQL query does the type of work here that would have required a much more complex setup in some earlier studies. Here are some examples of columns supported when using IcePaHC.
+</p>
+
+Text level meta coding:
+<ul>
+  <li>text textid - id of the text (always in the output)</li>
+  <li> - (estimated) year the text was written</li>
+  <li>text century - century the text was written</li>
+  <li>text genre - main genre of the text</li>
+  <li>text subgenre - subgenre of the text</li>
+  <li>text postnt - 0 if written before New Testament translation, 1 otherwise</li>
+  <li>text texttrees - total number of trees in the text</li>
+  <li>text meantreewords - mean number of words per tree in the text</li>
+  <li>text mediantreewords - median number of words per tree in the text</li>
+  <li>text meanwordletters - mean number of letters per word in the text</li>
+  <li>text lexicaldiversity - type frequency of word forms divided by the total number of words in the text</li>
+</ul>
+
+The text attributes of the are corpora on Treebank Studio are listed in the <a href="/docs/reference#attributes">reference</a>. For the tree level and node level meta coding, these 
+are the possibilities that are currently offered:
+
+Tree level meta coding:
+<ul>
+  <li>tree treeid - unique id for the tree (always in the output)</li>
+  <li>tree treewords - number of words in the tree</li>
+</ul>
+
+Node level meta coding:
+<ul>
+  <li>node label A - the label matched by A</li>
+  <li>node nodestring A - the string of leafs dominated by A</li>
+  <li>node nodewords A - the number of words dominated by A</li>
+  <li>node firstwordposition A - the position of A's first word in the sentence (from 1)</li>
+  <li>node lastwordposition A - the position of A's last word in the sentence</li>
+  <li>node wordsbetween A B - the number of words between A and B (no value if one dominates the other)</li>
+</ul>
+
+The columns will all have some default column name, and you can just use that if you want, but you can also name the columns yourself. A column can be given a name of your own, by writing the name first: <code>node heaviness:nodewords NP-OB1</code> gives the column <code>heaviness</code> instead of <code>nodewords</code>.
+
+
+<pre class="query">IP-(MAT|SUB) idoms MDPI
+
+ov:1
+MDPI sprec NP-OB[12]
+NP-OB[12] sprec VB   
+
+ov:0
+MDPI sprec VB
+VB sprec NP-OB[12]
+
+meta:
+text period:century
+text year
+tree sentence_length:treewords
+node heaviness:nodewords NP-OB[12]
+</pre>
+
+<h3>Definition section</h3>
+
+<p>Writing the patterns that match the nodes repeatedly can be annoying, especially if they involve a lot of regular expression syntax, and one must be careful to spell them exactly the same if they are to refer to the same node in the structure. This is where definition sections come in, titled <code>define:</code>. In such a section, you can write a descriptive word before the pattern you want to match and then just use that word in the query instead of the pattern itself. The exact same query as before is shown below but now using definitions.</p>
+
+<pre class="query">define:
+clause IP-(MAT|SUB)  
+modal MDPI
+object NP-OB[12] 
+
+clause idoms modal
+
+ov:1
+modal sprec object
+object sprec VB   
+
+ov:0
+modal sprec VB
+VB sprec object
+
+meta:
+text period:century
+text year
+tree sentence_length:treewords
+node heaviness:nodewords NP-OB[12]
+</pre>
+
+<p>This is often easier to type, less likely to contain errors, and often easier to read. Once you have gotten used to <code>sprec</code> meaning sisterwise precedence, the line <code>modal sprec object</code> is very clear. Notice that we keep getting exactly 673 results, a sign that the queries are equivalent with respect to the results that they return.</p>
+
+<h3>Combining syntactically defined coding variables</h3>
+
+<p>Coding gets more interesting when we add more coding variables to the same query. Consider this one:</p>
+
+<pre class="query">define:
+clause IP-(MAT|SUB)  
+modal MDPI
+object NP-OB[12] 
+
+clause idoms modal
+object domswords> 0
+
+ov:1
+modal sprec object
+object sprec VB   
+
+ov:0
+modal sprec VB
+VB sprec object
+
+pronoun:1
+object idoms PRO.* 
+
+pronoun:0 
+
+light:1
+object domswords 1
+
+light:0
+object domswords> 1
+
+meta:
+text period:century
+text year
+tree sentence_length:treewords
+node heaviness:nodewords object
+</pre>
+
+<p>Here, <code>object domswords> 0</code> is added as a check to make sure that the objects being matched are not empty categories. An object that is more than zero words is overt. In this case, we get the same results, but it never hurts to double check. The query adds two coding variables, <code>pronoun</code> checks whether the matched object is a pronoun, using <code>object idoms PRO.*</code>. Tags for pronouns start with PRO, so they are matched by this pattern. A coding section that only has a header and no query lines below it, like <code>pronoun:0</code>, is a section that matches the elsewhere pattern, all results that match the other parts of the query and do not get 1 for pronoun, get a 0. The coding variable <code>light</code> is similar, it gives the code 1 if the object is exactly one word, and 0 otherwise. The light objects would include a lot of pronouns, but also some single noun objects. By the way, you can use any kind of a value for the output of the column, not just 1 an 0, for example, it would be fine to use the header <code>light:yes</code> to give the value yes to all the outputs that match that section.</p>
+
+<h3>Logic variables</h3>
+
+We can use the columns built in the last section to introduce a new concept in PaCQL, which is logic variables. The next query adds one of these to the previous one:
+
+<pre class="query">define:
+clause IP-(MAT|SUB)  
+modal MDPI
+object NP-OB[12] 
+
+clause idoms modal
+object domswords> 0
+
+ov:1
+modal sprec object
+object sprec VB   
+
+ov:0
+modal sprec VB
+VB sprec object
+
+pronoun:1
+object idoms PRO.* 
+
+pronoun:0 
+
+light:1
+object domswords 1
+
+light:0
+object domswords> 1
+
+?pronounorlight:1
+(pronoun == 1 or light == 1) and not (pronoun == 1 and light == 1) 
+
+?pronounorlight:0
+
+meta:
+text period:century
+text year
+tree sentence_length:treewords
+node heaviness:nodewords object</pre>
+
+A logic variable heading starts with a question mark, ?, and its lines are logic expressions that use the logic operators <code>and</code>, <code>or</code>, <code>not</code> over the output of the other columns. So here, the expression <code>(pronoun == 1 or light == 1) and not (pronoun == 1 and light == 1)</code> uses an exclusive or to match results that are pronouns or light but not both. It would code as 1 the light nouns and and heavy pronoun phrases (which would be something like a pronoun object with a relative clause, perhaps). This mechanism adds power to how columns can be combined in the output in PaCQL.
+
+<h3>Syntactic relations</h3>
+
+Some of the most common relations are listed here; the <a href="/docs/reference">reference</a> and the <a href="/docs/relations">relations page</a> have all of them. If you are new to searching treebanks, no need to remember all of those right away, but if you are an experienced CorpusSearch user, the list will give you a sense of how familiar concepts are expressed in PaCQL.
+
+<p>
+Two-node relations (<code>A relation B</code>):
+<ul>
+  <li>idoms - immediately dominates</li>
+  <li>idomsonly - immediately dominates x and nothing else</li>
+  <li>idomsfirst - immediately dominates the leftmost child x</li>
+  <li>idomslast - immediately dominates the rightmost child x</li>
+  <li>doms - dominates at an arbitrary depth</li>
+  <li>sprec - sisterwise precedence</li>
+  <li>precedes - precedence regardless of embedding (A is to the left of B)</li>
+  <li>iprecedes - immediate precedence: B begins right after A ends (punctuation in between is skipped)</li>
+  <li>hassister - sisterhood</li>
+  <li>isprec - immediate sisterwise precedence: <code>A isprec B</code> holds if A and B are sisters and 
+          A is to the left of B with nothing in between.</li>
+  <li>sameindex - A has the same index as B</li>
+  <li>idomsnumber - immediately dominates as the n-th child, written with the number before B:
+      <code>IP-MAT idomsnumber 2 VBPI</code></li>
+  <li>idomsmod - dominates B through nodes with the given labels only, written with the labels before B:
+      <code>NP-SBJ idomsmod NP.*|CONJP.* PRO</code> (e.g. a pronoun in a conjoined subject)</li>
+  <li>ccommands - c-command: neither dominates the other, and the first branching node above A
+      dominates B (see the <a href="/docs/reference#ccommands">reference</a>)</li>
+</ul>
+
+One-node relations (they test a node that the two-node relations found):
+<ul>
+<li>domswords - dominates n words: <code>NP-SBJ domswords 3</code> holds if A dominates 3 words.</li>
+<li>domswords&lt; - dominates fewer than n words: <code>NP-SBJ domswords&lt; 3</code></li>
+<li>domswords&gt;</li>
+<li>idomstotal, idomstotal&lt;, idomstotal&gt; - the number of children, punctuation not counted:
+    <code>NP-OB1 idomstotal 3</code></li>
+<li>idomsleaf - <code>N-N idoms konungur</code> matches nodes N-N that dominate the leaf, 
+       or terminal node, konungur (Icelandic for king). Unlike in CorpusSearch, the leaves are 
+         not nodes; they are tested with special relations like these.</li>
+<li>idomslemma - like idomsleaf, but tests the lemma of the leaf in a lemmatized corpus.</li>
+</ul>
+
+Finding a node anywhere in the tree, with one pattern (see the <a href="/docs/reference#exists">reference</a>):
+<ul>
+<li>exists - a node whose label or word matches: <code>IP-INF exists</code></li>
+<li>labelexists, wordexists, lemmaexists - only the label, the word or the lemma:
+    <code>konungur lemmaexists</code></li>
+</ul>
+
+<p>Hopefully, this has been a useful introduction to the query language for you. Feel free to explore the other parts of the documentation for more details.</p>
+
+
+</main>
+
+
+
+
+<script src="/static/docs.js"></script>
+</body>
+</html>

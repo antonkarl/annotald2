@@ -1,0 +1,15 @@
+# Thou vs you by sex
+# corpora: pceec-*
+IP-MAT.* idoms NP-SBJ.*
+NP-SBJ.* idoms PRO
+
+thou:1
+PRO idomsleaf [Tt]hou
+
+thou:0
+PRO idomsleaf [Yy][Oo][Uu]|[Yy]e
+
+meta:
+text author_sex
+text recipient_class
+text year

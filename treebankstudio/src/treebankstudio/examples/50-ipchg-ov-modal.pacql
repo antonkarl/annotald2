@@ -1,0 +1,55 @@
+# OV/VO with auxiliaries
+# corpora: ipchg-*
+# Same design as the Heliand example (after Walkden 2014), in subordinate
+# clauses with an overt complementizer or wh-word, as in "Auxiliary-verb order".
+define:
+aux (MD|HV|BE|RD)[PD][IS].*
+verb VB|VBN
+object NP-OB1.*
+clause CP-(REL|FRL|ADV|THT|QUE-SUB|CMP|DEG|CAR).*
+
+clause idoms IP-SUB.*
+clause idoms C
+IP-SUB.* idoms aux
+IP-SUB.* idoms verb
+IP-SUB.* idoms object
+IP-SUB.* !idomsfirst aux
+aux !sprec NP-SBJ.*
+object domswords> 0
+object !sprec NP-SBJ.*
+
+order:aux-O-V
+aux sprec object
+object sprec verb
+
+order:aux-V-O
+aux sprec verb
+verb sprec object
+
+order:O-V-aux
+object sprec verb
+verb sprec aux
+
+order:V-aux-O
+verb sprec aux
+aux sprec object
+
+order:V-O-aux
+verb sprec object
+object sprec aux
+
+np:pro
+object idomsonly PRO.*
+
+np:other
+
+intro:that
+C domswords> 0
+
+intro:wh
+clause idoms W.*
+
+meta:
+node nodewords object
+text period
+text century

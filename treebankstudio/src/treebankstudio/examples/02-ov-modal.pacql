@@ -1,0 +1,24 @@
+# OV/VO with modals
+# corpora: icepahc-v0.[2-9], icepahc-v2024*, farpahc-*   (0.1 has no genre)
+define:
+modal MD[PD][IS]
+object NP-OB[12]
+
+IP-(MAT|SUB) idoms modal
+# overt objects only (no traces)
+object domswords> 0
+
+ov:1
+modal sprec object
+object sprec VB
+
+ov:0
+modal sprec VB
+VB sprec object
+
+meta:
+node nodewords object
+node label IP-(MAT|SUB)
+text year
+text century
+text genre

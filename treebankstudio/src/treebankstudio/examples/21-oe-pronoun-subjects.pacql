@@ -1,0 +1,12 @@
+# Pronoun vs noun subjects
+# corpora: ycoe-*
+IP-MAT.* idoms NP-NOM.*
+
+pronoun:1
+NP-NOM.* idomsonly PRO.*
+
+pronoun:0
+NP-NOM.* idoms N.*
+
+meta:
+text period

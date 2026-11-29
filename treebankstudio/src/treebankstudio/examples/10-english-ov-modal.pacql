@@ -1,0 +1,33 @@
+# OV/VO with modals
+# corpora: ppc*, pceec-*
+# Taylor & Pintzuk (2011) leave out pronoun and quantified (including
+# negative) objects, which behave differently; here they are coded separately.
+define:
+object NP-OB1.*
+modal MD.*
+
+IP-(MAT|SUB).* idoms modal
+IP-(MAT|SUB).* idoms VB
+IP-(MAT|SUB).* idoms object
+# overt objects only (no traces)
+object domswords> 0
+
+ov:1
+modal sprec object
+object sprec VB
+
+ov:0
+modal sprec VB
+VB sprec object
+
+np:pro
+object idomsonly PRO.*
+
+np:quant
+object idoms (NEG\+)?(Q|QR|QS|QP)(\+.*)?
+
+np:other
+
+meta:
+node nodewords object
+text century

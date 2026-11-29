@@ -1,0 +1,9 @@
+# Subject vs object relatives
+# corpora: icepahc-*, farpahc-*, ppc*, pceec-*
+CP-REL idoms WNP
+
+object:1
+WNP sameindex NP-OB[12]
+
+object:0
+WNP sameindex NP-SBJ

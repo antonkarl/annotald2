@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaCQL search for words, lemmas, and strings · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body data-corpus="icepahc-v2024.03">
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h2>Searching for words, lemmas and strings</h2>
+
+<p>PaCQL has a variety of ways of searching for words, lemmas, and strings, much more so in its 2026 version than the old 2015 version. But there are also constraints to such searches that one must be aware of.</p>
+
+<h3>Some basic examples</h3>
+
+To begin with, it is easy to find all examples of some word with <code>wordexists</code>:
+
+<pre class="query">konungur wordexists</pre>
+
+This gives 712 examples of Icelandic <i>konungur</i> (king) in the IcePaHC 2024 corpus. It is illustrative to consider this query as it compares to using just <code>exists</code>.
+
+<pre class="query">konungur exists</pre>
+
+Plain <code>exists</code> returns the same 712 results. But that does not mean the two are equivalent exists lines. Unlike <code>wordexists</code>, plain <code>exists</code> searches for both nodes based on their labels and leaves (or terminals) based on their words. So we could also use that for a measure phrase:
+
+<pre class="query">NP-MSR exists</pre>
+
+If you just want to search for nodes, you can use <code>labelexists</code>;
+
+<pre class="query">NP-MSR labelexists</pre>
+
+By the way, the names used here, konungur and NP-MSR, are regular expressions, and these can be used for pattern matchings as you wish. But the lesson here is that nodes and leaves are not the same thing in PaCQL. Let's consider that some more.
+
+<h3>Nodes vs. leaves</h3>
+
+If you are used to searching treebanks, the following is normal stuff, a subject that immediately dominates a node with the tag N-N. And that also works in PaCQL, because both are nodes.
+
+<pre class="query">NP-SBJ idoms N-N</pre>
+
+But you may be suprised then to find that the following query does not return any results.
+
+<pre class="query">N-N idoms konungur</pre>
+
+In CorpusSearch, this would be normal, and work, but N-N is a node and <i>konungur</i> would be a leaf if it were there. So here, we need to use special relations to handle leaves.
+
+<pre class="query">N-N idomsleaf konungur</pre>
+
+Now it works. Using <code>idomsleaf</code> returns 710 results where a node N-N immediately dominates the leaf konungur. And in a lemmatized treebank, <code>idomslemma</code> can be used to relate a tag and the lemma below it. 
+
+<pre class="query">N-[NADG] idomslemma konungur</pre>
+
+<p>
+The pattern <code>N-[NADG]</code> matches singular nouns in any case (nom, acc, dat, gen), and for these, the lemma is <i>konungur</i> regardless of the case. That yields 1562 results. And it brings us back to the <code>exists</code> relations, because they are special in how they match the tag above the word. Since the word/leaf is not a node, the exists lines return a match of the node above them. That makes the next query possible:
+</p>
+
+<pre class="query">NP-SBJ idoms konungur
+konungur lemmaexists</pre>
+
+This matches a tree like below, where N-N is matched by the <code>konungur lemmaexists</code> line.
+
+<pre class="output">(NP-SBJ
+  (ADJ-N Allsvaldandi)
+  (NP-POS
+    (NPR-G himinríkis))
+  (N-N konungur)
+  (, ,)
+  (NP-PRN
+    (ADJ-N almáttugur)
+    (NPR-N Guð)))</pre>
+
+<p>Here, the exists line is a way to bring the node above it into the query context, and that same node can be referred to in other relations in the query.</p>
+
+<h3>Finding longer strings</h3>
+
+<p>It is possible to use PaCQL to match whole strings of words, not just single words. The next query is just a simple string search of "góður maður" (good man) in the corpus.</p>
+
+<pre class="query">"góður maður" stringexists</pre>
+
+We also have <code>lemmastringexists</code>, which is similar, but where each word matches a lemma rather than a word form. So this query finds all inflected variants of <i>góður maður</i>.
+
+<pre class="query">"góður maður" lemmastringexists</pre>
+
+<h3>Case-sensitive vs. case-insensitive string matching</h3>
+
+Any of the word, string and lemma matching search functions are case-sensitive by default but they can be matched in a case-insensitive manner if we like. Let's compare these two queries:
+
+<pre class="query">"í gær" stringexists</pre>
+
+<pre class="query">'í gær' stringexists</pre>
+
+The latter one returns more results because single quotes trigger case-insensitive matching. This also includes cases where the phrase 'í gær' (yesterday) is at the beginning of a sentence. 
+
+<h3>Mixing plain words or lemmas with regular expressions</h3>
+
+When doing a string search, the words or lemmas are regular expressions, and they can be mixed into the query line. So putting <code>.*</code>, which matches any string, between the two words below, gives you all strings in the corpus with three words, first word 'allur' (all), last word maður (man), and any word in between: 
+
+<pre class="query">'allur .* maður' lemmastringexists</pre>
+
+Since this is <code>lemmastringexists</code> and not just <code>stringexists</code>, such strings of three words are found regardless of which inflected form is used in the string. 
+
+<h3>Finding words near each other</h3>
+
+It is possible to look for words that are near each other in a sentence:
+
+<pre class="query">'guð' near 2 'andi'</pre>
+
+This finds sentences where 'guð' (god) and 'andi' (spirit), both case-insensitive, appear near each other, with at most 2 words between them. This also words for longer strings, not just single words:
+
+<pre class="query">'sem' near 5 'í gær'</pre>
+
+
+<h3>Combining string search and nodes in the structure</h3>
+
+PaCQL has relations of the form <code>A relation B</code> where A matches a specific type of node and B is a string pattern. For example, to find a finite main clause that dominates 'í gær' (yesterday), use this:
+
+<pre class="query">IP-MAT domsstring 'í gær'</pre>
+
+There is a also a lemma based variant of the same relation:
+
+<pre class="query">IP-MAT domslemmastring 'allur .* maður'</pre>
+
+While <code>domsstring</code> and <code>domslemmastring</code> match at any depth in the tree, it is possible to ask for the IP-MAT that is the lowest IP-MAT dominating that string (if there are more than one).
+
+<pre class="query">IP-MAT domslemmastringlowest 'allur .* maður'</pre>
+
+And there are furthermore <code>A relation B</code> search functions that match only nodes that contain exactly the string in question. These are <code>spansstring</code> and <code>spanslemmastring</code>.
+
+<pre class="query">PP spansstring 'í gær'</pre>
+
+As one can see, there are many ways of searching for words, lemmas, and strings in the treebanks on Treebank Studio. While syntacticians may often be thinking about the more abstract structures reflected by the phrase structure above the leafs in the tree, it is sometimes useful to have convenient ways of looking at the words themselves.
+
+</main>
+<script src="/static/docs.js"></script>
+</body>
+</html>

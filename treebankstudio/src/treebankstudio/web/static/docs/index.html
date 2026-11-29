@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body data-corpus="icepahc-v2024.03">
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h1>Treebank Studio documentation</h1>
+<p>Treebank Studio searches parsed historical corpora in the Penn tradition with
+PaCQL, the Parsed Corpus Query Language. Comparisons are made with CorpusSearch 
+in various places because the systems are designed to work for many of the same 
+or similar tasks.</p>
+<ul class="doc-list">
+  <li><a href="/docs/tutorial">PaCQL tutorial</a> – an introduction using examples from IcePaHC 2024.03</li>
+  <li><a href="/docs/casestudies">Case studies with annotated queries</a></li>
+ <li><a href="/docs/words">Searching for words, lemmas and strings</a></li>
+  <li><a href="/docs/corpussearch">Coming from CorpusSearch</a></li>
+  <li><a href="/docs/reference">Reference</a> – relations, coding, output columns, what counts as a word,
+      the attributes of each corpus, how to cite the corpora, and what is new since the 2015 version</li>
+  <li><a href="/docs/relations">Relations</a> – every relation defined exactly: what it does with
+      punctuation, traces and words, its negation.</li>
+  <li><a href="/docs/logic">Logical operations</a> – and, or and not in PaCQL: lines, either/or,
+    negation, coding, logic variables, filters and nested logic</li>
+
+</ul>
+<p>Parts of the documentation (on pages Reference, Relations, and Logical operations) are written with 
+  the use of AI (Claude, Anthropic), especially in the formal definitions in sections on Relations 
+  and Logical operations. These parts are 
+  human-checked. The formal definitions can be useful when checking precise functionality of some 
+  search function or giving your own AI system good documentation if you want its help writing queries.
+  While updates to PaCQL in 2026 introduce new features, PaCQL queries written for 
+  the version released in 2015 still work and the tutorial and case studies are mostly unchanged 
+  in their discussion of
+  the queries they covered then, even though more have been added. The documentation is a work in progress.</p>
+
+<h2>Citing Treebank Studio</h2>
+<p>If you use Treebank Studio in your research, please cite the following paper as well as the corpora that you use.</p>
+<p>Ingason, Anton Karl. 2016. PaCQL: A new type of treebank search for the digital humanities.
+<i>Italian Journal of Computational Linguistics</i> 2(2): 51–66.
+<a href="https://doi.org/10.4000/ijcol.391">doi:10.4000/ijcol.391</a></p>
+
+</main>
+<script src="/static/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# Subject-verb inversion
+# corpora: ppc*, pceec-*
+IP-MAT.* idoms NP-SBJ.*
+IP-MAT.* idoms VBD
+
+inversion:1
+VBD sprec NP-SBJ.*
+
+inversion:0
+NP-SBJ.* sprec VBD
+
+meta:
+text century

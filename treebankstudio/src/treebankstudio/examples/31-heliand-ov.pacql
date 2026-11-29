@@ -1,0 +1,45 @@
+# OV/VO with auxiliaries
+# corpora: helipad-*
+# See Walkden (2014) for a similar study of the Heliand. He also leaves out
+# pronoun and quantified objects and annotates information status.
+define:
+aux (MD|HV|BE|RD)[PD][IS].*
+object NP-OB1.*
+
+IP-SUB.* idoms aux
+IP-SUB.* idoms VB
+IP-SUB.* idoms object
+# overt objects only (no traces); no object before the subject
+object domswords> 0
+object !sprec NP-SBJ.*
+
+# O-Aux-V is not listed, so it is left out (as in Walkden 2014)
+order:aux-O-V
+aux sprec object
+object sprec VB
+
+order:aux-V-O
+aux sprec VB
+VB sprec object
+
+order:O-V-aux
+object sprec VB
+VB sprec aux
+
+order:V-aux-O
+VB sprec aux
+aux sprec object
+
+order:V-O-aux
+VB sprec object
+object sprec aux
+
+np:pro
+object idomsonly PRO.*
+
+np:other
+
+meta:
+node nodewords object
+text fitt
+text line

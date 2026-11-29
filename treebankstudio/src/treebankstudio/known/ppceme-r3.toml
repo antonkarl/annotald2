@@ -1,0 +1,57 @@
+# How Treebank Studio reads PPCEME release 3 (Penn Parsed Corpora of Historical
+# English), recognized by its file WORDCOUNT-PPCEME. Paths are relative to the
+# release folder. Written by tools/known_corpora.py; it holds no corpus text.
+
+# Version: PPCEME release 3, from the 2016 PPCHE release. Files are in penn1, penn2, helsinki.
+[corpus]
+id = "ppceme-r3"
+name = "Penn-Helsinki Parsed Corpus of Early Modern English (PPCEME)"
+version = "release 3 (PPCHE 2016)"
+license = "Licensed, University of Pennsylvania (not redistributable: index locally, do not publish the index)"
+files = "corpus/psd/*/*.psd"
+
+[format]
+# no lemmas in these corpora
+id_label = "ID"
+# terminals under these labels are not words; they are also skipped by
+# idomsfirst/idomslast/idomsonly and not matched by broad patterns
+punctuation_labels = [",", ".", "\"", "'", "-", "LB"]   # LB: line break (verse), as in CorpusSearch's ignore list
+code_labels = ["CODE"]
+# CODE-only trees (<P_156>, letter headers) are bookkeeping, not sentences
+skip_root_labels = ["CODE"]
+
+[metadata]
+filename_pattern = '^(?P<textid>(?P<name>.+?)-(?P<period>e[1-3])-(?P<part>h|p[12]))\.psd$'
+text_key = "textid"
+
+[metadata.info_pages]
+files = "info/*.html"
+key = ["{name}-{period}", "{name|base}-{period}"]   # alhatton-e3.html covers -h, -p1, -p2
+prefix = "{name|base}-"         # else: charles-1670 -> charles-e3, eliz-1590 -> eliz-e12
+period_attr = "period"
+fields = { author = "Author", birthdate = "Birthdate", manuscript = "Manuscript", date = "Date of composition", genre = "Genre" }
+
+[[metadata.derived]]
+name = "year"
+rule = "year"          # first four-digit year in 'date' (c1400 -> 1400, 1699-1700 -> 1699)
+from = "date"
+# a page covering several files dates each one: "1530-1536 (stat-1530-e1), ..."
+segment = "{name}-{period}"
+
+[[metadata.derived]]
+name = "century"
+rule = "century"
+from = "date"
+segment = "{name}-{period}"
+
+[corpus.citation]
+authors = ["Kroch, Anthony", "Santorini, Beatrice", "Delfs, Lauren"]
+year = "2004"
+title = "The Penn-Helsinki Parsed Corpus of Early Modern English (PPCEME)"
+publisher = "Department of Linguistics, University of Pennsylvania"
+edition = "CD-ROM, first edition, release 3"
+url = "http://www.ling.upenn.edu/ppche-release-2016/PPCEME-RELEASE-3"
+
+[metadata.descriptions]
+period = "Helsinki period from the file name: e1 = 1500-1569, e2 = 1570-1639, e3 = 1640-1710"
+part = "h = Helsinki part, p1/p2 = Penn parts"

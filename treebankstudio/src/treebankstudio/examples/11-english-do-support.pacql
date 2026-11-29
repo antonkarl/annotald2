@@ -1,0 +1,17 @@
+# Do-support with negation
+# corpora: ppc*, pceec-*
+# Negated clauses with a lexical verb: do + infinitive vs the finite verb;
+# clauses with a modal, have or be are left out. Ellegård (1953) is the
+# classic study; his examples, parsed by Santorini:
+# github.com/beatrice57/ellegard-examples-parsed
+IP-(MAT|SUB).* idoms NEG
+
+do:1
+IP-(MAT|SUB).* idoms DO[PD].*
+IP-(MAT|SUB).* idoms VB
+
+do:0
+IP-(MAT|SUB).* idoms VB[PD].*
+
+meta:
+text century

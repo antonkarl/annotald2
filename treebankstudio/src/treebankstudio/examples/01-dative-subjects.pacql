@@ -1,0 +1,4 @@
+# Dative subjects
+# corpora: icepahc-*, farpahc-*
+IP-(MAT|SUB) idoms NP-SBJ
+NP-SBJ idoms .*-D

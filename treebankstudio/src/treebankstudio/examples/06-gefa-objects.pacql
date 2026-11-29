@@ -1,0 +1,12 @@
+# Objects of gefa
+# corpora: icepahc-*
+IP.* idoms VB
+VB idomslemma gefa
+
+iofirst:1
+VB sprec NP-OB2
+NP-OB2 sprec NP-OB1
+
+iofirst:0
+VB sprec NP-OB1
+NP-OB1 sprec NP-OB2

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corpora · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Your corpora</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs" target="_blank" rel="noopener">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap corpora-page">
+  <h1>Corpora</h1>
+  <p class="hint">The corpora on this computer and the state of their search indexes. A corpus
+    follows its folder: after you change its files, <b>Rebuild</b> makes the index again from
+    them (the old one is searched until the new one is ready).</p>
+  <p class="error" id="error" hidden></p>
+  <div id="list"><p class="empty">Loading ...</p></div>
+</main>
+<script src="/static/corpora.js"></script>
+</body>
+</html>

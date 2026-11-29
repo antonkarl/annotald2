@@ -1,0 +1,17 @@
+# Topicalized objects
+# corpora: icepahc-*, farpahc-*
+define:
+object NP-OB[12]
+finiteverb (VB|HV|MD|DO)[PD][IS]
+
+IP-(MAT|SUB) idoms finiteverb
+# overt objects only (no traces)
+object domswords> 0
+
+topicalized:1
+object sprec finiteverb
+finiteverb sprec NP-SBJ
+
+topicalized:0
+NP-SBJ sprec finiteverb
+finiteverb sprec object

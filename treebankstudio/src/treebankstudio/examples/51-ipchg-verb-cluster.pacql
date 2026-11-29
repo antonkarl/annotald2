@@ -1,0 +1,63 @@
+# Auxiliary-verb order
+# corpora: ipchg-*
+# See Sapp (2005) on 15th-century subordinate clauses: 27% Aux-V, more
+# with modals and in 3-verb clusters. Rates differ greatly between texts.
+define:
+aux (MD|HV|BE|RD)[PD][IS].*
+verb (VB|VBN|HV|HVN|BE|BEN|MD|MDN|RD|RDN)(\^.*)?
+clause CP-(REL|FRL|ADV|THT|QUE-SUB|CMP|DEG|CAR).*
+
+# a finite auxiliary (haben, sein, werden, modal) and a non-finite verb
+# (infinitive or participle, also of an auxiliary) in a subordinate clause
+clause idoms IP-SUB.*
+clause idoms C
+IP-SUB.* idoms aux
+IP-SUB.* idoms verb
+# also leave out clauses with the auxiliary first or before the subject
+# (verb-initial and V2-like; with the clause introduction below, 1.5%)
+IP-SUB.* !idomsfirst aux
+aux !sprec NP-SBJ.*
+
+# Aux-V: a non-finite verb follows the auxiliary; with three verbs, only
+# V2-V1-Aux counts as V-Aux, as in Sapp (2005)
+auxfirst:1
+aux sprec verb
+
+auxfirst:0
+verb sprec aux
+
+# only clauses with an overt complementizer or a wh-word (relative pronoun)
+intro:that
+C domswords> 0
+
+intro:wh
+clause idoms W.*
+
+ismodal:1
+aux haslabel MD.*
+
+ismodal:0
+
+verbs:3
+IP-SUB.* idoms [2]verb
+
+verbs:2
+
+clausetype:complement
+clause haslabel CP-THT.*
+
+clausetype:relative
+clause haslabel CP-REL.*
+
+clausetype:adverbial
+clause haslabel CP-ADV.*
+
+clausetype:other
+
+meta:
+node label aux
+node label verb
+node label clause
+text period
+text century
+text dialect_area

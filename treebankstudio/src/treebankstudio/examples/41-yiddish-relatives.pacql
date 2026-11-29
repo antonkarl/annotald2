@@ -1,0 +1,13 @@
+# Subject vs object relatives
+# corpora: penn-yiddish-*
+CP-REL idoms WNP
+
+object:1
+WNP sameindex NP-(ACC|DTV)
+
+object:0
+WNP sameindex NP-SBJ
+
+meta:
+text dialect
+text century

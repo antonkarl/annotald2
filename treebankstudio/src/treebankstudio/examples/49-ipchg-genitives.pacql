@@ -1,0 +1,23 @@
+# Genitive before or after the noun
+# corpora: ipchg-*
+# default: yes
+# Like the corpus authors' own case study (Sapp et al. 2024, LREC-COLING):
+# Gen-N declines over time, and long genitives favor N-Gen.
+define:
+noun N(\^.*)?
+gen NP-POS.*
+
+NP.* idoms noun
+NP.* idoms gen
+gen domswords> 0
+
+gennoun:1
+gen sprec noun
+
+gennoun:0
+noun sprec gen
+
+meta:
+node nodewords gen
+text period
+text century

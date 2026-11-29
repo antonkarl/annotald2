@@ -1,0 +1,68 @@
+# How Treebank Studio reads PPCME2 release 4 (Penn Parsed Corpora of Historical
+# English), recognized by its file WORDCOUNT-PPCME2. Paths are relative to the
+# release folder. Written by tools/known_corpora.py; it holds no corpus text.
+
+# Version: PPCME2 release 4, from the 2016 Penn Parsed Corpora of Historical English (PPCHE) release.
+[corpus]
+id = "ppcme2-r4"
+name = "Penn-Helsinki Parsed Corpus of Middle English (PPCME2)"
+version = "release 4 (PPCHE 2016)"
+license = "Licensed, University of Pennsylvania (not redistributable: index locally, do not publish the index)"
+files = "corpus/psd/*.psd"
+
+[format]
+# no lemmas in these corpora
+id_label = "ID"
+# terminals under these labels are not words; they are also skipped by
+# idomsfirst/idomslast/idomsonly and not matched by broad patterns
+punctuation_labels = [",", ".", "\"", "'", "-", "LB"]   # LB: line break (verse), as in CorpusSearch's ignore list
+code_labels = ["CODE"]
+# CODE-only trees (<P_156>, letter headers) are bookkeeping, not sentences
+skip_root_labels = ["CODE"]
+
+[metadata]
+filename_pattern = '^(?P<textid>(?P<name>.+)-(?P<period>m[0-9x]+))\.psd$'
+text_key = "textid"
+
+# one HTML page per text in the info folder: <th>key</th><td>value</td>
+[metadata.info_pages]
+files = "info/*.html"
+key = ["{textid}", "{name|base}-{period}"]   # cmancriw-1-m1 -> cmancriw-m1
+fields = { title = "Text name", manuscript = "Manuscript", date = "Date", dialect = "Dialect", genre = "Genre" }
+
+[[metadata.derived]]
+name = "year"
+rule = "year"          # first four-digit year in 'date' (c1400 -> 1400, 1699-1700 -> 1699)
+from = "date"
+
+[[metadata.derived]]
+name = "century"
+rule = "century"
+from = "date"
+
+# Helsinki periods: composition and manuscript (m23 = composed in M2, manuscript M3)
+[[metadata.derived]]
+name = "period_composition"
+rule = "regex"
+from = "period"
+pattern = '^([a-z])([0-9x])'
+value = '\1\2'
+
+[[metadata.derived]]
+name = "period_manuscript"
+rule = "regex"
+from = "period"
+pattern = '^([a-z])[0-9x]?([0-9x])$'
+value = '\1\2'
+
+[corpus.citation]
+authors = ["Kroch, Anthony", "Taylor, Ann"]
+year = "2000"
+title = "The Penn-Helsinki Parsed Corpus of Middle English (PPCME2)"
+publisher = "Department of Linguistics, University of Pennsylvania"
+edition = "CD-ROM, second edition, release 4"
+url = "http://www.ling.upenn.edu/ppche-release-2016/PPCME2-RELEASE-4"
+
+[metadata.descriptions]
+dialect = "Dialect from the info page (e.g. EML = East Midlands, WML = West Midlands, SL = Southern, N = Northern, K = Kentish)"
+period = "Helsinki period from the file name (m1 = 1150-1250, m2 = 1250-1350, m3 = 1350-1420, m4 = 1420-1500; m23 = composed in M2, manuscript from M3)"

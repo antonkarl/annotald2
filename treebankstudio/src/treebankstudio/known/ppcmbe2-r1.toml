@@ -1,0 +1,48 @@
+# How Treebank Studio reads PPCMBE2 release 1 (Penn Parsed Corpora of Historical
+# English), recognized by its file WORDCOUNT-PPCMBE2. Paths are relative to the
+# release folder. Written by tools/known_corpora.py; it holds no corpus text.
+
+# Version: PPCMBE2 release 1, from the 2016 PPCHE release.
+[corpus]
+id = "ppcmbe2-r1"
+name = "Penn Parsed Corpus of Modern British English (PPCMBE2)"
+version = "release 1 (PPCHE 2016)"
+license = "Licensed, University of Pennsylvania (not redistributable: index locally, do not publish the index)"
+files = "corpus/psd/*.psd"
+
+[format]
+# no lemmas in these corpora
+id_label = "ID"
+# terminals under these labels are not words; they are also skipped by
+# idomsfirst/idomslast/idomsonly and not matched by broad patterns
+punctuation_labels = [",", ".", "\"", "'", "-", "LB"]   # LB: line break (verse), as in CorpusSearch's ignore list
+code_labels = ["CODE"]
+# CODE-only trees (<P_156>, letter headers) are bookkeeping, not sentences
+skip_root_labels = ["CODE"]
+
+[metadata]
+# e.g. adams-1787-2, austen-180x-1, victoria-186x-diary-2 (name, year, optional kind, part)
+filename_pattern = '^(?P<textid>(?P<name>.+?)-(?P<year>[0-9x]{4})(?:-(?P<kind>[a-z-]+))?-(?P<part>[0-9]))\.psd$'
+text_key = "textid"
+
+[[metadata.derived]]
+name = "century"
+rule = "century"
+from = "year"
+
+[metadata.info_pages]
+files = "info/*.html"
+key = ["{name}-{year}", "{name}-{year}-{kind}"]   # adams-1787, victoria-186x-diary
+fields = { author = "Author", birthdate = "Birthdate", date = "Date of composition", genre = "Genre" }
+
+[corpus.citation]
+authors = ["Kroch, Anthony", "Santorini, Beatrice", "Diertani, Ariel"]
+year = "2016"
+title = "The Penn Parsed Corpus of Modern British English (PPCMBE2)"
+publisher = "Department of Linguistics, University of Pennsylvania"
+edition = "CD-ROM, second edition, release 1"
+url = "http://www.ling.upenn.edu/ppche-release-2016/PPCMBE2-RELEASE-1"
+
+[metadata.descriptions]
+kind = "Kind of text, for authors with several (diary, official-letters, private-letters)"
+year = "Year from the file name (x = unknown digit)"

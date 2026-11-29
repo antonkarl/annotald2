@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logical operations · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body data-corpus="icepahc-v2024.03">
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h1>Logical operations</h1>
+<p>PaCQL has no single place for <i>and</i>, <i>or</i> and <i>not</i>. Each is expressed by
+the shape of the query: lines that stand together must all hold, sections offer
+alternatives or rule structures out, a <code>!</code> negates what it stands before, and a
+<code>|</code> inside a pattern gives alternatives for a label, a word or a value. Only logic
+variables and filters, which work on the values of coding variables after the search, have the
+words <code>and</code>, <code>or</code> and <code>not</code>. With them, PaCQL writes and, or and not
+nested to any depth, the logic CorpusSearch writes with parentheses and advises against, and
+every condition stays visible (<a href="#nested">nested logic</a>). This page defines each of these exactly
+and shows how they combine. The <a href="/docs/relations">Relations</a> page defines the
+relations themselves, and the <a href="/docs/reference">reference</a> sums up the syntax.</p>
+<p>The table below is an overview. Its rows are the four places in a query where logic is
+expressed: the lines and sections of the query, the patterns inside a line, the
+<code>where:</code> section, and logic variables. Its columns say how <i>and</i>, <i>or</i> and
+<i>not</i> are written in each place. The sections below explain each of them, and the
+links in the table lead to them.</p>
+
+<table class="visibility wrap">
+  <tr><th></th><th>and</th><th>or</th><th>not</th></tr>
+  <tr><td>lines of a query</td>
+      <td>the lines of a section (<a href="#and">all must hold</a>)</td>
+      <td><a href="#either"><code>either:</code>/<code>or:</code></a> sections;
+          <a href="#coding">coding values</a> (the first that holds)</td>
+      <td><code>!</code> on a relation, an exists line or a word lookup;
+          <a href="#none"><code>none:</code></a> blocks</td></tr>
+  <tr><td>patterns (labels, words, lemmas, values)</td>
+      <td>—</td>
+      <td><a href="#patterns"><code>|</code> and <code>[…]</code></a>:
+          <code>IP-(MAT|SUB)</code>, <code>NP-OB[12]</code>, <code>hann|hún</code></td>
+      <td><a href="#not-label"><code>!</code> before the pattern</a>:
+          <code>!PRO.*</code>, <code>!hann</code></td></tr>
+  <tr><td><code>where:</code></td>
+      <td>its lines</td>
+      <td><code>|</code> in a value: <code>text genre nar|rel</code></td>
+      <td><code>!</code> before a value: <code>text genre !rel</code></td></tr>
+  <tr><td><a href="#logic">logic variables</a></td>
+      <td><code>and</code>; the lines of a value</td>
+      <td><code>or</code>; the values, tried in order</td>
+      <td><code>not</code>, <code>!=</code>, <code>== !value</code>; a
+          <a href="#filter"><code>?!:</code> filter</a> removes the results for which its lines hold</td></tr>
+</table>
+
+
+<nav class="toc">
+  <a href="#reading">Reading this page</a> · <a href="#and">And: the lines of a section</a> ·
+  <a href="#either">Or: either:/or:</a> · <a href="#not">Not: !</a> ·
+  <a href="#none">Not: none:</a> · <a href="#combining">Combining and, or, not</a> ·
+  <a href="#coding">Ordered choice: coding values</a> · <a href="#logic">Logic variables</a> ·
+  <a href="#filter">Removing results: ?!:</a> · <a href="#nested">Nested logic</a> ·
+  <a href="#patterns">Alternatives inside a pattern</a> · <a href="#corpussearch">Compared with CorpusSearch</a>
+</nav>
+
+<h2 id="reading">Reading this page</h2>
+<p>The definitions use the terms of the Relations page (<a href="/docs/relations#bindings">names
+and results</a>). A <b>name</b> stands for a node. A <b>binding</b> gives every name of a section a
+node of one tree, different nodes for different names. A line <b>holds</b> under a binding when
+its relation holds between (or for) the nodes the binding gives its names. The query has one
+<b>result</b> for each node that is the anchor of at least one binding under which every line
+it needs holds. The formulas use this notation (as on the Relations page,
+<a href="/docs/relations#notation">trees and notation</a>, where label and word are defined):</p>
+<table class="notation">
+  <tr><td><var>M</var></td><td>the first section of the query; A, B: lines (or parts) of a query</td></tr>
+  <tr><td><var>a</var>, <var>b</var>, <var>x</var></td><td>nodes; <var>a</var> is usually the anchor's
+      node, <var>b</var> the node of a second name, <var>x</var> any node</td></tr>
+  <tr><td>result(<var>a</var>)</td><td>the query has a result whose anchor is the node <var>a</var></td></tr>
+  <tr><td><var>β</var>(N)</td><td>the node a binding <var>β</var> gives the name N; <var>β</var>(anchor)
+      is the node of the anchor's name</td></tr>
+  <tr><td>label(<var>x</var>), word(<var>x</var>)</td><td>the label of <var>x</var>, and the word right
+      under it, if it has one</td></tr>
+  <tr><td><var>a</var> ⊳ <var>x</var></td><td><var>a</var> immediately dominates <var>x</var>
+      (<var>x</var> is a child of <var>a</var>)</td></tr>
+  <tr><td>R(<var>a</var>, <var>b</var>)</td><td>the two-node relation R (<code>idoms</code>,
+      <code>precedes</code>, …) holds between <var>a</var> and <var>b</var></td></tr>
+  <tr><td>rel(<var>a</var>, <var>v</var>)</td><td>the one-node relation rel (<code>idomstotal</code>,
+      <code>idomsleaf</code>, …) holds for <var>a</var> with the value <var>v</var> written after it</td></tr>
+  <tr><td>L(<var>P</var>)</td><td>the set of labels a label pattern <var>P</var> matches</td></tr>
+  <tr><td>W(<var>w</var>)</td><td>the set of words (or lemmas) a word pattern <var>w</var> matches</td></tr>
+  <tr><td>V(<var>p</var>)</td><td>the set of values (of coding and logic variables and of text
+      attributes) a pattern <var>p</var> matches in a <a href="#logic">logic line</a></td></tr>
+</table>
+<p>And these symbols: ∧ and, ∨ or, ¬ not, ⇔ if and only if, ∃ there is, ∄ there is no,
+∈ is in (a set), ∉ is not in, − the set difference (what is in the first set and not in the
+second), → if … then (A → B: whenever A, also B), ⊕ exactly one of the two.</p>
+
+<h2 id="and">And: the lines of a section</h2>
+<p>The lines of a section are joined by <i>and</i>: a result needs one binding under which
+<b>all</b> of them hold. For the first section <var>M</var>:</p>
+<p class="formula">result(<var>a</var>) ⇔ ∃ binding <var>β</var>: <var>β</var>(anchor) = <var>a</var>
+∧ every line of <var>M</var> holds under <var>β</var></p>
+<p>Because one binding serves every line, <b>a name written in two lines is one node</b>: the
+lines are about the same node, not two nodes that happen to match the same pattern. Dative
+subjects of subordinate clauses (260 in IcePaHC 2024.03): the <code>NP-SBJ</code> that the clause
+dominates is the one that dominates the dative noun.</p>
+<pre class="query">IP-SUB idoms NP-SBJ
+NP-SBJ idoms N-D</pre>
+<p>Different names get different nodes, so the conjunction also says that they are distinct:
+<code>IP-SUB idoms [1]NP.*</code> and <code>IP-SUB idoms [2]NP.*</code> together mean two NP
+children, not one found twice. The other names of a binding only have to exist (∃); the
+anchor alone decides what is counted.</p>
+<p>The order of the lines does not matter, with two exceptions that concern the anchor: the
+first name of the first line is the anchor (unless another is marked with <code>@</code>), and a
+<a href="/docs/relations#lookups">word lookup</a> as the first line finds the anchor, while
+later it only tests the tree. Every other line can be moved without changing the results.</p>
+<p>A first section of one-node relations only, such as <code>N.* idomslemma maður</code> and
+<code>ADJ.* idomslemma góður</code> on two lines, finds each node anywhere in the tree: both
+must occur in the same tree. The same <i>and</i> holds within every other section: the lines
+of one <code>either:</code>/<code>or:</code> alternative, of one coding value, of a
+<code>none:</code> block, of a logic value, and of <code>where:</code> must all hold.</p>
+
+<h2 id="either">Or: <code>either:</code>/<code>or:</code></h2>
+<p>A group of alternatives starts with a section headed <code>either:</code>, followed by one or
+more sections headed <code>or:</code>. A result must match the first section together with at
+least one alternative of the group:</p>
+<p class="formula">result(<var>a</var>) ⇔ ∃ alternative <var>g</var> of the group, ∃ binding
+<var>β</var>: <var>β</var>(anchor) = <var>a</var> ∧ every line of <var>M</var> and of <var>g</var>
+holds under <var>β</var></p>
+<p>A name of the first section is the same node in every alternative; a name used only in one
+alternative is a node of that alternative, different from the first section's nodes. The lines
+within an alternative are joined by <i>and</i>, so an alternative of several lines is a
+conjunction: <code>either:</code> A, B / <code>or:</code> C means (A ∧ B) ∨ C. Several groups
+must each hold: two groups mean (A ∨ B) ∧ (C ∨ D).</p>
+<p>Subordinate clauses with a negation or a modal verb, or both (IcePaHC 2024.03: 2,603 with
+<code>NEG</code>, 4,450 with a modal, 570 with both, so 2,603 + 4,450 − 570 = 6,483):</p>
+<pre class="query">IP-SUB labelexists
+
+either:
+IP-SUB idoms NEG
+
+or:
+IP-SUB idoms MD.*</pre>
+<p>The output does not say which alternative matched, and a result that matches several is
+still one result. To see which, write the alternatives as values of a coding variable
+(<a href="#coding">below</a>), which gives the same results with a column. For alternatives of a
+single label or word, no section is needed: <code>IP-SUB idoms NEG|MD.*</code> gives the same
+6,483 clauses (<a href="#patterns">alternatives inside a pattern</a>).</p>
+<p>Alternatives and coding values are checked together: for each result, the first section,
+one alternative of each group and one value of each coding variable are read as one query,
+and a name that two of them share is one node (<a href="#coding">ordered choice</a>). A
+<code>none:</code> block applies to the first section only and cannot use a name that only an
+alternative has.</p>
+
+<h2 id="not">Not: <code>!</code></h2>
+<p>A <code>!</code> negates what it stands right before. Where it stands decides what is
+negated:</p>
+<table class="visibility wrap">
+  <tr><th><code>!</code> before</th><th>means</th><th>example</th></tr>
+  <tr><td>a two-node relation</td><td>the relation does not hold (with a new node: there is no such
+      node)</td><td><code>NP-SBJ !idoms PRO.*</code>: no pronoun child</td></tr>
+  <tr><td>a one-node relation</td><td>the relation does not hold for the node</td>
+      <td><code>NP-OB1 !idomstotal 1</code>: not exactly one child</td></tr>
+  <tr><td>an exists line or word lookup</td><td>the tree has no such node or words</td>
+      <td><code>NEG !labelexists</code></td></tr>
+  <tr><td>a label pattern</td><td>a node whose label does not match</td>
+      <td><code>NP-SBJ idoms !PRO.*</code>: a child that is not a pronoun</td></tr>
+  <tr><td>a word, lemma or empty-category pattern</td><td>one that is there and does not match</td>
+      <td><code>PRO-N idomsleaf !hann</code></td></tr>
+  <tr><td>a <code>where:</code> value</td><td>texts whose value does not match</td>
+      <td><code>text genre !rel</code></td></tr>
+  <tr><td>a value in a logic line</td><td>a value that does not match</td>
+      <td><code>np == !pro</code></td></tr>
+</table>
+
+<h3 id="not-relation">A negated two-node relation</h3>
+<p>In <code>A !R B</code>, where R is any two-node relation, A must be named by a line that is
+not negated; <var>a</var> is A's node. What the line says depends on B:</p>
+<ul>
+  <li>If a line that is not negated names B, B is that node, <var>b</var>, and the line says that
+      the relation does not hold between the two: ¬R(<var>a</var>, <var>b</var>).</li>
+  <li>Otherwise B is a pattern for a new node, and the line says that there is no such node:
+      ∄ <var>x</var>: label(<var>x</var>) ∈ L(B) ∧ R(<var>a</var>, <var>x</var>), where <var>x</var> is
+      none of the nodes the query names (different names, different nodes) and is looked for in
+      the whole tree.</li>
+</ul>
+<p>The second case is a <code>none:</code> block of one line: <code>IP-MAT !idoms NP.*</code>
+after <code>IP-MAT idoms NP-SBJ</code> gives the main clauses whose only NP child is the subject
+(33,792 in IcePaHC 2024.03), and so does a <code>none:</code> block with the line
+<code>IP-MAT idoms NP.*</code> (<a href="#none">below</a>).</p>
+<p>Since the new node is looked for in the whole tree, a relation that reaches beyond the clause
+reaches beyond it in the negation too. <code>VBPI !precedes NP-OB1</code> after
+<code>IP-MAT idoms VBPI</code> means that no object follows the verb anywhere in the tree (5,582);
+for "no object of this clause after the verb" (7,714), name the clause in a <code>none:</code>
+block (<a href="/docs/relations#negation">Relations, "Negation"</a>).</p>
+
+<h3 id="not-one-node">A negated one-node relation, exists line or word lookup</h3>
+<p><code>A !rel v</code>, where rel is any one-node relation and <var>v</var> its value, keeps A's node
+<var>a</var> only if the relation does not hold for it:
+¬rel(<var>a</var>, <var>v</var>). The node is found as it is without the <code>!</code>, by
+another line, or by the line itself when the section has no two-node relation. So a line and
+its negation split the nodes their name finds in two. In IcePaHC 2024.03 there are 47,168
+direct objects (<code>NP-OB1 exists</code>). Of these, 23,146 have exactly one child:</p>
+<pre class="query">NP-OB1 idomstotal 1</pre>
+<p>and the other 24,022 do not:</p>
+<pre class="query">NP-OB1 !idomstotal 1</pre>
+<p>Every one-node relation can be negated except <code>domsstringlowest</code> and
+<code>domslemmastringlowest</code>.</p>
+<p>A negated exists line or word lookup names no node: it says that no node of the tree passes
+its test. <code>NEG !labelexists</code> keeps the trees without a negation.</p>
+
+<h3 id="not-label">A negated label</h3>
+<p><code>!P</code> as a name is a node whose label does not match <var>P</var>:
+L(<code>!</code><var>P</var>) = L(<code>.*</code>) − L(<var>P</var>). The negation is inside the
+name, so the line itself is positive: it needs a node, one that is not a <var>P</var>. The
+difference from a negated relation is the difference between ∄ and ∃¬:</p>
+<table class="ref">
+  <tr><td>NP-SBJ !idoms PRO.*</td><td>∄ <var>x</var>: <var>a</var> ⊳ <var>x</var> ∧ label(<var>x</var>) ∈ L(<code>PRO.*</code>):
+      the subject has no pronoun child (37,759 subjects of main clauses)</td></tr>
+  <tr><td>NP-SBJ idoms !PRO.*</td><td>∃ <var>x</var>: <var>a</var> ⊳ <var>x</var> ∧ label(<var>x</var>) ∉ L(<code>PRO.*</code>):
+      the subject has a child that is not a pronoun (25,823)</td></tr>
+</table>
+<p>Here <var>a</var> is the subject's node; both queries come after
+<code>IP-MAT idoms NP-SBJ</code>. A subject with a pronoun and another child is
+found only by the second; an empty subject such as <code>(NP-SBJ *con*)</code>, which has no
+child node, only by the first. A <code>!</code> on a label works wherever a label pattern does,
+also in <code>haslabel</code>, <code>labelexists</code> and the labels allowed in between for
+<code>idomsmod</code>. With a number prefix it may stand on either side:
+<code>![1]PRO.*</code> = <code>[1]!PRO.*</code>.</p>
+
+<h3 id="not-word">A negated word</h3>
+<p><code>!w</code> as a word pattern is a word that is there and does not match: for a node
+<var>x</var>, <var>x</var> has a word ∧ word(<var>x</var>) ∉ W(<var>w</var>). A node with no word of its
+own (a phrase) does not match <code>!w</code> any more than it matches <code>w</code>. It works for words,
+lemmas, each word of a string, each side of <code>near</code>, and kinds of empty category.
+<code>PRO-N idomsleaf !hann</code>: 39,396 pronouns other than <i>hann</i>. In quotes the
+<code>!</code> goes inside, before the word it negates: <code>'!hann'</code>, <code>'í !gær'</code>
+(<i>í</i> followed by any word but <i>gær</i>: 17,499).</p>
+
+<h3 id="not-rules">Small rules</h3>
+<ul>
+  <li>One <code>!</code> negates; <code>!!PRO.*</code>, <code>!!hann</code> and
+      <code>!!idoms</code> are errors.</li>
+  <li>A lone <code>!</code> is the exclamation mark as a word; <code>\!</code> is a word that
+      starts with one.</li>
+  <li><code>@</code> comes before the other prefixes: <code>@!PRO.*</code>,
+      <code>@[1]!PRO.*</code>.</li>
+  <li><b>A pattern that matches nothing</b> (a typo, or a label of another corpus) makes a
+      negated line hold every time, which the results do not show the way a positive line that
+      never holds does. A notice under the query box says so.</li>
+</ul>
+
+<h2 id="none">Not: <code>none:</code></h2>
+<p>A section headed <code>none:</code> rules out a structure of several lines. A result stands
+only if the block cannot be matched together with the first section:</p>
+<p class="formula">result(<var>a</var>) ⇔ ∃ binding <var>β</var> of <var>M</var> with
+<var>β</var>(anchor) = <var>a</var> ∧ ∄ extension <var>β</var>′ of <var>β</var> under which every line of
+the block holds</p>
+<p>An <b>extension</b> <var>β</var>′ of <var>β</var> gives the first section's names the same nodes
+as <var>β</var> does, and also gives nodes to the names that only the block uses.</p>
+<p>A name of the first section is the same node in the block; a name used only in the block is a
+new node, "some node", different from the first section's nodes and from the block's other
+names. The block's lines are joined by <i>and</i>, so the block is ¬(A ∧ B ∧ …). Subordinate
+clauses without a pronominal subject (30,316 of 46,383 in IcePaHC 2024.03):</p>
+<pre class="query">IP-SUB labelexists
+
+none:
+IP-SUB idoms NP-SBJ
+NP-SBJ idoms PRO.*</pre>
+<p>Several blocks are each ruled out: two blocks are ¬A ∧ ¬B. A block can use every kind of
+line, negated lines too, so a block with A and ¬B rules out "A without B" (<a href="#combining">
+below</a>). Blocks come right after the first section. They see only the first section, not
+coding values or alternatives, and <code>meta:</code> cannot list their nodes, since they are
+nodes that do not exist in a result.</p>
+<p>A negated relation whose second name is new is the same as a block with that one line. A
+block is needed when what is ruled out takes more than one line, or when a new node must be
+tied to a named one, as for "no object <i>of this clause</i> after the verb":</p>
+<pre class="query">IP-MAT idoms VBPI
+
+none:
+IP-MAT idoms NP-OB1
+VBPI precedes NP-OB1</pre>
+
+<h2 id="combining">Combining and, or, not</h2>
+<p>With these pieces every Boolean combination of relations can be written. The table uses two
+properties of subordinate clauses, A = <code>IP-SUB idoms NEG</code> (a negation) and
+B = <code>IP-SUB idoms MD.*</code> (a modal verb), on the <a class="count" data-query="IP-SUB labelexists">46,383</a> subordinate clauses
+of IcePaHC 2024.03, found with <code>IP-SUB labelexists</code> as the first line. ¬A is the negated
+line <code>IP-SUB !idoms NEG</code>, and ¬B is <code>IP-SUB !idoms MD.*</code>. A alone gives
+<a class="count" data-query="IP-SUB idoms NEG">2,603</a> clauses and B alone <a class="count" data-query="IP-SUB idoms MD.*">4,450</a>. Each count is a link that runs its query, and the
+counts add up as the logic says they must.</p>
+<table class="ref">
+  <tr><td>A ∧ B</td><td>both lines in the first section: <a class="count" data-query="IP-SUB idoms NEG&#10;IP-SUB idoms MD.*">570</a></td></tr>
+  <tr><td>A ∨ B</td><td><code>either:</code> A / <code>or:</code> B:
+      <a class="count" data-query="IP-SUB labelexists&#10;&#10;either:&#10;IP-SUB idoms NEG&#10;&#10;or:&#10;IP-SUB idoms MD.*">6,483</a> (= 2,603 + 4,450 − 570)</td></tr>
+  <tr><td>¬A</td><td>the negated line: <a class="count" data-query="IP-SUB labelexists&#10;IP-SUB !idoms NEG">43,780</a> (= 46,383 − 2,603)</td></tr>
+  <tr><td>¬(A ∧ B)</td><td>one <code>none:</code> block with A and B:
+      <a class="count" data-query="IP-SUB labelexists&#10;&#10;none:&#10;IP-SUB idoms NEG&#10;IP-SUB idoms MD.*">45,813</a> (= 46,383 − 570)</td></tr>
+  <tr><td>¬A ∧ ¬B = ¬(A ∨ B)</td><td>both lines negated, <a class="count" data-query="IP-SUB labelexists&#10;IP-SUB !idoms NEG&#10;IP-SUB !idoms MD.*">39,900</a>, or two
+      <code>none:</code> blocks, <a class="count" data-query="IP-SUB labelexists&#10;&#10;none:&#10;IP-SUB idoms NEG&#10;&#10;none:&#10;IP-SUB idoms MD.*">39,900</a> (= 46,383 − 6,483)</td></tr>
+  <tr><td>A → B = ¬A ∨ B</td><td>a <code>none:</code> block with A and ¬B ("not A without B"),
+      <a class="count" data-query="IP-SUB labelexists&#10;&#10;none:&#10;IP-SUB idoms NEG&#10;IP-SUB !idoms MD.*">44,350</a>, or <code>either:</code> ¬A / <code>or:</code> B,
+      <a class="count" data-query="IP-SUB labelexists&#10;&#10;either:&#10;IP-SUB !idoms NEG&#10;&#10;or:&#10;IP-SUB idoms MD.*">44,350</a> (= 46,383 − (2,603 − 570))</td></tr>
+  <tr><td>A ⊕ B (exactly one)</td><td><code>either:</code> A / <code>or:</code> B, and a
+      <code>none:</code> block with both: <a class="count" data-query="IP-SUB labelexists&#10;&#10;none:&#10;IP-SUB idoms [1]NEG&#10;IP-SUB idoms [1]MD.*&#10;&#10;either:&#10;IP-SUB idoms NEG&#10;&#10;or:&#10;IP-SUB idoms MD.*">5,913</a>
+      (= 6,483 − 570)</td></tr>
+</table>
+<p>The last one, written out. The block's names get number prefixes because a block may not use
+a name that an alternative uses (<a href="#either">either:/or:</a>); as the block's own names
+they are its own nodes anyway:</p>
+<pre class="query">IP-SUB labelexists
+
+none:
+IP-SUB idoms [1]NEG
+IP-SUB idoms [1]MD.*
+
+either:
+IP-SUB idoms NEG
+
+or:
+IP-SUB idoms MD.*</pre>
+<p>When the parts are classifications rather than filters, the same can be done after the
+search with a <a href="#logic">logic variable</a>, which keeps every result and gives each a
+value.</p>
+
+<h2 id="coding">Ordered choice: coding values</h2>
+<p>A coding variable is a choice between values, tried in the order written, like
+<i>if</i>&nbsp;…&nbsp;<i>else if</i>&nbsp;…&nbsp;<i>else</i>. Each value's lines are joined by
+<i>and</i>. A result gets the first value whose lines hold together with the first section; a
+value with no lines (the "otherwise" value) holds for every result, so it catches the rest. A
+result for which no value holds is left out. For a variable with values
+<var>v</var><sub>1</sub>, …, <var>v</var><sub>n</sub>, in the order written,
+<p>the value code(<var>a</var>) that the result with anchor <var>a</var> gets is</p>
+<p class="formula">code(<var>a</var>) = the first <var>v</var><sub>i</sub> such that ∃ binding
+<var>β</var>: <var>β</var>(anchor) = <var>a</var> ∧ every line of <var>M</var> and of
+<var>v</var><sub>i</sub> holds under <var>β</var></p>
+<p>The order matters when values overlap. Subjects of main clauses coded for a pronoun child
+first, then a noun child (IcePaHC 2024.03):</p>
+<pre class="query">IP-MAT idoms NP-SBJ
+
+np:pro
+NP-SBJ idoms PRO.*
+
+np:noun
+NP-SBJ idoms N.*
+
+np:other</pre>
+<p>This gives <code>pro</code> 19,276, <code>noun</code> 20,983 and <code>other</code> 16,776. With
+<code>np:noun</code> before <code>np:pro</code> it gives <code>noun</code> 21,932 and
+<code>pro</code> 18,327: the 949 subjects with both a pronoun and a noun child go to whichever
+value comes first. Without <code>np:other</code>, the 16,776 subjects with neither are left
+out (40,259 results). A value header written twice adds the lines of the second to the
+first.</p>
+<p>With several coding variables (and <code>either:</code>/<code>or:</code> groups, which work as
+coding variables without a column), one value of each is read together with the first section
+as one query, and a name that two of them share is one node. The combinations are tried in
+order: the first variable's values in the order written, for each of them the second
+variable's, and so on, with the <code>either:</code>/<code>or:</code> groups last. A result gets
+the first combination that holds. So each variable gets the first of its values that holds,
+given the values chosen for the variables before it; when the variables share no new names,
+that is simply its own first value that holds.</p>
+
+<h2 id="logic">Logic variables</h2>
+<p>A logic variable works on values, not on trees. After the search, it gives each result a
+value worked out from the values the coding variables gave that result, from the logic
+variables above it, and from text attributes. Its sections are headed
+<code>?variable:value</code>; the values are tried in order and the first whose lines all hold
+is the result's value, as for coding. Unlike a coding variable, a logic variable never leaves a
+result out: if no value holds, its value is empty.</p>
+<p><b>Syntax.</b> Each line of a value is an expression, defined here step by step. In the
+right column, <code>{ … }</code> means that what is inside may be repeated any number of times
+(also none), and a plain | separates choices; <code>or</code>, <code>and</code>, <code>not</code>,
+the comparison signs and the parentheses are written as shown.</p>
+<table class="ref">
+  <tr><td>expression</td><td><var>or-expr</var></td></tr>
+  <tr><td>or-expr</td><td><var>and-expr</var> { <code>or</code> <var>and-expr</var> }</td></tr>
+  <tr><td>and-expr</td><td><var>not-expr</var> { <code>and</code> <var>not-expr</var> }</td></tr>
+  <tr><td>not-expr</td><td><code>not</code> <var>not-expr</var> | <var>comparison</var></td></tr>
+  <tr><td>comparison</td><td><var>operand</var> (<code>==</code> | <code>!=</code>) <var>pattern</var>
+      | <var>operand</var> (<code>&lt;</code> | <code>&lt;=</code> | <code>&gt;</code> | <code>&gt;=</code>) <var>number</var>
+      | <var>variable</var> (for a variable with the values 0 and 1)
+      | <code>(</code> <var>expression</var> <code>)</code></td></tr>
+  <tr><td>operand</td><td>a coding or logic variable, or <code>text.</code><var>attribute</var></td></tr>
+</table>
+<p>So the order of operations is the usual one (as in Python and CorpusSearch):
+comparisons first, then <code>not</code>, then <code>and</code>, then <code>or</code>.
+<code>not ov == 1 and np == pro</code> is <code>(not ov == 1) and np == pro</code>, and
+<code>ov == 1 or np == pro and n &gt; 2</code> is <code>ov == 1 or (np == pro and n &gt; 2)</code>.
+Parentheses make it explicit.</p>
+<p><b>Meaning.</b> For a result, let <var>c</var>(var) be its value for the variable var (a
+coding or logic variable; empty if a logic variable got no value), and <var>t</var>(attr) the value
+of its text's attribute attr (for a tree with an attribute of its own, the tree's value).
+V(<var>p</var>) is the set of values that the pattern <var>p</var> matches, whole, as everywhere in
+PaCQL. Below, var stands for any variable, attr for any text attribute, <var>p</var> for any
+pattern, <var>n</var> for any number, and E and F for any expressions.</p>
+<table class="ref">
+  <tr><td>var == p</td><td><var>c</var>(var) ∈ V(<var>p</var>) (<code>np == pro|quant</code>;
+      in single quotes case is ignored: <code>np == 'Pro'</code>)</td></tr>
+  <tr><td>var != p</td><td><var>c</var>(var) ∉ V(<var>p</var>)</td></tr>
+  <tr><td>var == !p</td><td><var>c</var>(var) ∉ V(<var>p</var>), the same as <code>var != p</code> and
+      <code>not var == p</code>; unlike <code>!</code> on a word, this is also true when var has
+      no value</td></tr>
+  <tr><td>var &lt; n</td><td><var>c</var>(var) is a number and <var>c</var>(var) &lt; <var>n</var>
+      (likewise <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>); false if <var>c</var>(var)
+      is not a number, so <code>not var &lt; n</code> is then true</td></tr>
+  <tr><td>var</td><td><var>c</var>(var) = 1, for a variable whose values are 0 and 1</td></tr>
+  <tr><td>text.attr == p<br>text.attr &lt; n</td><td>the same with <var>t</var>(attr):
+      <var>t</var>(attr) ∈ V(<var>p</var>); <var>t</var>(attr) is a number and <var>t</var>(attr) &lt;
+      <var>n</var> (<code>text.year &lt; 1700</code>)</td></tr>
+  <tr><td>E and F<br>E or F<br>not E</td><td>E ∧ F, E ∨ F, ¬E</td></tr>
+</table>
+<p><code>ov == 0</code> means that the result got the value 0 for <code>ov</code>, not that the tree
+lacks what <code>ov:1</code> describes: the value may come from an otherwise value that caught the
+rest. A logic variable answers questions about the classification, which is what makes it
+useful for combining several codings into one, as one would in a spreadsheet or in R. The
+exclusive or of the table above, as a value (5,913 of the 46,383 clauses get 1):</p>
+<pre class="query">IP-SUB labelexists
+
+neg:1
+IP-SUB idoms NEG
+
+neg:0
+
+md:1
+IP-SUB idoms MD.*
+
+md:0
+
+?one:1
+(neg or md) and not (neg and md)
+
+?one:0</pre>
+<p><b>Writing it.</b> Each line is a condition of its own, and all must hold. An expression can
+go on over several lines inside parentheses; outside them, a line that starts with
+<code>and</code> or <code>or</code>, or ends with <code>and</code>, <code>or</code> or <code>not</code>,
+is an error, so a line break never silently means <i>and</i> where <i>or</i> was meant. The
+operators are written in lower case, and a value spelled like one goes in quotes
+(<code>neg == 'not'</code>). <code>!</code> stands only before a value and in <code>!=</code>; before
+a variable, write <code>not</code>. Names and values are checked before the search: a value that no
+coding value has is an error, and a logic value that no combination of coding values can
+reach gets a notice. <b>How it is read</b> shows which coding values give which value.</p>
+
+<h2 id="filter">Removing results: <code>?!:</code></h2>
+<p>A <b>filter</b> is a logic section with no name and no value, headed <code>?!:</code>. Its
+lines are logic lines, as in a logic variable, and a result for which all of them hold is
+removed. It has no column, since every result that is left would have the same value in it.
+Subordinate clauses with a non-empty subject (IcePaHC 2024.03), coded for a pronoun in the subject
+(<code>p</code>) and in the object (<code>n</code>), without the clauses that have a pronominal
+object but no pronominal subject:</p>
+<pre class="query">IP-SUB idoms NP-SBJ
+NP-SBJ domswords&gt; 0
+
+p:1
+NP-SBJ idoms [1]PRO.*
+
+p:0
+
+n:1
+IP-SUB idoms NP-OB1
+NP-OB1 idoms [2]PRO.*
+
+n:0
+
+?!:
+n and not p</pre>
+<p>This leaves <a class="count" data-query="IP-SUB idoms NP-SBJ&#10;NP-SBJ domswords&gt; 0&#10;&#10;p:1&#10;NP-SBJ idoms [1]PRO.*&#10;&#10;p:0&#10;&#10;n:1&#10;IP-SUB idoms NP-OB1&#10;NP-OB1 idoms [2]PRO.*&#10;&#10;n:0&#10;&#10;?!:&#10;n and not p">28,816</a> of the <a class="count" data-query="IP-SUB idoms NP-SBJ&#10;NP-SBJ domswords&gt; 0&#10;&#10;p:1&#10;NP-SBJ idoms [1]PRO.*&#10;&#10;p:0&#10;&#10;n:1&#10;IP-SUB idoms NP-OB1&#10;NP-OB1 idoms [2]PRO.*&#10;&#10;n:0&#10;">29,382</a> clauses: those for which
+<i>p</i> ∨ ¬<i>n</i> holds. The filter works on the values, after the search, in the same way
+as a logic variable: removing a result is a decision about its classification, not another
+condition on the tree.</p>
+<p>For a query whose results without filters are given by result₀, and filters
+F<sub>1</sub>, …, F<sub>k</sub>, where E<sub>j1</sub>, E<sub>j2</sub>, … are the lines of
+F<sub>j</sub> read with the values of the result with anchor <var>a</var>
+(<a href="#logic">as above</a>),</p>
+<p class="formula">result(<var>a</var>) ⇔ result₀(<var>a</var>) ∧ ¬(E<sub>11</sub> ∧ E<sub>12</sub> ∧ …)
+∧ … ∧ ¬(E<sub>k1</sub> ∧ E<sub>k2</sub> ∧ …)</p>
+<p>So the lines of one filter are joined by <i>and</i>, as in a <code>none:</code> block, and each
+<code>?!:</code> section is a filter of its own, as each <code>none:</code> block is. Written as
+two lines under one header, <code>n</code> and <code>not p</code> remove the same
+<a class="count" data-query="IP-SUB idoms NP-SBJ&#10;NP-SBJ domswords&gt; 0&#10;&#10;p:1&#10;NP-SBJ idoms [1]PRO.*&#10;&#10;p:0&#10;&#10;n:1&#10;IP-SUB idoms NP-OB1&#10;NP-OB1 idoms [2]PRO.*&#10;&#10;n:0&#10;&#10;?!:&#10;not (n and not p)">566</a> clauses as the one line
+above (the link runs the query that keeps just those, with the filter <code>not (n and not p)</code>);
+written as two filters, each removes what it matches, and only the
+<a class="count" data-query="IP-SUB idoms NP-SBJ&#10;NP-SBJ domswords&gt; 0&#10;&#10;p:1&#10;NP-SBJ idoms [1]PRO.*&#10;&#10;p:0&#10;&#10;n:1&#10;IP-SUB idoms NP-OB1&#10;NP-OB1 idoms [2]PRO.*&#10;&#10;n:0&#10;&#10;?!:&#10;n&#10;&#10;?!:&#10;not p">15,079</a>
+clauses with <code>p</code> 1 and <code>n</code> 0 are left. To keep only the results for which an
+expression holds, put <code>not ( … )</code> around it.</p>
+<p><b>The values a result has.</b> A filter sees each result's values: those of the first
+combination of coding values it matches. A result that a filter removes is removed; it does not
+move on to a later value that it also matches. With the values tried in this order,</p>
+<pre class="query">IP-SUB idoms NP-SBJ
+NP-SBJ domswords&gt; 0
+
+pron:subject
+NP-SBJ idoms PRO.*
+
+pron:object
+IP-SUB idoms NP-OB1
+NP-OB1 idoms PRO.*
+
+pron:none
+
+?!:
+pron == subject</pre>
+<p>the <a class="count" data-query="IP-SUB idoms NP-SBJ&#10;NP-SBJ domswords&gt; 0&#10;NP-SBJ idoms [1]PRO.*&#10;IP-SUB idoms NP-OB1&#10;NP-OB1 idoms [2]PRO.*">987</a>
+clauses with a pronoun both in the subject and in the object get <code>subject</code>, and the
+filter removes them with the rest of the <code>subject</code> clauses. What is left is
+<a class="count" data-query="IP-SUB idoms NP-SBJ&#10;NP-SBJ domswords&gt; 0&#10;&#10;pron:subject&#10;NP-SBJ idoms PRO.*&#10;&#10;pron:object&#10;IP-SUB idoms NP-OB1&#10;NP-OB1 idoms PRO.*&#10;&#10;pron:none&#10;&#10;?!:&#10;pron == subject">13,316</a> clauses, with the values
+<code>object</code> and <code>none</code>; none of the 987 comes back as <code>object</code>. The query
+gives what one would get by running it without the filter and deleting the rows with
+<code>subject</code>, and each value means the same with or without a filter. For the clauses with a
+pronominal object whatever the subject is, code the two properties as two variables, as in the
+first example.</p>
+<p>How filters combine with coding variables into logic of any depth is the subject of the
+<a href="#nested">next section</a>.</p>
+<p>A filter can use the coding variables, the logic variables above it and text attributes
+(<code>text.year &lt; 1500</code>). Without text attributes, the filter is decided for each
+combination of coding values before the search, so it costs nothing: the search leaves those
+combinations' results out. A filter that removes nothing, or every result, gets a notice, and
+<b>How it is read</b> lists the combinations of coding values it removes.</p>
+
+<h2 id="nested">Nested logic: conditions as codes</h2>
+<p>CorpusSearch lets a query nest <code>AND</code>, <code>OR</code> and <code>NOT</code> inside
+parentheses to any depth, and its manual advises against using <code>OR</code> and <code>NOT</code>,
+since the results can be hard to predict. PaCQL expresses the same nested logic, to any depth, in
+a way whose meaning is never in doubt: each condition becomes a coding variable, and the logic is
+written over their values. The search then answers one simple question per condition, and the
+and, or and not work on the answers.</p>
+<ol>
+  <li><b>One coding variable per condition</b>, with the value 1 when the condition holds and an
+      otherwise value 0. Each condition is an ordinary set of lines, as complex as it needs to be.</li>
+  <li><b>Names of their own</b> for the nodes each variable adds (<code>[1]PRO.*</code>,
+      <code>[2]PRO.*</code>), so that the conditions are independent: a name that two variables share
+      is one node, and a notice says so. Nodes the conditions should share go in the first section.</li>
+  <li><b>The logic in a <a href="#filter">filter</a></b> (to keep or remove results) or in a
+      <a href="#logic">logic variable</a> (to classify them), with <code>and</code>, <code>or</code>,
+      <code>not</code> and parentheses as deep as needed.</li>
+</ol>
+<p>Subordinate clauses with a non-empty subject in which (the subject is a pronoun or the clause is
+negated) and not (the clause has a modal and a pronominal object):</p>
+<pre class="query">IP-SUB idoms NP-SBJ
+NP-SBJ domswords&gt; 0
+
+p:1
+NP-SBJ idoms [1]PRO.*
+
+p:0
+
+n:1
+IP-SUB idoms NP-OB1
+NP-OB1 idoms [2]PRO.*
+
+n:0
+
+neg:1
+IP-SUB idoms NEG
+
+neg:0
+
+md:1
+IP-SUB idoms MD.*
+
+md:0
+
+?!:
+not ((p or neg) and not (md and n))</pre>
+<p>This keeps <a class="count" data-query="IP-SUB idoms NP-SBJ&#10;NP-SBJ domswords&gt; 0&#10;&#10;p:1&#10;NP-SBJ idoms [1]PRO.*&#10;&#10;p:0&#10;&#10;n:1&#10;IP-SUB idoms NP-OB1&#10;NP-OB1 idoms [2]PRO.*&#10;&#10;n:0&#10;&#10;neg:1&#10;IP-SUB idoms NEG&#10;&#10;neg:0&#10;&#10;md:1&#10;IP-SUB idoms MD.*&#10;&#10;md:0&#10;&#10;?!:&#10;not ((p or neg) and not (md and n))">16,578</a> of the <a class="count" data-query="IP-SUB idoms NP-SBJ&#10;NP-SBJ domswords&gt; 0&#10;&#10;p:1&#10;NP-SBJ idoms [1]PRO.*&#10;&#10;p:0&#10;&#10;n:1&#10;IP-SUB idoms NP-OB1&#10;NP-OB1 idoms [2]PRO.*&#10;&#10;n:0&#10;&#10;neg:1&#10;IP-SUB idoms NEG&#10;&#10;neg:0&#10;&#10;md:1&#10;IP-SUB idoms MD.*&#10;&#10;md:0&#10;">29,382</a> clauses, and the numbers add
+up: 16,816 clauses have <code>p</code> or <code>neg</code>, and 238 of them also have <code>md</code>
+and <code>n</code>. Each of these numbers can be read from the columns of the
+unfiltered query, and so can every other part of the formula.</p>
+<p>This is more than a way around a missing feature:</p>
+<ul>
+  <li><b>No question of which node a name means.</b> In a nested query, a name under an
+      <code>OR</code> or a <code>NOT</code> raises the question of whether it is the same node as
+      elsewhere in the query, and the answer decides the results. Here each condition is matched
+      on its own, by the rules of the sections above, and the logic sees only its answer.</li>
+  <li><b>Every part can be checked.</b> Each condition is a column in the results, the summary and
+      the download, so the clauses behind any part of the formula can be counted and read. A
+      condition that matches too much or too little shows up before it is buried in a formula.</li>
+  <li><b>The formula is separate from the conditions.</b> The logic is decided for each combination
+      of coding values before the search, so trying another formula over the same conditions changes
+      only which combinations are kept, never what each condition matches.</li>
+</ul>
+<p>The recipe covers conditions on the result, that is, on the anchor and on the nodes of the
+first section. That is what a nested CorpusSearch query says about its boundary node.</p>
+
+<h2 id="patterns">Alternatives inside a pattern</h2>
+<p>Every pattern in PaCQL is a regular expression in Python's syntax, matched against the whole
+label, word, lemma or value. Two of its devices give alternatives without any section, and
+they work wherever a pattern stands. This is not a guide to regular expressions (see
+<a href="https://docs.python.org/3/library/re.html">Python's documentation</a> for the full
+syntax), just the parts that express <i>or</i> and <i>not</i>. The counts are for IcePaHC
+2024.03, and each one is a link that runs the query that gives it.</p>
+<ul>
+  <li><b><code>|</code></b> separates alternatives: <code>NP-OB1|NP-OB2</code>. Since the whole
+      pattern must match, <code>|</code> divides the whole pattern unless parentheses limit it:
+      <code>IP-(MAT|SUB) idoms NP-SBJ</code> finds main and subordinate clauses with an <code>NP-SBJ</code> child
+      (<a class="count" data-query="IP-(MAT|SUB) idoms NP-SBJ">98,005</a>), but <code>IP-MAT|SUB idoms NP-SBJ</code> finds
+      IP-MAT or a label that is exactly <code>SUB</code>, so only the main clauses
+      (<a class="count" data-query="IP-MAT|SUB idoms NP-SBJ">57,035</a>).</li>
+  <li><b><code>[…]</code></b> is one character from a set: <code>NP-OB[12]</code> is the same as
+      <code>NP-OB1|NP-OB2</code> (main clauses with such a child:
+      <a class="count" data-query="IP-MAT idoms NP-OB[12]">16,605</a> with <code>NP-OB[12]</code>,
+      <a class="count" data-query="IP-MAT idoms NP-OB1|NP-OB2">16,605</a> with <code>NP-OB1|NP-OB2</code>),
+      <code>[NQD]-D</code> is <code>N-D</code>, <code>Q-D</code> or <code>D-D</code>, and
+      <code>MD[PD][IS]</code> the finite modal forms.</li>
+  <li><b><code>?</code></b> makes the part before it optional: <code>IP-MAT(=.*)?</code> is a main
+      clause with or without a gapping index.</li>
+  <li><b><code>(?!…)</code></b> excludes what follows: <code>(?!PRO).*</code> is the same as
+      <code>!PRO.*</code> (<a href="#not-label">above</a>).</li>
+</ul>
+<table class="ref">
+  <tr><td>IP-SUB idoms NEG|MD.*</td><td>labels: <a class="count" data-query="IP-SUB idoms NEG|MD.*">6,483</a>, the same as
+      <code>either:</code>/<code>or:</code> above</td></tr>
+  <tr><td>PRO-N idomsleaf hann|hún</td><td>words: <a class="count" data-query="PRO-N idomsleaf hann|hún">16,749</a>; in single
+      quotes, <code>'hann|hún'</code>, case is ignored: <a class="count" data-query="PRO-N idomsleaf &#x27;hann|hún&#x27;">19,651</a></td></tr>
+  <tr><td>N.* idomslemma maður|kona</td><td>lemmas: <a class="count" data-query="N.* idomslemma maður|kona">7,260</a></td></tr>
+  <tr><td>'í gær|dag' stringexists</td><td>each word of a string is a pattern of its own: <i>í gær</i>
+      or <i>í dag</i>, <a class="count" data-query="&#x27;í gær|dag&#x27; stringexists">135</a> = <a class="count" data-query="&#x27;í gær&#x27; stringexists">24</a> +
+      <a class="count" data-query="&#x27;í dag&#x27; stringexists">111</a></td></tr>
+  <tr><td>NP-SBJ idomsempty T|ICH</td><td>kinds of empty category: <a class="count" data-query="NP-SBJ idomsempty T|ICH">9,765</a>
+      = <a class="count" data-query="NP-SBJ idomsempty T">9,265</a> + <a class="count" data-query="NP-SBJ idomsempty ICH">500</a></td></tr>
+  <tr><td>NP-SBJ idomsmod NP.*|CONJP.* PRO.*</td><td>the labels allowed in between: subjects with a
+      pronoun, also inside a conjoined subject, <a class="count" data-query="NP-SBJ idomsmod NP.*|CONJP.* PRO.*">57,942</a>
+      (with <code>idoms</code>, <a class="count" data-query="NP-SBJ idoms PRO.*">53,719</a>)</td></tr>
+  <tr><td>text genre nar|rel</td><td>a value in <code>where:</code>: dative subjects of main clauses in
+      narrative or religious texts, <a class="count" data-query="IP-MAT idoms NP-SBJ&#10;NP-SBJ idoms .*-D&#10;&#10;where:&#10;text genre nar|rel">1,871</a>
+      = <a class="count" data-query="IP-MAT idoms NP-SBJ&#10;NP-SBJ idoms .*-D&#10;&#10;where:&#10;text genre nar">1,541</a> +
+      <a class="count" data-query="IP-MAT idoms NP-SBJ&#10;NP-SBJ idoms .*-D&#10;&#10;where:&#10;text genre rel">330</a></td></tr>
+  <tr><td>np == pro|quant</td><td>a value in a logic line</td></tr>
+</table>
+<p>Some characters have a meaning of their own in a pattern: <code>.</code> is any character
+(<code>\.</code> the period), <code>*</code> repeats what comes before it (CorpusSearch's
+<code>NP*</code> is <code>NP.*</code> here), and <code>( ) [ ] | ?</code> as above. A
+<code>!</code> at the start of a pattern is PaCQL's negation, not part of the regular
+expression.</p>
+
+<h2 id="corpussearch">Compared with CorpusSearch</h2>
+<table class="visibility wrap">
+  <tr><th></th><th>CorpusSearch</th><th>PaCQL</th></tr>
+  <tr><td>and</td><td><code>AND</code> between search functions, with parentheses</td>
+      <td>the lines of a section</td></tr>
+  <tr><td>or</td><td><code>OR</code> (its manual advises against it)</td>
+      <td><code>either:</code>/<code>or:</code>, coding values, <code>|</code> in a pattern</td></tr>
+  <tr><td>not</td><td><code>NOT</code> before a search function or parentheses (deprecated in its
+      manual), and <code>!</code> before an argument</td>
+      <td><code>!</code> before a relation, <code>none:</code> blocks, and <code>!</code> before a pattern</td></tr>
+  <tr><td>order of operations</td><td><code>NOT</code>, then <code>AND</code>, then <code>OR</code></td>
+      <td>the same in logic lines; elsewhere the layout of the query decides</td></tr>
+  <tr><td>alternatives in an argument</td><td><code>|</code> between wildcard patterns
+      (<code>NP-SBJ*|NP-OB*</code>), where <code>*</code> is any characters</td>
+      <td>regular expressions: <code>|</code>, <code>[…]</code>, <code>.*</code> and the rest</td></tr>
+  <tr><td>coding</td><td>each column's conditions tried in order (<code>ELSE</code> for the rest); every
+      boundary node is coded, with <code>_</code> when no condition holds</td>
+      <td>each variable's values tried in order (a value with no lines for the rest); a result for
+      which no value holds is left out</td></tr>
+  <tr><td>logic over codes</td><td>a second search on the coded output (the <code>column</code>
+      function)</td><td>logic variables in the same query</td></tr>
+  <tr><td>nested and, or, not</td><td>parentheses, to any depth, over search functions; its manual
+      advises against <code>OR</code> and <code>NOT</code></td>
+      <td><a href="#nested">to any depth</a>: one coding variable per condition, and the logic over
+      their values in a <code>?!:</code> filter or a logic variable; each condition is a column that
+      can be counted and checked</td></tr>
+</table>
+<p><b><code>!</code> before an argument.</b> In CorpusSearch, <code>(NP-SBJ iDoms !PRO*)</code> means
+that the subject has no pronoun child: the <code>!</code> negates the relation for that argument.
+In PaCQL that is <code>NP-SBJ !idoms PRO.*</code>. A <code>!</code> before a pattern in PaCQL means a
+node whose label does not match, which CorpusSearch has no way to say. A CorpusSearch user who
+writes <code>NP-SBJ idoms !PRO.*</code> in PaCQL gets the other meaning (<a href="#not-label">a
+negated label</a>).</p>
+<p><b>Different names.</b> In CorpusSearch, different names joined by <code>AND</code> may still be
+the same node, unless number prefixes keep them apart; in PaCQL different names are always
+different nodes. A conjunction in PaCQL therefore says more: <code>IP-.* idoms NP-SBJ</code> and
+<code>IP-MAT idoms NP-OB1</code> are two clauses.</p>
+<p><b>How far <code>NOT</code> reaches.</b> CorpusSearch's <code>NOT</code> rules a structure out for
+the whole boundary node (<code>node:</code>), so with <code>node: $ROOT</code> one clause with a subject
+removes every clause of the sentence from a search for clauses without one. A
+<code>none:</code> block rules a structure out for the nodes of the first section.</p>
+</main>
+<script src="/static/docs.js"></script>
+</body>
+</html>

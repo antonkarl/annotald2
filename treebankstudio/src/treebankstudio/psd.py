@@ -1,0 +1,151 @@
+"""Reader for Penn-style bracketed treebank files (.psd).
+
+Handles the conventions of the Penn historical corpora and IcePaHC:
+
+- ``/* ... */`` comment blocks (e.g. the license header in IcePaHC 2024.03)
+- an unlabeled wrapper ``( (IP-MAT ...) (ID ...))`` around each tree
+- ``ID`` nodes, which hold the tree's reference and are not part of the tree
+- leaves of the form ``word-lemma`` (IcePaHC); traces such as ``*T*-1`` are
+  not lemmatized
+
+A tree is returned as nested lists ``[label, child, child, ...]`` where a
+child is either another such list or a terminal string. Tokenization matches
+NLTK's (which the 2015 engine used): a leaf is any run of characters other
+than whitespace and parentheses.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterator
+
+TOKEN = re.compile(r"\(|\)|[^\s()]+")
+COMMENT = re.compile(r"/\*.*?\*/", re.S)
+
+
+class PsdError(ValueError):
+    pass
+
+
+@dataclass
+class ParsedTree:
+    root: list                    # [label, *children]
+    tree_ref: str | None = None   # content of the ID node, if any
+    extra: dict = field(default_factory=dict)
+
+
+def parse_trees(text: str, source: str = "<string>") -> Iterator[list]:
+    """Yield the raw top-level trees in ``text`` (wrapper still on)."""
+    text = COMMENT.sub(" ", text)
+    stack: list[list] = []
+    for m in TOKEN.finditer(text):
+        tok = m.group()
+        if tok == "(":
+            stack.append([""])
+        elif tok == ")":
+            if not stack:
+                raise PsdError(f"{source}: unbalanced ')' at offset {m.start()}")
+            node = stack.pop()
+            if stack:
+                stack[-1].append(node)
+            else:
+                yield node
+        else:
+            if not stack:
+                raise PsdError(f"{source}: text outside a tree at offset {m.start()}: {tok!r}")
+            cur = stack[-1]
+            if len(cur) == 1 and cur[0] == "":
+                cur[0] = tok          # first token after '(' is the label
+            else:
+                cur.append(tok)
+    if stack:
+        raise PsdError(f"{source}: {len(stack)} unclosed '(' at end of file")
+
+
+def normalize(raw: list, id_label: str = "ID") -> ParsedTree:
+    """Take the ID node out of the wrapper, then unwrap an unlabeled root with
+    a single child, as NLTK's BracketParseCorpusReader does. This makes node
+    positions identical to the 2015 index, so results line up with it."""
+    tree_ref = None
+    root = raw
+    if root[0] == "":
+        kept = [root[0]]
+        for child in root[1:]:
+            if isinstance(child, list) and child[0] == id_label:
+                tree_ref = " ".join(c for c in child[1:] if isinstance(c, str))
+            else:
+                kept.append(child)
+        root = kept
+        if len(root) == 2:
+            root = root[1] if isinstance(root[1], list) else root
+    return ParsedTree(root=root, tree_ref=tree_ref)
+
+
+TREE_START = re.compile(r"^\((?=\s)", re.M)    # a tree's "( " at the start of a line
+
+
+def read_file(path: Path, id_label: str = "ID", encoding: str = "utf-8",
+              errors: list[str] | None = None) -> list[ParsedTree]:
+    """Trees of a file. A bracketing error stops with PsdError, unless
+    ``errors`` is given: then the file is read again tree by tree (a tree
+    starts with "( " at the start of a line), trees that cannot be parsed
+    are left out, and a message for each goes to ``errors``.
+    Every tree has its place in the file, counting every tree (also those
+    left out here or later, e.g. CODE-only trees), as ``extra["position"]``,
+    from 1 (Annotald addresses trees by file and position)."""
+    text = Path(path).read_text(encoding=encoding)
+    try:
+        out = [normalize(t, id_label) for t in parse_trees(text, str(path))]
+        for k, t in enumerate(out, 1):
+            t.extra["position"] = k
+        return out
+    except PsdError:
+        if errors is None:
+            raise
+    starts = [m.start() for m in TREE_START.finditer(text)]
+    if not starts or COMMENT.sub(" ", text[:starts[0]]).strip():
+        starts.insert(0, 0)
+    out = []
+    for k, (a, b) in enumerate(zip(starts, starts[1:] + [len(text)]), 1):
+        chunk = text[a:b]
+        line = text.count("\n", 0, a) + 1
+        try:
+            trees = list(parse_trees(chunk, f"line {line}"))
+        except PsdError as e:
+            ref = re.search(r"\(" + re.escape(id_label) + r" ([^\s()]+)\)", chunk)
+            errors.append(f"{Path(path).name} line {line}" + (f" {ref.group(1)}" if ref else "")
+                          + f": {str(e).split(': ', 1)[-1]}")
+            continue
+        if len(trees) != 1:
+            ref = re.search(r"\(" + re.escape(id_label) + r" ([^\s()]+)\)", chunk)
+            errors.append(f"{Path(path).name} line {line}" + (f" {ref.group(1)}" if ref else "")
+                          + f": {len(trees)} top-level trees where one was expected")
+            continue
+        t = normalize(trees[0], id_label)
+        t.extra["position"] = k             # malformed trees before it count too
+        out.append(t)
+    return out
+
+
+def split_leaf(leaf: str, separator: str | None) -> tuple[str, str | None]:
+    """Split a terminal into (word, lemma).
+
+    Same rule as the 2015 engine (create_idomsleaf), verified against the
+    preprocessed files it indexed: split only when there are exactly two parts
+    and the second is not all digits, so ``*T*-1`` stays whole. A bare ``-``
+    is kept as the word ``-`` (the 2015 preprocessing turned it into an empty
+    leaf; it is punctuation, so word counts are unaffected)."""
+    if not separator or separator not in leaf:
+        return leaf, None
+    parts = leaf.split(separator)
+    if len(parts) == 2 and parts[0] and not parts[1].isdigit():
+        return parts[0], parts[1]
+    return leaf, None
+
+
+def to_string(node, indent: int = 0) -> str:
+    """Render a tree in compact one-line Penn format."""
+    if isinstance(node, str):
+        return node
+    return "(" + " ".join([node[0]] + [to_string(c) for c in node[1:]]) + ")"
