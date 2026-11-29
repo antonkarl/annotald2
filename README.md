@@ -70,7 +70,17 @@ Annotald needs Python 3.11 or newer and nothing else:
 ```
 
 Checks and query mode need Treebank Studio (`--tbs`, see
-[configuration](docs/configuration.md)).
+[configuration](docs/configuration.md)). The copy in this repository runs
+with `./annotald2 --tbs treebankstudio mytext.psd` (it needs
+[uv](https://docs.astral.sh/uv/)).
+
+## Treebank Studio in this repository
+
+`treebankstudio/` holds the code of Treebank Studio that the download
+installs, under the same licence. It is developed in its own repository and
+copied here at each version (`treebankstudio/EXPORTED-FROM.txt`), so it is
+not edited here: report problems with it as issues here, and they are fixed
+there and arrive with the next version.
 
 ## Licence
 
