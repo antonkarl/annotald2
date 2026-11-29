@@ -64,6 +64,7 @@ def main():
     pkg = out / "packages"
     pkg.mkdir(parents=True)
 
+    shutil.rmtree(ROOT / "build", ignore_errors=True)  # setuptools would reuse stale files from it
     subprocess.run(["uv", "build", "--wheel", "-q", "--out-dir", str(pkg)], cwd=ROOT, check=True)
     (pkg / ".gitignore").unlink(missing_ok=True)  # written by uv build
     shutil.copy(tbs_wheel, pkg)
