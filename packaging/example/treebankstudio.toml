@@ -1,0 +1,14 @@
+# How Treebank Studio reads the .psd files in this folder: the label of the
+# tree IDs, and which labels hold punctuation and codes rather than words.
+# 'treebankstudio corpus add' writes a file like this one into a corpus's
+# folder (and keeps one that is already there).
+
+[corpus]
+id = "sample"
+name = "Sample"
+files = "*.psd"
+
+[format]
+id_label = "ID"
+punctuation_labels = [",", ".", "\"", ":", ";"]
+code_labels = ["CODE"]

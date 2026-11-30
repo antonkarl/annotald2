@@ -1,8 +1,8 @@
 # Annotald finds this file when it opens a .psd file in this folder (or
 # below it). Paths are relative to this folder.
 
-# the checks, one .pacql file each; they run while you edit
+# a folder: the checks, one .pacql file each; they run while you edit
 checks = "checks"
 
-# how Treebank Studio reads the files for the checks
-manifest = "checks/format.toml"
+# a file: how Treebank Studio reads these .psd files when it runs the checks
+manifest = "treebankstudio.toml"
