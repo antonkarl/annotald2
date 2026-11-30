@@ -9,6 +9,8 @@
     annotald-guide.html        getting started (packaging/annotald-guide.html)
     treebankstudio-guide.html  searching corpora (packaging/treebankstudio-guide.html)
     annotald-keys.html         the default keys (packaging/annotald-keys.html)
+    example-settings.js        a copy of the built-in settings to start from
+                               (src/annotald2/default_settings.js)
     example/                   a few trees, two checks and an annotald.toml
     LICENSE                    GPL 3
     packages/                  annotald2-<version>-py3-none-any.whl,
@@ -76,6 +78,7 @@ def main():
         text = text.replace("{ANNOTALD_VERSION}", __version__).replace("{TBS_VERSION}", tbs_version)
         (out / guide).write_text(text, encoding="utf-8")
     shutil.copy(ROOT / "packaging" / "annotald-keys.html", out)
+    shutil.copy(ROOT / "src" / "annotald2" / "default_settings.js", out / "example-settings.js")
     shutil.copytree(ROOT / "packaging" / "example", out / "example")
     shutil.copy(ROOT / "LICENSE", out / "LICENSE")
 

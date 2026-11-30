@@ -24,7 +24,7 @@ user config::
     folder = "~/corpora/mycorpus"
     settings = "settings.js"
     checks = "checks"
-    manifest = "checks/format.toml"
+    manifest = "treebankstudio.toml"
 
 In a ``[[project]]``, relative paths are relative to its ``folder``; at the
 top level, to the config file's folder.

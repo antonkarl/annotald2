@@ -13,6 +13,11 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 dependencies = []
 
+[project.urls]
+Homepage = "https://treebankstudio.org/docs/local"
+Source = "https://github.com/antonkarl/annotald2"
+Issues = "https://github.com/antonkarl/annotald2/issues"
+
 [project.scripts]
 annotald2 = "annotald2.cli:main"
 
