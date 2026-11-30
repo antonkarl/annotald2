@@ -34,7 +34,7 @@ works on the corpus. Paths are relative to its folder.
 ```toml
 settings = "settings.js"        # or a list, read in order
 checks = "checks"
-manifest = "checks/format.toml"
+manifest = "treebankstudio.toml"   # how Treebank Studio reads the files
 lemmas = true                   # words are written word-lemma
 ```
 
@@ -58,8 +58,9 @@ and checks it uses, and where each came from.
 ## Settings files
 
 A settings file is JavaScript, as in Annotald 1.x. Annotald's built-in
-defaults are the IcePaHC keys; copy `src/annotald2/default_settings.js` as
-a starting point. What it can set:
+defaults are the IcePaHC keys. A settings file replaces them, so start from
+a copy of `src/annotald2/default_settings.js` (in the download, as
+`example-settings.js`). What it can set:
 
 - keys: `addCommand({keycode: 65}, leafAfter)`, with `shift`, `ctrl`;
 - label lists that a key cycles through: `setLabel, ["NP-SBJ", "NP-OB1"]`;

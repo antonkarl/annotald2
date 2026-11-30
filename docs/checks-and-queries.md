@@ -40,12 +40,13 @@ The same checks run on whole files from the command line, one line per
 problem:
 
 ```bash
-treebankstudio check --checks checks -m checks/format.toml texts/*.psd
+treebankstudio check --checks checks -m treebankstudio.toml texts/*.psd
 ```
 
-`checks/format.toml` is the corpus's format settings (its punctuation and
-CODE labels, the ID label, lemmas), so that a check means what the same
-query means in a search. `treebankstudio corpus add` writes one for a corpus.
+`treebankstudio.toml` is the corpus's manifest: its punctuation and CODE
+labels, the ID label and lemmas, so that a check means what the same query
+means in a search. `treebankstudio corpus add` writes it into the corpus's
+folder; without one, checks still run, but punctuation counts as words.
 
 Checks written for CorpusSearch can be translated to PaCQL by hand, one by
 one; `tools/cs_to_pacql.py` has helpers for label patterns and definitions.
