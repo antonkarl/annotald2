@@ -37,7 +37,7 @@
 <p>Annotald is a keyboard-driven editor for Penn-style parsed corpora (<code>.psd</code> files). It runs in
 your browser, on your own computer. Treebank Studio, installed with it, runs your project's checks while
 you edit and finds the trees a query asks for; it also searches whole corpora (see
-<code>treebankstudio-guide.html</code>).</p>
+<a href="treebankstudio-guide.html">treebankstudio-guide.html</a>).</p>
 
 <h2>1. Install</h2>
 <ul>
@@ -61,13 +61,14 @@ The red frame goes away. Save with <kbd>Ctrl</kbd>-<kbd>S</kbd>; stop Annotald w
 in the terminal.</p>
 
 <h2>3. Editing</h2>
+<p>The basics are below; <a href="annotald-keys.html">annotald-keys.html</a> lists every key.</p>
 <ul>
   <li><strong>Select:</strong> click a node; click a second one to select two (a span of sisters, or a trace and
   its antecedent). <kbd>space</kbd> clears the selection.</li>
   <li><strong>Move:</strong> with a node selected, right-click where it should go.</li>
   <li><strong>Menu:</strong> right-click with nothing selected: labels, leaves to insert, dash tags.</li>
   <li><strong>Keys:</strong> label keys cycle through a list of labels; <kbd>c</kbd> coindexes, <kbd>a</kbd>
-  and <kbd>b</kbd> insert a leaf, <kbd>x</kbd> wraps in an XP, <kbd>z</kbd> undoes. <code>annotald-keys.html</code>
+  and <kbd>b</kbd> insert a leaf, <kbd>x</kbd> wraps in an XP, <kbd>z</kbd> undoes. <a href="annotald-keys.html">annotald-keys.html</a>
   lists them all.</li>
   <li><strong>Split a tree:</strong> select its first or last daughter, then right-click the grey area between
   the trees. <strong>Merge:</strong> move a tree's top node into the tree next to it.</li>
@@ -77,18 +78,30 @@ in the terminal.</p>
 disk after Annotald opened it, Annotald won't overwrite it.</p>
 
 <h2>4. Your own corpus</h2>
-<p>Put an <code>annotald.toml</code> at the top of the corpus's folder, as in the example. Annotald finds it
-for any <code>.psd</code> file in that folder or below:</p>
-<pre><code>settings = "settings.js"        # your keys and label lists (optional)
-checks = "checks"               # one .pacql file per check
-manifest = "checks/format.toml" # how the files are read: ID, punctuation, CODE
-lemmas = true                   # words written word-lemma (optional)</code></pre>
+<p>Put a file called <code>annotald.toml</code> at the top of the corpus's folder. The <code>example</code>
+folder has one: <code>example/annotald.toml</code> is a good start. Annotald finds it for any <code>.psd</code>
+file in that folder or below. Paths in it are relative to its folder, and every line is optional:</p>
+<pre><code>settings = "settings.js"         # a file: your keys and label lists
+checks = "checks"                # a folder: one .pacql file per check
+manifest = "treebankstudio.toml" # a file: how Treebank Studio reads the .psd files
+lemmas = true                    # words are written word-lemma: show the Lemmas checkbox</code></pre>
 <ul>
-  <li><strong>Settings:</strong> without a settings file Annotald uses its built-in keys. Settings files
-  written for Annotald 1.x work unchanged.</li>
-  <li><strong>Checks:</strong> each <code>.pacql</code> file is a Treebank Studio query for something your
-  guidelines rule out. Its first <code>#</code> line is the description shown; <code>@</code> marks the node to
-  frame. The example's two checks are a start.</li>
+  <li><strong>Settings:</strong> without a settings file Annotald uses its built-in keys and label lists.
+  <code>example-settings.js</code> in this folder is a copy of those built-in settings, to read and to start
+  from; it does nothing until you use it. Copy it next to your corpus as <code>settings.js</code> and change
+  it there; a settings file replaces the built-in settings, so start from the whole file. To try one without
+  an <code>annotald.toml</code>: <code>annotald2 -s settings.js mytext.psd</code>. Reload the page in the
+  browser after a change. Settings files written for Annotald 1.x work unchanged.</li>
+  <li><strong>Checks:</strong> each <code>.pacql</code> file in the checks folder is a query in PaCQL, Treebank
+  Studio's query language (see the <a href="https://treebankstudio.org/docs">Treebank Studio
+  documentation</a>), for something your guidelines rule out. Its first <code>#</code> line is the description
+  shown; <code>@</code> marks the node to frame. The example's two checks are a start.</li>
+  <li><strong>Manifest:</strong> tells Treebank Studio how to read your files when it runs the checks: which
+  label holds the tree IDs, which labels are punctuation and codes rather than words, and whether words have
+  lemmas. It is the same <code>treebankstudio.toml</code> that <code>treebankstudio corpus add</code> writes into
+  a corpus's folder (see <a href="treebankstudio-guide.html">treebankstudio-guide.html</a>): if you have added
+  the corpus to Treebank Studio, point to that file. If not, copy <code>example/treebankstudio.toml</code> and
+  adjust its labels. Without a manifest the checks still run, but punctuation counts as words.</li>
 </ul>
 
 <h2>5. Editing what a query finds</h2>
