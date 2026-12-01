@@ -1,3 +1,3 @@
-Treebank Studio 0.4.1
-exported from commit d7f7a538ffa5c79698f41fbfdf9ed81915151d01 (tag v0.4.1) of the Treebank Studio repository,
+Treebank Studio 0.4.2
+exported from commit 2a116c78da5f41b54cab652659795d2b706341c3 (tag v0.4.2) of the Treebank Studio repository,
 by tools/export_core.py there. Change these files there, not here.

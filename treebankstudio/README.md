@@ -26,8 +26,9 @@ treebankstudio
 - `tbs corpus list`, `tbs corpus reindex <id>` (after the files changed),
   `tbs corpus remove <id>`
 - `tbs stop`, `tbs status`
-- `tbs query -c <index>.duckdb query.pacql > results.tsv`: a query from the
-  command line
+- `tbs query -c <id> query.pacql > results.psd`: a query from the command
+  line, each result's anchor as a tree (`-f trees`: the whole trees; `-f tsv`:
+  a table of the same results, `> results.tsv`)
 - `tbs check --checks <folder> <files>`: run a folder of `.pacql` queries as
   checks on annotated files
 

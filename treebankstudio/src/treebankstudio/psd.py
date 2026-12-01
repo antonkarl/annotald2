@@ -21,7 +21,9 @@ from pathlib import Path
 from typing import Iterator
 
 TOKEN = re.compile(r"\(|\)|[^\s()]+")
-COMMENT = re.compile(r"/\*.*?\*/", re.S)
+# CorpusSearch's comments: /* ... */, and /~* ... *~/ (the sentence in its
+# output, and in tbs query's)
+COMMENT = re.compile(r"/\*.*?\*/|/~\*.*?\*~/", re.S)
 
 
 class PsdError(ValueError):

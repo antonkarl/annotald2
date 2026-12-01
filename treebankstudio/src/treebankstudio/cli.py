@@ -5,7 +5,9 @@
     treebankstudio corpus add ~/corpora/mine           describe and index a folder of .psd files
     treebankstudio corpus reindex mine                 rebuild after the files changed
     tbs index manifests/icepahc-v2024.03.toml          build index/icepahc-v2024.03.duckdb
-    tbs query -c index/icepahc-v2024.03.duckdb q.pacql > results.tsv
+    tbs query -c icepahc-v2024.03 q.pacql > results.psd   each result's anchor as a tree
+    tbs query -c ... -f trees q.pacql > results.psd        the whole trees
+    tbs query -c ... -f tsv q.pacql > results.tsv          a table, the same results in the same order
     tbs query -c ... q.pacql --format count
     tbs info index/icepahc-v2024.03.duckdb
     tbs serve --open                                   web interface on http://127.0.0.1:8765
@@ -86,7 +88,13 @@ def _query(args):
     text = sys.stdin.read() if stdin else Path(args.query).read_text(encoding="utf-8")
     # define: FILE is read relative to the query file (stdin: the current folder)
     files = local_definitions(Path.cwd() if stdin else Path(args.query).resolve().parent)
-    with Corpus(args.corpus, threads=args.threads, memory_limit=args.memory_limit) as corpus:
+    from .treeout import resolve_corpus
+    try:
+        path = resolve_corpus(args.corpus)
+    except LookupError as e:
+        sys.exit(str(e))
+    args.query_text, args.query_file = text, None if stdin else str(Path(args.query).resolve())
+    with Corpus(path, threads=args.threads, memory_limit=args.memory_limit) as corpus:
         _run_query(args, text, corpus, LEGACY if args.legacy else DEFAULT, files)
 
 
@@ -124,6 +132,10 @@ def _run_query(args, text, corpus, dialect, define_files=None):
     elif args.format == "keys":
         header, rows = rs.keys()
         out.write("\n".join("\t".join(r) for r in [header] + rows) + "\n")
+    elif args.format in ("anchors", "trees"):
+        from .treeout import write
+        write(rs, out, args.format, getattr(args, "query_text", text), getattr(args, "query_file", None),
+              legacy=bool(args.legacy))
     else:
         if len(rs):
             for piece in rs.iter_tsv():
@@ -455,10 +467,15 @@ def main(argv=None):
     s.add_argument("-q", "--quiet", action="store_true")
     s.set_defaults(func=_index)
 
-    s = sub.add_parser("query", help="run a PaCQL query, write TSV to stdout")
+    s = sub.add_parser("query", help="run a PaCQL query, write the results (trees or TSV) to stdout")
     s.add_argument("query", nargs="?", help="query file ('-' or omitted: read stdin)")
-    s.add_argument("-c", "--corpus", required=True, help="index file (.duckdb)")
-    s.add_argument("-f", "--format", choices=["tsv", "count", "keys"], default="tsv")
+    s.add_argument("-c", "--corpus", required=True,
+                   help="a corpus id (tbs corpus list) or an index file (.duckdb)")
+    s.add_argument("-f", "--format", choices=["anchors", "trees", "tsv", "count", "keys"], default="anchors",
+                   help="anchors (default): each result's anchor as a tree, in a .psd file with "
+                        "comments; trees: the same with each result's whole tree; tsv: a table, one "
+                        "row per result in the same order; count: the number of results; keys: "
+                        "file, tree and anchor of each result")
     s.add_argument("--legacy", action="store_true",
                    help="reproduce treebankstudio.org (2015) behavior, quirks included")
     s.add_argument("--timeout", type=float, default=None, help="stop after this many seconds")
