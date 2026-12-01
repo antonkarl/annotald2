@@ -44,9 +44,11 @@ _TOKEN = re.compile(r"\(|\)|[^\s()]+")
 def parse(src: str) -> list[Tree]:
     """Parse a whole .psd file into a list of root nodes (label "").
 
-    CorpusSearch comments, ``/* ... */``, may stand between trees (the
-    IcePaHC release files start with one, CorpusSearch's output has them);
-    they are skipped here, and the file reader keeps them as they are."""
+    CorpusSearch comments, ``/* ... */`` and ``/~* ... *~/``, may stand
+    between trees (the IcePaHC release files start with one; CorpusSearch's
+    output, and Treebank Studio's ``tbs query``, have both, the second
+    holding a tree's sentence); they are skipped here, and the file reader
+    keeps them as they are."""
     roots: list[Tree] = []
     stack: list[Tree] = []
     root_start = 0
@@ -60,11 +62,12 @@ def parse(src: str) -> list[Tree]:
         line += src.count("\n", pos, m.start())
         pos = m.start()
         tok = m.group()
-        if not stack and tok.startswith("/*"):
-            end = src.find("*/", m.start() + 2)
+        if not stack and tok.startswith(("/*", "/~*")):
+            start, close = ("/*", "*/") if tok.startswith("/*") else ("/~*", "*~/")
+            end = src.find(close, m.start() + len(start))
             if end < 0:
-                raise PsdError("a comment '/*' is never closed with '*/'", line)
-            skip_until = end + 2
+                raise PsdError(f"a comment '{start}' is never closed with '{close}'", line)
+            skip_until = end + len(close)
             continue
         if tok == "(":
             node = Tree("")

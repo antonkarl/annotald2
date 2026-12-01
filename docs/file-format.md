@@ -42,8 +42,10 @@ marked in red under the tree.
 
 ## Comments
 
-CorpusSearch comments, `/* ... */`, may stand before, between and after the
-trees. They are kept. A comment between trees stays in front of the tree
+CorpusSearch comments, `/* ... */` and `/~* ... *~/`, may stand before,
+between and after the trees. (CorpusSearch's output, and the trees that
+Treebank Studio's `tbs query` writes, give each tree's sentence in a
+`/~* ... *~/` comment.) They are kept. A comment between trees stays in front of the tree
 that followed it, or, if that tree was edited away, in front of the tree
 now in its place.
 

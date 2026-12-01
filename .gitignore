@@ -6,3 +6,4 @@ dist/
 *.bak
 releases/
 CLAUDE.local.md
+treebankstudio/uv.lock

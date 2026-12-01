@@ -74,3 +74,54 @@ class CommentTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# as CorpusSearch writes its output, and Treebank Studio's tbs query: the
+# sentence of each tree in /~* ... *~/, which may hold brackets and '/*'
+SENTENCES = """/* Treebank Studio 0.4.2, query results */
+
+/~*
+Hann kom (heim) /* ekki */
+*~/
+/* result 1 */
+( (IP-MAT (NP-SBJ (PRO-N Hann-hann)) (VBDI kom-koma))
+  (ID T,.1))
+
+/~*
+Hún fór
+*~/
+/* result 2 */
+( (IP-MAT (NP-SBJ (PRO-N Hún-hún)) (VBDI fór-fara))
+  (ID T,.2))
+
+/* FOOTER */
+"""
+
+
+class SentenceCommentTest(unittest.TestCase):
+    doc = CommentTest.doc
+
+    def test_parse_skips_sentence_comments(self):
+        trees = parse(SENTENCES)
+        self.assertEqual(len(trees), 2)
+        self.assertEqual(trees[1].children[0].children[0].children[0].text, "Hún-hún")
+
+    def test_unclosed_sentence_comment(self):
+        with self.assertRaises(PsdError) as e:
+            parse("/~* no end */\n( (X y))")
+        self.assertIn("*~/", str(e.exception))
+
+    def test_unchanged_save_keeps_sentences(self):
+        d, p = self.doc(SENTENCES)
+        d.write_trees(list(d.trees))
+        self.assertEqual(p.read_text(encoding="utf-8"), SENTENCES)
+
+    def test_edited_tree_keeps_its_sentence(self):
+        d, p = self.doc(SENTENCES)
+        trees = list(d.trees)
+        trees[1].children[0].children[1].label = "VBDS"
+        d.write_trees(trees)
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("/~*\nHún fór\n*~/\n/* result 2 */\n( (IP-MAT", out)
+        self.assertIn("(VBDS fór-fara)", out)
+        self.assertTrue(out.endswith("/* FOOTER */\n"))
