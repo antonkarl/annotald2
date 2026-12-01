@@ -101,4 +101,5 @@ Corpus (IcePaHC). Annotald 2 is a new line of development from that version.
 Some years ago, 1.x versions were developed by Aaron Ecay and Jana Beck and 
 these can be found on github. The current version independently reimplements 
 some features that were added in these versions along with several new 
-features. Several forks have been created for use in other projects.
+features. Several forks of the other versions of Annotald have been created
+for use in other projects.
