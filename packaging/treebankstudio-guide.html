@@ -51,9 +51,9 @@ with the corpus:</p>
 </ul>
 <p>It also builds the search index and reports what it noticed, such as trees without an ID.</p>
 <p>The files may also end in <code>.txt</code>: if there are no <code>.psd</code> files, the <code>.txt</code> files with
-trees in them are the corpus. If the folder has no such files itself, its subfolders are read, but not folders below
-those, which often hold older versions; <code>--recursive</code> reads them all. The folder of the Indiana Parsed
-Corpus of (Historical) High German, for example, can be added as it is.</p>
+trees in them are the corpus. If the folder has no such files itself, its subfolders are read, but if a subfolder has treebank files (.psd or .txt),
+deeper subfolder within this corpus folder are by default not indexed
+(unless <code>--recursive</code> is used; then they are all read).
 
 <h2>Search</h2>
 <pre><code>treebankstudio</code></pre>
