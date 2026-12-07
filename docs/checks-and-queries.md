@@ -65,6 +65,13 @@ itself, with `\n` between lines.
 - Each tree has its file and tree number above it, and the node the query
   found is highlighted. **Next match** goes from match to match (a
   settings file can bind it to a key: `nextQueryMatch`).
+- **Show context**, above each tree, shows the three trees before it and
+  the three after it in its file, with their full annotation, in a framed
+  area of their own; **Hide context** closes it. The context is to read (and
+  copy from), not to edit. It shows the file as last saved: a tree there that
+  is also a result says so, and is edited in its own place in the list. The
+  key `k` shows and hides the context of the tree you are on (in a settings
+  file of your own: `addCommand({ keycode: 75 }, toggleContext)`).
 - Saving writes each tree back into its own file. Files you did not edit
   are not touched.
 - A tree can be split (the new tree stays next to it in its file), but not

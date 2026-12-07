@@ -59,6 +59,7 @@ function customCommands() {
     addCommand({ keycode: 192 }, toggleLemmata); // `
     addCommand({ keycode: 191 }, search); // /
     addCommand({ keycode: 78 }, nextValidationError); // n: next problem found by the checks
+    addCommand({ keycode: 75 }, toggleContext); // k: query mode, show or hide the trees around this one
 }
 
 // Label suggestions in the context menu when nothing better is known.

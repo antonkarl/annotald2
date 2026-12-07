@@ -21,9 +21,12 @@ from pathlib import Path
 
 from . import ids
 from .checks import TbsError, TbsWorker
-from .psd import PsdError, Tree, canon
+from .psd import PsdError, Tree, canon, format_tree, word_count
 from .server import (Document, node_count, page_number, page_starts, render_page, settings_js,
                      tree_json, trees_from_client)
+
+
+CONTEXT = 3  # trees of context on each side of a result
 
 
 class QueryError(Exception):
@@ -166,6 +169,46 @@ class QuerySession:
             "tips": [c for c in self.tipper.corpora] if self.tipper else None,
             "checksStatus": self.checker.status if self.checker else None,
         }
+
+    def context(self, gi: int, n: int = CONTEXT) -> dict:
+        """The trees around result gi in its file, as last saved, to be read
+        only: {"before": [...], "after": [...], "start": bool, "end": bool},
+        each tree {"tree": its number, "text": the bracketing, "result": is
+        it one of the query's results too?, "split": split off from that
+        result?}. Trees without words (page numbers, comments) are shown but
+        not counted."""
+        if not 0 <= gi < len(self.groups):
+            raise ValueError("no such result")
+        with self.lock:
+            g = self.groups[gi]
+            trees = g.doc.trees
+            mine = [x for x in self.groups if x.doc is g.doc]
+
+            def describe(i: int) -> dict:
+                # numbered as when the query ran, like the results' headings
+                number, result, split = i + 1, False, False
+                for x in mine:
+                    if x.start <= i < x.start + x.count:
+                        number, result, split = x.first_position, True, i > x.start
+                        break
+                    if x.start + x.count <= i:
+                        number -= x.count - 1
+                return {"tree": number, "result": result, "split": split,
+                        "text": format_tree(trees[i], False, g.doc.layout.inline)}
+
+            def walk(indices: range) -> tuple[list[int], bool]:
+                out, words = [], 0
+                for i in indices:
+                    if words == n:
+                        return out, False
+                    out.append(i)
+                    words += word_count([trees[i]]) > 0
+                return out, True
+
+            before, at_start = walk(range(g.start - 1, -1, -1))
+            after, at_end = walk(range(g.start + g.count, len(trees)))
+            return {"before": [describe(i) for i in reversed(before)], "start": at_start,
+                    "after": [describe(i) for i in after], "end": at_end}
 
     def page(self, k: int = 0) -> str:
         return render_page(f"{self.name} (query)", self.settings_js(), self.page_data(k), self.inject_js)

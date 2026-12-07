@@ -423,6 +423,14 @@ def make_handler(doc: Document):
                     return self._send(400, str(e).encode(), "text/plain; charset=utf-8")
                 return self._send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"),
                                   "application/json; charset=utf-8")
+            if path == "/context" and hasattr(doc, "context"):  # query mode: the trees around a result
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                try:
+                    data = doc.context(int(q.get("group", [""])[0]))
+                except ValueError as e:
+                    return self._send(400, str(e).encode(), "text/plain; charset=utf-8")
+                return self._send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                                  "application/json; charset=utf-8")
             if path in ("/", "/index.html"):
                 try:
                     doc.reload_if_changed()

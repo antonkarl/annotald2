@@ -120,6 +120,56 @@ class QueryTest(unittest.TestCase):
         with self.assertRaises(PsdError):
             self.s.save("\n\n".join(trees), {"groups": [json.dumps([0, 2, 1])]})
 
+    def test_context_is_the_trees_around_a_result(self):
+        c = self.s.context(1)  # the 4th tree of a.psd, the last
+        self.assertEqual([(t["tree"], t["result"]) for t in c["before"]], [(1, True), (2, False), (3, False)])
+        self.assertEqual((c["after"], c["start"], c["end"]), ([], True, True))
+        # the whole annotation, laid out as in the file
+        self.assertEqual(c["before"][2]["text"], canon_layout(A, 2))
+        c = self.s.context(2)  # the first tree of b.psd: nothing from a.psd
+        self.assertEqual((c["before"], [t["tree"] for t in c["after"]]), ([], [2]))
+
+    def test_context_counts_trees_with_words(self):
+        # tree 2 is only a page number: shown, but not one of the two
+        c = self.s.context(1, n=2)
+        self.assertEqual([t["tree"] for t in c["before"]], [1, 2, 3])
+        c = self.s.context(1, n=1)
+        self.assertEqual(([t["tree"] for t in c["before"]], c["start"]), ([3], False))
+
+    def test_context_after_a_split_and_an_edit(self):
+        toks = [canon(t) for _, t in self.s._tokens(0)]
+        first = toks[0].replace("(VB go)", "(VB come)")
+        # unsaved edits are not in the context
+        form = {"groups": [json.dumps([0, 0, 1, 2])]}
+        payload = "\n\n".join(["( (INTJ oh))", first, toks[1], toks[2]])
+        self.s.stage(payload, form)
+        self.assertIn("(VB go)", self.s.context(1)["before"][0]["text"])
+        self.s.save(payload, form)
+        c = self.s.context(1)
+        # numbered as the headings are, from when the query ran
+        self.assertEqual([(t["tree"], t["split"]) for t in c["before"]], [(1, False), (1, True), (2, False), (3, False)])
+        self.assertIn("(VB come)", c["before"][1]["text"])
+        # around both parts of the split result
+        self.assertEqual([t["tree"] for t in self.s.context(0)["after"]], [2, 3, 4])
+        self.assertEqual(self.s.context(0)["before"], [])
+
+    def test_context_changes_nothing(self):
+        before = self.a.read_bytes()
+        self.s.context(0)
+        self.assertFalse(self.s.staged)
+        self.assertEqual(self.s.save(*self.payload())["message"], "Nothing to save")
+        self.assertEqual(self.a.read_bytes(), before)
+
+    def test_no_such_result(self):
+        for gi in (-1, 3):
+            with self.assertRaises(ValueError):
+                self.s.context(gi)
+
+
+def canon_layout(src, i):
+    t = parse(src)[i]
+    return src[t.span[0]:t.span[1]]
+
 
 if __name__ == "__main__":
     unittest.main()

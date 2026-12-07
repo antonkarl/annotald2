@@ -108,7 +108,8 @@ lemmas = true                    # words are written word-lemma: show the Lemmas
 <pre><code>annotald2 --query example/checks/missing-subject.pacql example
 annotald2 --query 'IP-SUB idoms @NP-SBJ\nNP-SBJ idoms PRO' my-corpus/</code></pre>
 <p>Annotald searches all <code>.psd</code> files in the folders you give and opens only the trees with a match,
-from every file. Saving writes each tree back into its own file. A check as the query gives you every tree
+from every file. <strong>Show context</strong> above a tree (or <kbd>k</kbd>) shows the trees around it in its file, to read but
+not to edit. Saving writes each tree back into its own file. A check as the query gives you every tree
 with that problem, across the whole corpus.</p>
 
 <h2>Update and uninstall</h2>

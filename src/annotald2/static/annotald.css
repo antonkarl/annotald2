@@ -232,6 +232,74 @@ label.toggle:not(.paneltitle) {
     color: var(--ink-2);
 }
 
+.tokline {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+}
+
+.contexttoggle {
+    font: inherit;
+    font-size: 11px;
+    color: var(--ink-2);
+    background: var(--surface);
+    border: 1px solid var(--edit-border);
+    border-radius: 6px;
+    padding: 1px 8px;
+    cursor: pointer;
+}
+
+.contexttoggle:hover { background: var(--surface-2); }
+
+.contexttoggle[aria-expanded="true"] {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+/* query mode: the trees around a result, to read and not to edit. Text on
+   Treebank Studio's cool off-white, as its search page shows results (pre.tree
+   in its style.css), framed in black: nothing like the trees being edited */
+.treecontext {
+    margin: 8px 0 8px 20px;
+    padding: 8px 12px;
+    background: #f9f9f7;
+    border: 2px solid black;
+    color: var(--ink-2);
+    cursor: auto;
+    user-select: text;
+}
+
+/* the outer edges are heavy, like brackets around the result and its
+   context: which tree a context belongs to is seen at a glance, also when
+   the next result has its context open too */
+.treecontext.before { margin-top: 24px; border-top-width: 10px; }
+.treecontext.after { margin-bottom: 24px; border-bottom-width: 10px; }
+
+.ctxtitle {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    user-select: none;
+}
+
+.ctxhead, .ctxedge {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    user-select: none;
+}
+
+.treecontext pre {
+    margin: 2px 0 0;
+    font: 13px/1.5 Consolas, Monaco, "Lucida Console", "Liberation Mono", "DejaVu Sans Mono", monospace;
+    overflow-x: auto;
+}
+
+.ctxlabel { color: var(--ink); }
+.ctxword { unicode-bidi: isolate; }
+.ctxempty { color: var(--muted); }
+
 .snode.querymatch > .label {
     background: #f2d600;
     padding: 0 3px;

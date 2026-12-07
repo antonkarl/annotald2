@@ -54,6 +54,7 @@ const A2 = {
     sources: [], // query mode: where each result tree comes from
     matchSet: new Set(), // query mode: the nodes the query found
     matchPos: -1,
+    contexts: new Map(), // query mode: result -> its context on display, {before, after} elements
     cursor: null, // the node last clicked or jumped to
     checksOn: false, // the project has checks and Treebank Studio
     checksShown: true, // the user wants to see them (the checkbox)
@@ -284,7 +285,10 @@ function renderToken(t) {
         head.className = "tokhead";
         const first = A2.tokens.findIndex((x) => x.group === t.group) === A2.tokens.indexOf(t);
         head.textContent = src.file + " · tree " + src.tree + (first ? "" : " (split off)");
-        el.appendChild(head);
+        const line = document.createElement("div");
+        line.className = "tokline";
+        line.appendChild(head);
+        el.appendChild(line);
     }
     for (const c of t.children) {
         if (Model.isIdNode(c)) {
@@ -345,6 +349,7 @@ function refresh(tokens) {
             A2.elOfToken.delete(t);
         }
     }
+    placeContexts();
     updateSelection();
 }
 
@@ -357,6 +362,7 @@ function renderAll() {
     const frag = document.createDocumentFragment();
     A2.tokens.forEach((t) => frag.appendChild(renderToken(t)));
     pane.appendChild(frag);
+    placeContexts();
 }
 
 // ----------------------------------------------------------------------
@@ -2090,6 +2096,7 @@ async function save() {
     updateIds(result.ids, result.idProblems);
     setDirty(false);
     message(result.message, "ok");
+    updateContexts();
 }
 
 // Take over the IDs the server assigned (positional, like reid).  This is
@@ -2150,6 +2157,9 @@ function onMouseDown(e) {
     editorGone();
     if (A2.editing || A2.dialogOpen) return;
     if (e.target.closest("#conMenu")) return;
+    // the context is for reading: a click there changes neither the
+    // selection nor the trees (its text can be selected and copied)
+    if (e.target.closest(".treecontext, .contexttoggle")) return hideContextMenu();
     const n = nodeFromEvent(e);
     if (n) A2.cursor = n; // "next match/problem" continues from here
     if (e.button === 2) {
@@ -2279,6 +2289,164 @@ function nextQueryMatch() {
     goToNode(nodes[0]);
 }
 
+// The context of a result: the trees before and after it in its file, with
+// their annotation, as text. They are not in A2.tokens, so nothing edits or
+// saves them.
+
+// A tree's bracketing, its labels, words, lemmas and empty categories marked.
+function contextTree(text) {
+    const pre = document.createElement("pre");
+    const add = (cls, s) => {
+        const e = document.createElement("span");
+        e.className = cls;
+        e.textContent = s;
+        pre.appendChild(e);
+        return e;
+    };
+    let last = "(";
+    let label = "";
+    for (const tok of text.match(/[()]|\s+|[^\s()]+/g) || []) {
+        if (/^[()\s]/.test(tok)) {
+            pre.appendChild(document.createTextNode(tok));
+            if (tok === "(" || tok === ")") last = tok;
+        } else if (last === "(") {
+            add("ctxlabel", tok);
+            label = tok;
+            last = "label";
+        } else if (Model.isEmptyLeaf({ label, text: tok, children: [] })) {
+            add("ctxempty", tok);
+        } else {
+            const lem = label === "ID" ? null : Model.splitLemma(tok); // an ID may have a dash
+            const w = add("ctxword", lem ? lem.word : tok);
+            if (lem) {
+                const l = document.createElement("span");
+                l.className = "lemma";
+                l.textContent = "-" + lem.lemma;
+                w.appendChild(l);
+            }
+        }
+    }
+    return pre;
+}
+
+function contextBlock(trees, where, atEdge) {
+    const box = document.createElement("div");
+    box.className = "treecontext " + where;
+    const line = (cls, s) => {
+        const d = document.createElement("div");
+        d.className = cls;
+        d.textContent = s;
+        return d;
+    };
+    box.appendChild(line("ctxtitle", "Context " + where + " (read only)"));
+    const edge = atEdge && line("ctxedge", where === "before" ? "Start of the file" : "End of the file");
+    if (edge && where === "before") box.appendChild(edge);
+    for (const t of trees) {
+        box.appendChild(line("ctxhead", "tree " + t.tree + (t.split ? " (split off)" : "") +
+                                (t.result ? " · also a result, shown as last saved" : "")));
+        box.appendChild(contextTree(t.text));
+    }
+    if (edge && where === "after") box.appendChild(edge);
+    return box;
+}
+
+async function fetchContext(group) {
+    const r = await fetch("context?group=" + group);
+    if (!r.ok) throw new Error(await r.text());
+    const c = await r.json();
+    return { before: contextBlock(c.before, "before", c.start), after: contextBlock(c.after, "after", c.end) };
+}
+
+// Put each result's button, and its context if shown, where they belong: a
+// result that was split has its context before the first part and after the
+// last. The context before stands above the heading, so the button stays by
+// the tree.
+function placeContexts() {
+    if (!A2.queryMode) return;
+    const parts = new Map(); // result -> its first and last tree
+    for (const t of A2.tokens) {
+        const p = parts.get(t.group);
+        if (p) p.last = t;
+        else parts.set(t.group, { first: t, last: t });
+    }
+    document.querySelectorAll("#sn0 .treecontext, #sn0 .contexttoggle").forEach((e) => e.remove());
+    for (const [group, { first, last }] of parts) {
+        const shown = A2.contexts.get(group);
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "contexttoggle";
+        b.textContent = shown ? "Hide context" : "Show context";
+        b.title = shown ? "Show this tree only" : "Show the trees before and after this one in its file";
+        b.setAttribute("aria-expanded", String(!!shown));
+        b.addEventListener("click", () => {
+            if (!A2.editing && !A2.dialogOpen) toggleGroupContext(group);
+        });
+        const el = A2.elOfToken.get(first);
+        el.querySelector(":scope > .tokline").appendChild(b);
+        if (shown) {
+            el.prepend(shown.before);
+            A2.elOfToken.get(last).append(shown.after);
+        }
+    }
+}
+
+// Change the contexts on display; the result's heading stays where it is in
+// the window.
+function changeContexts(group, change) {
+    const top = () => {
+        const t = A2.tokens.find((x) => x.group === group);
+        return t ? A2.elOfToken.get(t).querySelector(":scope > .tokline").getBoundingClientRect().top : 0;
+    };
+    const was = top();
+    change();
+    placeContexts();
+    window.scrollBy(0, top() - was);
+    if (A2.tipsOn) positionTips();
+}
+
+async function toggleGroupContext(group) {
+    const contexts = A2.contexts; // another page has its own
+    if (contexts.has(group)) return changeContexts(group, () => contexts.delete(group));
+    try {
+        const c = await fetchContext(group);
+        if (A2.contexts === contexts) changeContexts(group, () => contexts.set(group, c));
+    } catch (e) {
+        message("No context: " + e.message, "error");
+    }
+}
+
+// The result the user is on: that of the selection or the last click, else
+// the first one on screen.
+function currentGroup() {
+    const n = [A2.start, A2.cursor].find(nodeAlive);
+    if (n) return Model.tokenOf(n).group;
+    const t = A2.tokens.find((x) => A2.elOfToken.get(x).getBoundingClientRect().bottom > 60);
+    return t && t.group;
+}
+
+// For a key in the settings file: show or hide the context of the current
+// result.
+function toggleContext() {
+    if (!A2.queryMode) return message("Context is for query mode: here all the trees are shown.");
+    const group = currentGroup();
+    if (group !== undefined) return toggleGroupContext(group);
+}
+
+// After saving: a tree in a context may be a result that was edited.
+async function updateContexts() {
+    const contexts = A2.contexts;
+    if (!contexts.size) return;
+    try {
+        const fresh = await Promise.all([...contexts.keys()].map(async (g) => [g, await fetchContext(g)]));
+        if (A2.contexts !== contexts) return;
+        changeContexts(currentGroup(), () => {
+            for (const [g, c] of fresh) if (contexts.has(g)) contexts.set(g, c);
+        });
+    } catch (e) {
+        message("The context could not be updated: " + e.message, "error");
+    }
+}
+
 // ----------------------------------------------------------------------
 // Start-up
 
@@ -2303,7 +2471,7 @@ function annotaldInit(data) {
     const pane = document.getElementById("editpane");
     pane.addEventListener("mousedown", onMouseDown);
     document.addEventListener("contextmenu", (e) => {
-        if (!e.target.closest("input, textarea")) e.preventDefault();
+        if (!e.target.closest("input, textarea, .treecontext")) e.preventDefault();
     });
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("mousedown", (e) => {
@@ -2393,6 +2561,7 @@ function loadPage(data) {
     A2.useIds = data.ids; // "positional", "kept" or null
     A2.idProblems.clear();
     A2.matchSet.clear();
+    A2.contexts = new Map();
     A2.flags = new Map();
     A2.undoStack = [];
     A2.redoStack = [];

@@ -35,18 +35,67 @@
         click(A2.tokens[1].children[0]);
         rclick(A2.tokens[0].children[0]);
         ok(A2.tokens.map(Model.toBrackets).join("\n") === before, "no merge across results");
+        // context: the trees around a result, to read only
+        const buttons = () => [...document.querySelectorAll(".contexttoggle")];
+        const blocks = () => [...document.querySelectorAll(".treecontext")];
+        const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); };
+        ok(buttons().length === 4 && blocks().length === 0, "a context button for each result, no context at first");
+        clearSelection();
+        click(A2.tokens[1].children[0]);
+        const selected = A2.start;
+        buttons()[1].scrollIntoView({ block: "center" });
+        const y = buttons()[1].getBoundingClientRect().top;
+        buttons()[1].click();
+        await until(() => blocks().length);
+        await new Promise((r) => setTimeout(r, 100));
+        ok(blocks().length === 2, "context before and after: " + blocks().length);
+        ok(Math.abs(buttons()[1].getBoundingClientRect().top - y) < 2, "the tree stays where it is: " + y + " " + buttons()[1].getBoundingClientRect().top);
+        const [bef, aft] = blocks();
+        const tok1 = A2.elOfToken.get(A2.tokens[1]);
+        ok(tok1.firstElementChild === bef && tok1.lastElementChild === aft, "around the result's tree");
+        ok([...bef.querySelectorAll(".ctxhead")].map((e) => e.textContent).join("|") === "tree 1 · also a result, shown as last saved|tree 2", "the trees before, numbered");
+        ok(bef.textContent.includes("Start of the file") && aft.textContent.includes("End of the file"), "the ends of the file are marked");
+        const line = aft.querySelector("pre").textContent.split("\n");
+        ok(line[0] === "( (IP-MAT (CONJ and)" && line[1] === "          (NP-SBJ (PRO he))", "full annotation with indentation: " + line.slice(0, 2).join("/"));
+        ok(getComputedStyle(aft).backgroundColor !== getComputedStyle(document.getElementById("sn0")).backgroundColor, "its own background");
+        // clicks in it do nothing to the trees
+        const state = () => A2.tokens.map(Model.toBrackets).join("\n");
+        const s0 = state();
+        for (const button of [0, 2]) {
+            aft.querySelector(".ctxword").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button }));
+        }
+        ok(state() === s0 && A2.start === selected && !A2.dirty, "clicks in the context change nothing");
+        // an edit redraws the tree: the context stays
+        relabel(A2.tokens[1].children[0].children[1], "VBP");
+        ok(blocks().length === 2 && blocks()[0].parentElement === A2.elOfToken.get(A2.tokens[1]), "still there after an edit");
+        undo();
+        ok(state() === s0 && blocks().length === 2, "and after undo");
+        toggleContext();
+        ok(blocks().length === 0 && buttons()[1].textContent === "Show context", "toggleContext hides it");
+        await toggleContext();
+        ok(blocks().length === 2 && buttons()[1].textContent === "Hide context", "and shows it");
+        buttons()[0].click();
+        await until(() => blocks().length === 4);
+        ok(blocks().length === 4, "two results can have their context open");
         // splitting stays within the result
         clearSelection();
         click(A2.tokens[0].children[0].children[0]); // the NP-SBJ, first daughter
         rclick(null);
         ok(A2.tokens.length === 5 && A2.tokens[0].group === A2.tokens[1].group, "split: the new tree belongs to the same result");
         ok(document.querySelectorAll(".tokhead")[1].textContent.includes("split off"), "marked as split off");
+        const parts = A2.tokens.slice(0, 2).map((t) => A2.elOfToken.get(t));
+        ok(parts[0].querySelector(".treecontext.before") && !parts[0].querySelector(".treecontext.after") &&
+           parts[1].querySelector(".treecontext.after") && !parts[1].querySelector(".treecontext.before"), "context around both parts of a split result");
+        ok(buttons().length === 4, "one button for the two parts");
         // an edit in the other file
         const vbd = [];
         A2.tokens.forEach((t) => Model.walk(t, (n) => n.label === "VBD" && n.text === "left" && vbd.push(n)));
         relabel(vbd[vbd.length - 1], "VBP");
         await save();
         ok(!A2.dirty, "saved");
+        const ctx = () => blocks().filter((b) => b.classList.contains("after")).map((b) => b.textContent).join();
+        await until(() => ctx().includes("TEST,.5"));
+        ok(ctx().includes("TEST,.5"), "after saving, the context shows the files as they are now");
     } catch (e) {
         R.push("FAIL threw " + e + " " + e.stack);
     }
