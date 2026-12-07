@@ -17,6 +17,10 @@ const busy = new Set();          // corpora being rebuilt from this page
 const STATES = {
   current: ["up to date", "ok"],
   old: ["built by an older version: rebuild it", "bad"],
+  damaged: ["its index is damaged: rebuild it", "bad"],
+  newer: ["built by a newer version: update Treebank Studio, or rebuild it", "bad"],
+  unreadable: ["no permission to read its index", "bad"],
+  busy: ["its index is being written by another program", "bad"],
   missing: ["no index: rebuild it", "bad"],
   gone: ["its folder is gone", "bad"],
   fixed: ["fixed (no folder of files behind it)", "muted"],
@@ -86,7 +90,7 @@ async function load() {
     const list = $("list");
     list.replaceChildren();
     if (!corpora.length) {
-      list.append(el("p", "empty", "No corpora yet. Add a folder of .psd files with: treebankstudio corpus add /path/to/folder"));
+      list.append(el("p", "empty", "No corpora yet. Add a folder of .psd files (or .txt files with trees) with: treebankstudio corpus add /path/to/folder"));
     }
     for (const c of corpora) list.append(card(c));
   } catch (e) {

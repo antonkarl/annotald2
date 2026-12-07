@@ -20,6 +20,88 @@ import time
 from pathlib import Path
 
 from . import __version__
+from .errors import BOM, IndexProblem, UserError, os_message, read_text
+
+
+# -- asking, and opening an index ------------------------------------------------
+
+def _interactive() -> bool:
+    """Whether there is someone to ask: not in a pipe or a script. What is
+    asked goes to stderr; stdout is for results."""
+    try:
+        return sys.stdin.isatty() and sys.stderr.isatty()
+    except (AttributeError, ValueError):           # no stdin, or a closed one
+        return False
+
+
+def _ask(question: str) -> bool:
+    """Yes is the default; the end of the input (Ctrl+D) is no."""
+    print(f"{question} [Y/n] ", end="", file=sys.stderr, flush=True)
+    answer = sys.stdin.readline()
+    if not answer:
+        print(file=sys.stderr)
+        return False
+    return answer.strip().lower() in ("", "y", "yes")
+
+
+def _rebuild(cid: str):
+    from . import local
+    print(f"Rebuilding {cid} ...", file=sys.stderr)
+    info = local.reindex(cid)
+    print(f"{cid}: {info['files']} files, {info['trees']} trees, {info['seconds']} s", file=sys.stderr)
+
+
+def _open_corpus(name: str, **settings):
+    """The index of -c (a corpus id or an index file). One of the user's that
+    has to be rebuilt first (an older version, a damaged file): asks whether to
+    do it now."""
+    from . import indexfiles, local
+    from .engine import Corpus
+    from .treeout import resolve_corpus
+    try:
+        path = resolve_corpus(name)
+    except LookupError as e:
+        raise UserError(str(e)) from None
+    try:
+        return Corpus(path, **settings)
+    except IndexProblem as e:
+        if not (e.rebuildable and _interactive()):
+            raise
+        cid = e.corpus_id
+        print(_why(cid, e), file=sys.stderr)
+        if not _ask("Rebuild it now?"):
+            sys.exit(f"Not rebuilt. To do it later: treebankstudio corpus reindex {cid}")
+    _rebuild(cid)
+    return Corpus(indexfiles.current_of(local.index_dir(), cid), **settings)
+
+
+WHY = {"old": "was built by an older version of Treebank Studio", "damaged": "is damaged",
+       "newer": "was built by a newer version of Treebank Studio", "unreadable": "cannot be read (no permission)",
+       "busy": "is being written by another program", "missing": "is missing"}
+
+
+def _why(cid: str, e: IndexProblem) -> str:
+    return f"The index of {cid} {WHY[e.kind]}, so it cannot be searched."
+
+
+def _problems() -> dict:
+    """The user's corpora that cannot be searched (local.index_problems); a
+    damaged list of corpora is reported, and does not keep the program from starting."""
+    from . import local
+    try:
+        return local.index_problems()
+    except UserError as e:
+        print(e, file=sys.stderr)
+        return {}
+
+
+def _rebuild_hint(problems: dict) -> str:
+    """The command that rebuilds these corpora ('' if none can be)."""
+    ids = [cid for cid, e in problems.items() if e.rebuildable]
+    if not ids:
+        return ""
+    return f"To rebuild {'it' if len(ids) == 1 else 'them'}: " + (
+        f"treebankstudio corpus reindex {ids[0]}" if len(ids) == 1 else "treebankstudio corpus reindex all")
 
 
 def _index(args):
@@ -58,18 +140,23 @@ def _check(args):
     if not checks:
         sys.exit(f"no .pacql files in {args.checks}")
     manifest = Manifest.load(args.manifest) if args.manifest else None
-    total = 0
+    total, unread = 0, 0
     for f in args.files:
-        text = Path(f).read_text(encoding="utf-8")
-        res = check_text(text, [(n, q) for n, _, q in checks], manifest, base=args.checks)
+        try:
+            res = check_text(read_text(f), [(n, q) for n, _, q in checks], manifest, base=args.checks)
+        except UserError as e:                 # the other files are checked all the same
+            print(f"{f}: not checked: {str(e).removeprefix('<string>: ')}", file=sys.stderr)
+            unread += 1
+            continue
         for name, err in res["errors"].items():
             print(f"{f}: check {name} failed: {err}", file=sys.stderr)
         desc = {n: d for n, d, _ in checks}
         for h in res["hits"]:
             print(f"{f}\ttree {h['tree'] + 1}\t{h['check']}\t{desc[h['check']]}")
         total += len(res["hits"])
-    print(f"{total} problems in {len(args.files)} files", file=sys.stderr)
-    sys.exit(1 if total else 0)
+    print(f"{total} problems in {len(args.files) - unread} files"
+          + (f"; {unread} not checked (see above)" if unread else ""), file=sys.stderr)
+    sys.exit(1 if total or unread else 0)
 
 
 def _check_server(args):
@@ -80,22 +167,33 @@ def _check_server(args):
 
 
 def _query(args):
-    from .engine import Corpus, QueryCancelled
-    from .pacql import DEFAULT, LEGACY, PacqlError
+    import duckdb
 
-    from .pacql import local_definitions
+    from .pacql import DEFAULT, LEGACY, local_definitions
     stdin = args.query in (None, "-")
-    text = sys.stdin.read() if stdin else Path(args.query).read_text(encoding="utf-8")
+    # a query file is read before the index is opened, and perhaps rebuilt;
+    # standard input after it, since a question may come first
+    text = None if stdin else read_text(args.query)
     # define: FILE is read relative to the query file (stdin: the current folder)
     files = local_definitions(Path.cwd() if stdin else Path(args.query).resolve().parent)
-    from .treeout import resolve_corpus
     try:
-        path = resolve_corpus(args.corpus)
-    except LookupError as e:
-        sys.exit(str(e))
-    args.query_text, args.query_file = text, None if stdin else str(Path(args.query).resolve())
-    with Corpus(path, threads=args.threads, memory_limit=args.memory_limit) as corpus:
-        _run_query(args, text, corpus, LEGACY if args.legacy else DEFAULT, files)
+        with _open_corpus(args.corpus, threads=args.threads, memory_limit=args.memory_limit) as corpus:
+            if stdin:
+                text = _read_stdin()
+            args.query_text, args.query_file = text, None if stdin else str(Path(args.query).resolve())
+            _run_query(args, text, corpus, LEGACY if args.legacy else DEFAULT, files)
+    except duckdb.OutOfMemoryException:
+        sys.exit("The query needs more memory or disk space than it may use. Try narrowing the labels in the "
+                 "query" + (f", or raise --memory-limit (now {args.memory_limit})." if args.memory_limit else "."))
+
+
+def _read_stdin() -> str:
+    try:
+        text = sys.stdin.read()
+        text.encode("utf-8")               # bytes that were no UTF-8 can come through as surrogates
+    except UnicodeError:
+        raise UserError("the query on standard input is not in UTF-8") from None
+    return text.removeprefix(BOM)
 
 
 def _run_query(args, text, corpus, dialect, define_files=None):
@@ -152,8 +250,7 @@ def _stats(args):
 
 
 def _info(args):
-    from .engine import Corpus
-    with Corpus(args.corpus) as c:
+    with _open_corpus(args.corpus) as c:
         i = c.info
         print(f"{i['name']} {i['version']} ({i['corpus_id']})\nlicense: {i['license']}\n"
               f"{i['files']} files, {i['trees']} trees, {i['nodes']} nodes; built {i['built']}\n"
@@ -227,13 +324,16 @@ def _serve(args):
     import uvicorn
 
     from .web.server import create_app
+    import errno
     import os
     import socket
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind((args.host, args.port))
-        except OSError:
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE and getattr(e, "winerror", None) != 10048:
+                sys.exit(f"cannot listen on {args.host}, port {args.port}: {e.strerror or e}")
             sys.exit(f"http://{args.host}:{args.port}/ is already in use: Treebank Studio is probably "
                      "still running (a server suspended with Ctrl+Z also keeps its address).\n"
                      "Stop it with ./stop.sh in the program's folder, or start this one on another "
@@ -297,13 +397,13 @@ def _start(args, parser):
     prog = parser.prog
     idx = local.index_dir()
     if not any(idx.glob("*.duckdb")) and not args.json:
-        sys.exit("Treebank Studio has no corpora yet. Add a folder of .psd files:\n"
+        sys.exit("Treebank Studio has no corpora yet. Add a folder of .psd files (or .txt files with trees):\n"
                  f"  {prog} corpus add /path/to/folder\n"
                  f"then start it again with: {prog}")
-    try:
-        info = local.ensure_server(port=args.port or 0)
-    except local.LocalError as e:
-        sys.exit(str(e))
+    problems = _problems()
+    if problems:
+        _offer_rebuild(problems, ask=not args.json and _interactive())
+    info = local.ensure_server(port=args.port or 0)
     url = f"http://127.0.0.1:{info['port']}/"
     if args.json:              # for programs such as Annotald
         print(json.dumps({"url": url, "port": info["port"], "token": info["token"], "pid": info["pid"],
@@ -314,6 +414,24 @@ def _start(args, parser):
           file=sys.stderr)
     if not args.no_browser:
         webbrowser.open(f"{url}?token={info['token']}")
+
+
+def _offer_rebuild(problems: dict, ask: bool):
+    """On start: the corpora that cannot be searched, and whether to rebuild
+    them now. Without someone to ask, only how to do it."""
+    for cid, e in problems.items():
+        print(_why(cid, e), file=sys.stderr)
+    ids = [cid for cid, e in problems.items() if e.rebuildable]
+    if not ids:
+        return
+    if ask and _ask(f"Rebuild {'it' if len(ids) == 1 else 'them'} now?"):
+        for cid in ids:
+            try:
+                _rebuild(cid)
+            except (UserError, OSError) as e:       # the others can be searched all the same
+                print(f"{cid}: not rebuilt: {os_message(e) if isinstance(e, OSError) else e}", file=sys.stderr)
+    else:
+        print(_rebuild_hint(problems), file=sys.stderr)
 
 
 def _stop(args):
@@ -337,6 +455,7 @@ def _status(args):
 
     from . import local
     info = local.running_server()
+    problems = _problems()
     if args.json:
         out = {"running": bool(info), **({k: v for k, v in info.items() if k != "token"} if info else {})}
         if not info:
@@ -344,8 +463,18 @@ def _status(args):
             stuck = local.stuck_server()
             if stuck:
                 out["not_answering"] = {"pid": stuck["pid"], "port": stuck["port"]}
+        out["index_problems"] = {cid: e.kind for cid, e in problems.items()}
         print(json.dumps(out))
         return
+    _status_text(info)
+    for cid, e in problems.items():
+        print(_why(cid, e))
+    if _rebuild_hint(problems):
+        print(_rebuild_hint(problems))
+
+
+def _status_text(info):
+    from . import local
     if not info:
         stuck = local.stuck_server()
         if stuck:
@@ -367,8 +496,6 @@ def _each(which: str, do) -> None:
     reported and the others go on; the failures are listed at the end, and
     the command ends with an error if there were any."""
     from . import local
-    from .manifest import ManifestError
-    from .psd import PsdError
     if which != "all":
         do(which)
         return
@@ -376,8 +503,8 @@ def _each(which: str, do) -> None:
     for cid in [c for c, _, _ in local.listing()]:
         try:
             do(cid)
-        except (local.LocalError, ManifestError, PsdError) as e:
-            print(f"{cid}: not done: {e}", file=sys.stderr)
+        except (UserError, OSError) as e:
+            print(f"{cid}: not done: {os_message(e) if isinstance(e, OSError) else e}", file=sys.stderr)
             failed.append(cid)
     if failed:
         sys.exit(f"Not done for {len(failed)} corpus{'' if len(failed) == 1 else 'es'}: {', '.join(failed)} "
@@ -388,7 +515,8 @@ def _corpus(args):
     from . import local
     try:
         if args.action == "add":
-            for cid, info in local.add_any(args.folder, name=args.name, corpus_id=args.id, quiet=args.quiet):
+            for cid, info in local.add_any(args.folder, name=args.name, corpus_id=args.id, quiet=args.quiet,
+                                           recursive=args.recursive):
                 print(f"{cid}: {info['files']} files, {info['trees']} trees -> {local.index_dir()}", file=sys.stderr)
                 _print_checks(info.get("checks", {}), sys.stderr)
                 print(f"Added as '{cid}': use this name to reindex or remove it "
@@ -403,8 +531,13 @@ def _corpus(args):
             rows = local.listing()
             if not rows:
                 print("No corpora yet. Add one with: treebankstudio corpus add /path/to/folder")
+            problems = local.index_problems()
+            notes = {"old": "index from an older version: reindex", "damaged": "index damaged: reindex",
+                     "newer": "index from a newer version", "unreadable": "no permission to read the index",
+                     "busy": "index in use by another program"}
             for cid, e, ok in rows:
-                print(f"{cid}\t{e['folder']}\tindexed {e.get('indexed', '?')}" + ("" if ok else "\t(index missing: reindex)"))
+                note = "index missing: reindex" if not ok else notes.get(problems[cid].kind) if cid in problems else ""
+                print(f"{cid}\t{e['folder']}\tindexed {e.get('indexed', '?')}" + (f"\t({note})" if note else ""))
             print(f"(indexes in {local.index_dir()})", file=sys.stderr)
         elif args.action == "remove":
             folder = local.remove(args.id)
@@ -419,7 +552,64 @@ def _corpus(args):
         raise
 
 
+# -- options --------------------------------------------------------------------
+
+def _port(s: str) -> int:
+    if not s.isascii() or not s.isdigit() or int(s) > 65535:
+        raise argparse.ArgumentTypeError(f"a port is a number from 0 to 65535, got {s!r}")
+    return int(s)
+
+
+def _threads(s: str) -> int:
+    if not s.isascii() or not s.isdigit():
+        raise argparse.ArgumentTypeError(f"a whole number, 1 or more, got {s!r}")
+    return int(s)
+
+
+def _seconds(s: str) -> float:
+    try:
+        x = float(s)
+    except ValueError:
+        x = -1.0
+    if not 0 <= x < float("inf"):
+        raise argparse.ArgumentTypeError(f"a number of seconds, got {s!r}")
+    return x
+
+
+def _size(s: str) -> str:
+    import re
+    if not re.fullmatch(r"\d+(\.\d+)?\s*[KMGT]i?B", s, re.I):
+        raise argparse.ArgumentTypeError(f"a size such as 500MB or 4GB, got {s!r}")
+    return s
+
+
+# -- errors nobody foresaw --------------------------------------------------------
+
+def _report(e: Exception, argv: list[str]) -> str:
+    """The message for an exception that is a fault in the program; the
+    traceback goes to a log file (or, if that cannot be written, into the
+    message)."""
+    import traceback
+
+    from . import local
+    text = "".join(traceback.format_exception(e))
+    first = (str(e).strip().splitlines() or [""])[0]
+    head = f"Unexpected error in Treebank Studio {__version__}: {type(e).__name__}" + (f": {first}" if first else "")
+    log = local.data_dir() / "logs" / "errors.log"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        big = log.exists() and log.stat().st_size > 1_000_000
+        with open(log, "w" if big else "a", encoding="utf-8", errors="backslashreplace") as f:
+            f.write(f"== {time.strftime('%Y-%m-%d %H:%M:%S')} Treebank Studio {__version__}, Python "
+                    f"{sys.version.split()[0]}, {sys.platform}: {' '.join(argv)}\n{text}\n")
+    except OSError:
+        return f"{head}\n{text}"
+    return (f"{head}\nThis is probably a fault in the program. The details, for reporting it, are in {log}\n"
+            "(or add --debug to the command to see them here).")
+
+
 def main(argv=None):
+    import errno
     import os
     prog = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else "tbs"
     if prog not in ("tbs", "treebankstudio"):
@@ -427,11 +617,13 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog=prog, description="Treebank Studio: search parsed corpora with PaCQL. "
                                 f"Without a command: start it with your corpora ({prog} start).")
     p.add_argument("--version", action="version", version=__version__)
+    p.add_argument("--debug", action="store_true",
+                   help="on an error, show where in the program it happened (can stand anywhere in the command)")
     sub = p.add_subparsers()
 
     s = sub.add_parser("start", help="start Treebank Studio with your corpora (or find it running) "
                        "and open the browser")
-    s.add_argument("--port", type=int, default=None, help="port to use if it starts (default: any free one)")
+    s.add_argument("--port", type=_port, default=None, help="port to use if it starts (default: any free one)")
     s.add_argument("--no-browser", action="store_true", help="do not open a browser")
     s.add_argument("--json", action="store_true",
                    help="print where it runs as JSON (url, port, token, pid), for other programs")
@@ -446,9 +638,11 @@ def main(argv=None):
 
     s = sub.add_parser("corpus", help="add, reindex, list or remove your corpora")
     cs = s.add_subparsers(dest="action", required=True)
-    c = cs.add_parser("add", help="describe a folder of .psd files and index it (known corpora, "
-                      "such as the PPCHE releases, are recognized; their parent folder adds them all)")
-    c.add_argument("folder")
+    c = cs.add_parser("add", help="describe a folder of .psd files (or .txt files with trees) and index it "
+                      "(known corpora, such as the PPCHE releases, are recognized; their parent folder adds them all)")
+    c.add_argument("folder", help="the folder with the files; if it has none itself, the first folders below it "
+                                  "that do are read")
+    c.add_argument("--recursive", action="store_true", help="read the files in all subfolders, however deep")
     c.add_argument("--name", help="a name to show (default: the folder's name)")
     c.add_argument("--id", help="short name used to reindex or remove it (default: from --name, "
                    "or from the folder's name, skipping names such as 'finished')")
@@ -478,9 +672,9 @@ def main(argv=None):
                         "file, tree and anchor of each result")
     s.add_argument("--legacy", action="store_true",
                    help="reproduce treebankstudio.org (2015) behavior, quirks included")
-    s.add_argument("--timeout", type=float, default=None, help="stop after this many seconds")
-    s.add_argument("--memory-limit", default=None, help="e.g. 4GB (larger queries spill to disk)")
-    s.add_argument("--threads", type=int, default=None)
+    s.add_argument("--timeout", type=_seconds, default=None, help="stop after this many seconds")
+    s.add_argument("--memory-limit", type=_size, default=None, help="e.g. 4GB (larger queries spill to disk)")
+    s.add_argument("--threads", type=_threads, default=None)
     s.add_argument("--sql", action="store_true", help="print the generated SQL instead of running")
     s.add_argument("-q", "--quiet", action="store_true")
     s.set_defaults(func=_query)
@@ -499,22 +693,22 @@ def main(argv=None):
     s.add_argument("--index-dir", default="index", help="directory with .duckdb indexes")
     s.add_argument("--host", default="127.0.0.1",
                    help="address to listen on (default: this computer only)")
-    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--port", type=_port, default=8765)
     s.add_argument("--open", action="store_true", help="open a browser")
     s.add_argument("--workers", type=int, default=2, help="query workers in the quick lane")
     s.add_argument("--heavy-workers", type=int, default=1,
                    help="query workers for large queries (0: no heavy lane)")
-    s.add_argument("--timeout", type=float, default=120, help="seconds per query (0: no limit)")
+    s.add_argument("--timeout", type=_seconds, default=120, help="seconds per query (0: no limit)")
     s.add_argument("--heavy-after", type=float, default=2.0,
                    help="seconds after which a query counts as large and moves to the heavy lane")
     s.add_argument("--quick-max", type=float, default=10.0,
                    help="seconds a large query may go on in the quick lane while the heavy lane is full")
     s.add_argument("--max-heavy-queue", type=int, default=10, help="large queries waiting at most")
-    s.add_argument("--memory-limit", default=None, help="for displaying results, per index, e.g. 4GB")
-    s.add_argument("--worker-memory", default="2GB", help="memory per quick worker (DuckDB limit)")
-    s.add_argument("--worker-spill", default="4GB", help="disk a quick worker's query may spill to")
-    s.add_argument("--heavy-memory", default="2GB", help="memory per heavy worker (DuckDB limit)")
-    s.add_argument("--heavy-spill", default="10GB", help="disk a large query may spill to")
+    s.add_argument("--memory-limit", type=_size, default=None, help="for displaying results, per index, e.g. 4GB")
+    s.add_argument("--worker-memory", type=_size, default="2GB", help="memory per quick worker (DuckDB limit)")
+    s.add_argument("--worker-spill", type=_size, default="4GB", help="disk a quick worker's query may spill to")
+    s.add_argument("--heavy-memory", type=_size, default="2GB", help="memory per heavy worker (DuckDB limit)")
+    s.add_argument("--heavy-spill", type=_size, default="10GB", help="disk a large query may spill to")
     s.add_argument("--max-results", type=int, default=1_000_000, help="results per query")
     s.add_argument("--per-minute", type=int, default=30, help="queries per minute per visitor (browser)")
     s.add_argument("--per-client", type=int, default=2, help="queries at the same time per visitor (browser)")
@@ -553,9 +747,12 @@ def main(argv=None):
     s.set_defaults(func=_clean)
 
     s = sub.add_parser("info", help="describe an index")
-    s.add_argument("corpus")
+    s.add_argument("corpus", help="a corpus id (tbs corpus list) or an index file (.duckdb)")
     s.set_defaults(func=_info)
 
+    argv = list(sys.argv[1:] if argv is None else argv)
+    debug = "--debug" in argv
+    argv = [a for a in argv if a != "--debug"]
     args = p.parse_args(argv)
     if not hasattr(args, "func"):           # no command: start
         args = p.parse_args(["start"])
@@ -566,6 +763,20 @@ def main(argv=None):
         import os
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         sys.exit(0)
+    except KeyboardInterrupt:
+        if debug:
+            raise
+        print("\nStopped.", file=sys.stderr)
+        sys.exit(130)
+    except Exception as e:
+        # the user's own server runs in the background: its log gets the traceback
+        if debug or getattr(args, "local", False):
+            raise
+        if isinstance(e, UserError):
+            sys.exit(str(e))
+        if isinstance(e, OSError) and (e.filename is not None or e.errno == errno.ENOSPC):     # no such file, full disk
+            sys.exit(os_message(e))
+        sys.exit(_report(e, argv))
 
 
 if __name__ == "__main__":

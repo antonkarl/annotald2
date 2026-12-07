@@ -18,7 +18,8 @@ their source attribute lives.
 
 Templates name attributes in braces with optional filters:
 "{name|upper|nodash}-{period}". The attribute "_stem" is the file name
-without its extension, "_file" the whole file name (a
+without its extension, "_file" the whole file name, "_path" the same
+with its folder under the corpus folder (a
 texts.tsv whose first column is the file name, as `tbs corpus add` writes).
 """
 from __future__ import annotations
@@ -30,6 +31,7 @@ import math
 import re
 from pathlib import Path
 
+from .errors import os_message
 from .manifest import ManifestError
 
 MISSING = {"", "x", "xx", "xxx", "xxxx", "_", "n/a"}
@@ -114,7 +116,7 @@ def _clean(s: str) -> str:
 
 def read_info_page(path: Path) -> dict[str, str]:
     """Key/value pairs of one info page (lower-case keys)."""
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
     pairs = re.findall(r"<th[^>]*>(.*?)</th>\s*<td[^>]*>(.*?)</td>", text, re.S | re.I)
     if pairs:
         return {_clean(k).lower(): _clean(v) for k, v in pairs}
@@ -134,7 +136,7 @@ class InfoPages:
     def __init__(self, spec: dict, base: Path):
         pattern = spec["files"]
         if not Path(pattern).is_absolute():
-            pattern = str(base / pattern)
+            pattern = f"{glob.escape(str(base))}/{pattern}"
         self.pages = {}
         for p in sorted(glob.glob(pattern)):
             stem = Path(p).name.split(".")[0] if spec.get("stem") == "first-dot" else Path(p).stem
@@ -194,9 +196,18 @@ class Table:
         self.key = spec["key"]                  # template over attributes
         missing = set(spec.get("missing", MISSING))
         delimiter = spec.get("delimiter", "\t" if path.suffix.lower() == ".tsv" else ",")
-        with open(path, encoding=spec.get("encoding", "utf-8"), errors="replace", newline="") as f:
+        try:
+            encoding = spec.get("encoding", "utf-8")
+            if encoding.lower() in ("utf-8", "utf8"):
+                encoding = "utf-8-sig"             # skips a byte order mark if there is one
+            f = open(path, encoding=encoding, errors="replace", newline="")
+        except OSError as e:
+            raise ManifestError(f"a table of texts cannot be read: {os_message(e)}") from None
+        with f:
             reader = csv.DictReader(f, delimiter=delimiter)
             col = spec["key_column"]
+            if col not in (reader.fieldnames or []):
+                raise ManifestError(f"{path} has no column {col!r} in its first line")
             # attr -> column; without "fields", every column but the key, by
             # its own name
             self.fields = spec.get("fields") or {c: c for c in (reader.fieldnames or []) if c and c != col}
@@ -300,9 +311,11 @@ class MetadataSources:
     def has_tree_level(self):
         return bool(self.tree_names)
 
-    def text_attrs(self, filename_attrs: dict[str, str], stem: str, label: str) -> dict[str, str]:
+    def text_attrs(self, filename_attrs: dict[str, str], stem: str, label: str,
+                   path: str | None = None) -> dict[str, str]:
         attrs = dict(filename_attrs)
-        ctx = {**attrs, "_stem": stem, "_file": label}
+        names = {"_stem": stem, "_file": label, "_path": path or label}
+        ctx = {**attrs, **names}
         if self.info:
             got = self.info.lookup(ctx)
             if got is None:
@@ -311,7 +324,7 @@ class MetadataSources:
             attrs.update(got)
         for t in self.tables:
             if t.level == "text":
-                got = t.lookup({**attrs, "_stem": stem, "_file": label})
+                got = t.lookup({**attrs, **names})
                 if got is None:
                     self.missing["table"].append(label)
                     got = {k: "" for k in t.fields}
@@ -363,6 +376,11 @@ DEFAULT_DESCRIPTIONS = {
     "genre": "Genre code from the file name",
     "subgenre": "Subgenre code from the file name",
     "period": "Period code from the file name",
+    "folder": "Folder of the corpus that the file is in",
+    "page": "Page at the start of the sentence, from codes in the trees (<P_12>)",
+    "ms_page": "Manuscript page at the start of the sentence, from codes in the trees (<MS_5a>)",
+    "fitt": "Fitt (section of the poem) that the sentence is in, from codes in the trees (<F_1>)",
+    "line": "Line at which the sentence begins, from codes in the trees (<R_1>)",
     "part": "Part of the text, when it is split into several files",
     "author": "Author of the text",
     "birthdate": "Birth date of the author",

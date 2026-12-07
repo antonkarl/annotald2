@@ -367,7 +367,7 @@ that is simply its own first value that holds.</p>
 <h2 id="logic">Logic variables</h2>
 <p>A logic variable works on values, not on trees. After the search, it gives each result a
 value worked out from the values the coding variables gave that result, from the logic
-variables above it, and from text attributes. Its sections are headed
+variables above it, and from text attributes and the tree's ID. Its sections are headed
 <code>?variable:value</code>; the values are tried in order and the first whose lines all hold
 is the result's value, as for coding. Unlike a coding variable, a logic variable never leaves a
 result out: if no value holds, its value is empty.</p>
@@ -384,7 +384,8 @@ the comparison signs and the parentheses are written as shown.</p>
       | <var>operand</var> (<code>&lt;</code> | <code>&lt;=</code> | <code>&gt;</code> | <code>&gt;=</code>) <var>number</var>
       | <var>variable</var> (for a variable with the values 0 and 1)
       | <code>(</code> <var>expression</var> <code>)</code></td></tr>
-  <tr><td>operand</td><td>a coding or logic variable, or <code>text.</code><var>attribute</var></td></tr>
+  <tr><td>operand</td><td>a coding or logic variable, or <code>text.</code><var>attribute</var>,
+      or <code>tree.id</code> or <code>tree.treeid</code></td></tr>
 </table>
 <p>So the order of operations is the usual one (as in Python and CorpusSearch):
 comparisons first, then <code>not</code>, then <code>and</code>, then <code>or</code>.
@@ -411,6 +412,9 @@ pattern, <var>n</var> for any number, and E and F for any expressions.</p>
   <tr><td>text.attr == p<br>text.attr &lt; n</td><td>the same with <var>t</var>(attr):
       <var>t</var>(attr) ∈ V(<var>p</var>); <var>t</var>(attr) is a number and <var>t</var>(attr) &lt;
       <var>n</var> (<code>text.year &lt; 1700</code>)</td></tr>
+  <tr><td>tree.id == p<br>tree.treeid == p<br>tree.treeid &lt; n</td><td>the same with the tree's
+      <a href="/docs/reference#treeid">ID</a> (a string, so not with <code>&lt;</code> or <code>&gt;</code>)
+      and with its number in the corpus</td></tr>
   <tr><td>E and F<br>E or F<br>not E</td><td>E ∧ F, E ∨ F, ¬E</td></tr>
 </table>
 <p><code>ov == 0</code> means that the result got the value 0 for <code>ov</code>, not that the tree
@@ -514,8 +518,9 @@ pronominal object whatever the subject is, code the two properties as two variab
 first example.</p>
 <p>How filters combine with coding variables into logic of any depth is the subject of the
 <a href="#nested">next section</a>.</p>
-<p>A filter can use the coding variables, the logic variables above it and text attributes
-(<code>text.year &lt; 1500</code>). Without text attributes, the filter is decided for each
+<p>A filter can use the coding variables, the logic variables above it, text attributes
+(<code>text.year &lt; 1500</code>) and the tree's ID (<code>tree.id == .*JOHN.*</code>). Without text
+attributes or IDs, the filter is decided for each
 combination of coding values before the search, so it costs nothing: the search leaves those
 combinations' results out. A filter that removes nothing, or every result, gets a notice, and
 <b>How it is read</b> lists the combinations of coding values it removes.</p>

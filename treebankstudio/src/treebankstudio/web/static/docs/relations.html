@@ -58,7 +58,8 @@ examples.</p>
   <a href="#domslemmastringlowest">domslemmastringlowest</a><br>
   <b>Exists lines:</b>
   <a href="#exists">exists</a> · <a href="#labelexists">labelexists</a> ·
-  <a href="#wordexists">wordexists</a> · <a href="#lemmaexists">lemmaexists</a><br>
+  <a href="#wordexists">wordexists</a> · <a href="#lemmaexists">lemmaexists</a> ·
+  <a href="#inid">inid</a><br>
   <b>Word lookups:</b>
   <a href="#stringexists">stringexists</a> · <a href="#lemmastringexists">lemmastringexists</a> ·
   <a href="#near">near</a> · <a href="#lemmanear">lemmanear</a>
@@ -1006,6 +1007,8 @@ one result per node found.</p>
 <p><b>Negated</b>, <code><i>X</i> !exists</code> means that no node of the tree passes the test. A
 negated line introduces no name, so it cannot be the first line, and other lines cannot refer to
 it.</p>
+<p><a href="#inid"><code>inid</code></a> has the same form but is about the tree's ID, which is outside
+the tree, so it never introduces a name.</p>
 
 <section class="rel" id="exists">
 <h3><code>exists</code></h3>
@@ -1061,6 +1064,28 @@ it.</p>
   <dt>Negation</dt><dd><code><i>l</i> !lemmaexists</code>.</dd>
   <dt>CorpusSearch</dt><dd>None.</dd>
   <dt>Also written</dt><dd><code>LemmaExists</code>, <code>lemmaExists</code></dd>
+</dl>
+</section>
+
+<section class="rel" id="inid">
+<h3><code>inid</code></h3>
+<p class="syntax"><code><i>p</i> inid</code>: the tree's ID matches <i>p</i>.</p>
+<dl>
+  <dt>Definition</dt><dd><i>p</i> matches all of the ID of the tree (in single quotes, ignoring case), or is
+    the ID itself, character by character; for <code><i>p</i>|<i>q</i></code>, also if <i>p</i> or
+    <i>q</i> is the ID itself. A tree without an ID has the empty string.</dd>
+  <dt>Notes</dt><dd>The line introduces no name. It can stand anywhere in a section, also first: the anchor
+    is the first node that the other lines name. If no line of the main section names a node, the
+    anchor is the top node of the tree, with one result per tree; the nodes named in other sections need not
+    differ from it. <code>tree id <i>p</i></code> under <code>where:</code> finds the same trees. Both
+    restrict the totals of the summary to them, <code>inid</code> only in the main section
+    (<a href="/docs/reference#treeid">Searching by tree ID</a>).</dd>
+  <dt>Negation</dt><dd><code><i>p</i> !inid</code>: the tree's ID does not match. The same as
+    <code>!<i>p</i> inid</code>.</dd>
+  <dt>CorpusSearch</dt><dd><code>InID</code>, with <code>.*</code> for its <code>*</code>:
+    <code>(*MALORY* inID)</code> is <code>.*MALORY.* inid</code>. Its manual speaks of substrings of the
+    ID, but there too a part needs the stars. A tree without an ID never matches there, also not when negated.</dd>
+  <dt>Also written</dt><dd><code>InID</code>, <code>inID</code></dd>
 </dl>
 </section>
 

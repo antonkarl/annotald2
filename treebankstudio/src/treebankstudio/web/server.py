@@ -45,7 +45,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from starlette.responses import FileResponse, PlainTextResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -61,7 +61,24 @@ from ..summary import summarize
 from .jobs import JobManager, LimitExceeded
 from .editions import Editions
 from .manuscripts import Manuscripts
-from .stats import UsageLog, render_html, summarize as summarize_usage
+from .stats import UsageLog, is_bot, referrer as stats_referrer, render_html, summarize as summarize_usage
+
+OWNER_COOKIE = "tbs_owner"
+
+# /robots.txt (the Sitemap line is added per request). Wildcards ('*' in a
+# path) are understood by the major search engines; others read the plain
+# prefixes. Crawlers that ignore the file meet the query limits instead.
+ROBOTS = """\
+User-agent: *
+Allow: /$
+Allow: /docs
+Allow: /static/
+Disallow: /*?
+Disallow: /api/
+Disallow: /stats
+Disallow: /health
+Disallow: /manuscripts/
+"""
 
 STATIC = Path(str(resources.files("treebankstudio") / "web" / "static"))
 EXAMPLES = Path(str(resources.files("treebankstudio") / "examples"))
@@ -366,6 +383,20 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
     def visitor_of(request) -> str:
         return usage.visitor(client_of(request), request.headers.get("user-agent", ""))
 
+    # the site owner's browsers carry this cookie (set on /stats with the
+    # key), so that their own visits and queries are counted apart
+    owner_token = hmac.new(stats_key.encode(), b"owner", "sha256").hexdigest() if stats_key else None
+
+    def is_owner(request) -> bool:
+        return bool(owner_token) and hmac.compare_digest(request.cookies.get(OWNER_COOKIE, ""), owner_token)
+
+    def log_view(request, path: str):
+        visitor = visitor_of(request)
+        usage.view(path, visitor, ip=client_of(request),
+                   ref=stats_referrer(request.headers.get("referer", ""), request.url.hostname or ""),
+                   bot=is_bot(request.headers.get("user-agent", ""), request.headers.get("accept-language", "")),
+                   owner=is_owner(request))
+
     def err(msg, status=400):
         return JSONResponse({"error": msg}, status_code=status)
 
@@ -374,7 +405,7 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         return job
 
     async def index(request):
-        usage.view("/", visitor_of(request))
+        log_view(request, "/")
         return FileResponse(STATIC / "index.html", headers=REVALIDATE)
 
     async def health(request):
@@ -390,7 +421,21 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         if not allowed or not log_dir:
             return Response("Not found", status_code=404)
         days = min(366, max(1, int(request.query_params.get("days", 30) or 30)))
-        return Response(render_html(summarize_usage(log_dir, days)), media_type="text/html")
+        owner = is_owner(request)
+        mark = owner_token and request.query_params.get("mark") == "1"
+        forget = request.query_params.get("forget") == "1"
+        if mark:
+            owner = True
+        if forget:
+            owner = False
+        page = render_html(summarize_usage(log_dir, days), owner=owner if owner_token else False, key=key)
+        r = Response(page, media_type="text/html", headers={"Cache-Control": "no-store"})
+        if mark:
+            r.set_cookie(OWNER_COOKIE, owner_token, max_age=2 * 365 * 86400, httponly=True,
+                         secure=request.url.scheme == "https" or trust_proxy, samesite="lax")
+        elif forget:
+            r.delete_cookie(OWNER_COOKIE)
+        return r
 
     async def api_corpora(request):
         await run_in_threadpool(refresh)
@@ -456,6 +501,29 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
                if not cid or any(fnmatch.fnmatch(cid, p) for p in e["corpora"])]
         return JSONResponse({"examples": out})
 
+    def site_url(request) -> str:
+        scheme = "https" if trust_proxy else request.url.scheme
+        return f"{scheme}://{request.url.netloc}"
+
+    async def robots(request):
+        # crawlers may read the search page and the docs, but not run
+        # queries: no query links (/?corpus=...&q=...), no API, no statistics
+        return PlainTextResponse(ROBOTS + f"\nSitemap: {site_url(request)}/sitemap.xml\n",
+                                 headers={"Cache-Control": "max-age=3600"})
+
+    async def sitemap(request):
+        base = site_url(request)
+        pages = ["/", "/docs"]
+        for path in sorted((STATIC / "docs").glob("*.html")):
+            if path.stem != "index" and path.stem.replace("-", "").isalnum() \
+                    and (drafts or not docpages.is_draft(path.read_text(encoding="utf-8"))):
+                pages.append(f"/docs/{path.stem}")
+        body = "".join(f"  <url><loc>{base}{p}</loc></url>\n" for p in pages)
+        return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                        f"{body}</urlset>\n", media_type="application/xml",
+                        headers={"Cache-Control": "max-age=3600"})
+
     async def docs_page(request):
         name = request.path_params.get("page") or "index"
         path = STATIC / "docs" / f"{name}.html"
@@ -468,7 +536,7 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
             if docpages.is_draft(text):
                 return Response("Not found", status_code=404)
             text = docpages.public(text)
-        usage.view(f"/docs/{name}" if name != "index" else "/docs", visitor_of(request))
+        log_view(request, f"/docs/{name}" if name != "index" else "/docs")
         return HTMLResponse(text, headers=REVALIDATE)
 
     async def api_submit(request: Request):
@@ -489,6 +557,8 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
                     or not Path(base).expanduser().is_dir():
                 return err(f"'base' must be the absolute path of a folder: {base!r}")
         await run_in_threadpool(refresh)
+        usage.mark(visitor_of(request), owner=is_owner(request),
+                   bot=is_bot(request.headers.get("user-agent", ""), request.headers.get("accept-language", "")))
         try:
             job = jobs.submit(str(corpus), query, bool(body.get("legacy")),
                               client=network_of(request), visitor=visitor_of(request),
@@ -747,6 +817,8 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
                                                        lambda force=False: refresh(force))) + [
         Route("/", index),
         Route("/health", health),
+        Route("/robots.txt", robots),
+        Route("/sitemap.xml", sitemap),
         Route("/stats", stats_page),
         Route("/docs", docs_page),
         Route("/docs/{page}", docs_page),

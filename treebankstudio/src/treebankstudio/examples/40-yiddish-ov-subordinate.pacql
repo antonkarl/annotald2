@@ -1,5 +1,5 @@
 # OV/VO in subordinate clauses
-# corpora: penn-yiddish-*
+# corpora: penn-yiddish*, penn-parsed-corpus-of-historical-yiddish*
 # The corpus began as data for Santorini's work on Yiddish subordinate
 # clauses (Santorini 1989, ch. 4: the loss of INFL-final clauses).
 IP-SUB idoms MDF

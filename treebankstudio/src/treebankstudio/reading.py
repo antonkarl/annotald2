@@ -20,8 +20,9 @@ of lines), so the k-th word here is the k-th word in the query box.
 """
 from __future__ import annotations
 
-from .pacql import (BINARY, node_columns, EXISTS, LOCAL_WORDS, NEAR, NUMBERED, STRING, STRING_EXISTS, TRACE, VIA, DEFAULT, Expr,
+from .pacql import (BINARY, node_columns, EXISTS, LOCAL_WORDS, NEAR, NUMBERED, STRING, STRING_EXISTS, TREE_ID, TREE_NODE, TRACE, VIA, DEFAULT, Expr,
                     Query, bound_names, canonical, parse, _label_slots)
+from .treeid import NAMES as TREE_NAMES, TreePattern
 
 # two-node relations: (positive, negated between two nodes, negated with a
 # pattern: no such node). {a}, {b}: the nodes or pattern; {n}: a position;
@@ -191,6 +192,9 @@ class _Reader:
         words = self.written(e.line)
         if not words or self.synthetic(e, words):
             return
+        if e.op in TREE_ID:
+            self._role(e.line, 0, "value", None, "a pattern for the tree's ID (it names no node)")
+            return
         if e.op in STRING_EXISTS:
             node = None if (e.negated or e.tree_only) else self.node_of(e.a, scope)
             if e.op in NEAR:
@@ -252,6 +256,8 @@ class _Reader:
         words = self.written(e.line)
         if self.synthetic(e, words):
             return None
+        if e.op in TREE_ID:
+            return [{"t": "the tree's ID " + ("does not match " if e.negated else "matches ")}, {"val": e.a}]
         if e.op in STRING_EXISTS:
             text = " ".join(words[:-1]) if e.op not in NEAR else e.a
             if e.op in NEAR:
@@ -332,11 +338,19 @@ class _Reader:
         q = self.q
         blocks = []
         intro = []
-        if self.names:
+        if self.names.get(1) == TREE_NODE:
+            intro.append([{"t": "One result per tree: no line of the main section names a node."}])
+        elif self.names:
             anchor = {"node": 1, "name": self.names[1]}
             intro.append([{"t": "One result per "}, anchor,
                           {"t": ": every way of finding the other nodes counts as the same result."}])
         for attr, pattern, negated, line in q.where:
+            if isinstance(pattern, TreePattern):
+                quote = "'" if pattern.nocase else ""
+                intro.append([{"t": f"line {line}: only trees whose {'ID' if pattern.what == 'id' else pattern.what} "
+                                    f"{'does not match' if negated else 'matches'} "},
+                              {"val": f"{quote}{pattern.text}{quote}"}])
+                continue
             intro.append([{"t": f"line {line}: only texts whose {attr} "
                                 f"{'does not match' if negated else 'matches'} "}, {"val": pattern}])
         if intro:
@@ -386,10 +400,10 @@ class _Reader:
                                  + named(key))
                 else:
                     items.append([{"t": plain.get(what, f"{what} of ")}, ref(n)] + named(key))
-            items += [[{"t": f"the tree's {w}"}] + named(("tree", w)) for w in q.tree_meta]
+            items += [[{"t": TREE_NAMES.get(w, f"the tree's {w}")}] + named(("tree", w)) for w in q.tree_meta]
             items += [[{"t": f"the text's {w}"}] + named(("text", w)) for w in q.text_meta]
             blocks.append({"title": "Listed for each result", "items": items})
-        if len(self.names) > 1:
+        if len([x for x in self.names.values() if x != TREE_NODE]) > 1:
             blocks.append({"title": "", "intro": [{"t": "Nodes with different numbers are always different nodes."}],
                            "items": []})
         for (_, val), exprs in q.blocks.items():           # roles for lines not read above
@@ -402,7 +416,7 @@ class _Reader:
         return {
             "roles": {str(line): sorted(r.values(), key=lambda x: x["k"]) for line, r in self.roles.items()},
             "nodes": [{"node": n, "name": name, "lines": self.node_lines.get(n, [])}
-                      for n, name in self.names.items()],
+                      for n, name in self.names.items() if name != TREE_NODE],
             "reading": blocks,
         }
 
@@ -450,7 +464,7 @@ def _logic_block(self, lv) -> dict:
             table.append([{"t": f"... and {len(rows) - MAX_TABLE} more combinations"}])
         if need:
             items += [[{"t": "Which coding values give which value:"}]] + table
-    intro = [{"t": "Worked out from the coding values" + (" and text attributes" if lv.uses_text else "")
+    intro = [{"t": "Worked out from the coding values" + (" and the text's attributes or the tree's ID" if lv.uses_text else "")
                    + " after the search; the first value whose lines hold:"}]
     return {"title": f"Logic variable: {lv.name}", "intro": intro, "items": items}
 

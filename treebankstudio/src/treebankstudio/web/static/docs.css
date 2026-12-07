@@ -101,3 +101,12 @@ main.doc table.visibility.wrap td:first-child { white-space: normal; min-width: 
 p.formula { margin: 10px 0 10px 24px; font-size: 15px; line-height: 1.6; }
 /* a count that links to the query that gives it (docs.js, a[data-query]) */
 a.count { text-decoration-style: dotted; text-underline-offset: 2px; }
+
+/* pictures (screenshots): never wider than the text column */
+main.doc img { display: block; max-width: 100%; height: auto; margin: 12px 0; border: 1px solid #ddd; border-radius: 4px; }
+
+/* a warning in the text, in red: <span class="warn"> */
+:root { --warn: #c00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --warn: #ff7b72; } }
+:root[data-theme="dark"] { --warn: #ff7b72; }
+main.doc .warn { color: var(--warn); }

@@ -1,5 +1,5 @@
 """Logic variables: '?x:y' sections whose value is worked out from the values
-of coding variables (and text attributes) after the search.
+of coding variables (and text attributes, and the tree's ID) after the search.
 
     ?heavyov:1
     ov == 1 and (heavy == very or not topicalized)
@@ -19,7 +19,8 @@ Each line is an expression:
     not   not a
     comparison                highest: var == pattern, var != pattern,
                               var < n, <=, >, >= (numbers); 'text.year' for
-                              a text attribute; a bare name for a variable
+                              a text attribute, 'tree.id' and 'tree.treeid'
+                              for the tree (treeid.py); a bare name for a variable
                               whose values are 0 and 1 (== 1)
     ( ... )                   grouping
 
@@ -43,6 +44,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .treeid import COLUMNS as TREE_COLUMNS, NAMES as TREE_NAMES, TreePattern
+
 OPS = ("==", "!=", "<=", ">=", "<", ">")
 WORDS = ("and", "or", "not")
 
@@ -53,7 +56,7 @@ class LogicVar:
     line: int
     # (value, expressions, header line), in the order written
     values: list[tuple[str, list, int]] = field(default_factory=list)
-    uses_text: bool = False
+    uses_text: bool = False         # a text attribute or the tree's ID: per result
 
 
 @dataclass
@@ -67,10 +70,10 @@ class Filter:
     uses_text: bool = False
 
 
-def removed(filters: list[Filter], codes: dict[str, str], attr=None) -> bool:
+def removed(filters: list[Filter], codes: dict[str, str], attr=None, tree=None) -> bool:
     """Whether a result with these values (logic variables included) is
     removed by one of the filters."""
-    return any(all(evaluate(e, codes, attr) for e in f.exprs) for f in filters)
+    return any(all(evaluate(e, codes, attr, tree) for e in f.exprs) for f in filters)
 
 
 class _Error(Exception):
@@ -269,7 +272,17 @@ class _Parser:
             # operand is one word
             nxt = self.peek_word()
             raise _Error(f"write text.{nxt or 'year'} (one word, with a dot) for a text attribute in a logic line")
-        if name.startswith("text."):
+        if name == "tree" and name not in self.known:
+            nxt = self.peek_word()
+            raise _Error(f"write tree.{nxt if nxt in TREE_COLUMNS else 'id'} (one word, with a dot) for the "
+                         "tree's ID in a logic line")
+        if name.startswith("tree."):
+            if name[5:] not in TREE_COLUMNS:
+                raise _Error(f"unknown tree column '{name[5:]}'; a logic line can use tree.id (the ID string) "
+                             "and tree.treeid (the number in the treeid column)")
+            self.text_used = True
+            ref, values = ("tree", name[5:]), None
+        elif name.startswith("text."):
             attr = name[5:]
             if not attr:
                 raise _Error("'text.' needs an attribute name: 'text.year < 1700'")
@@ -288,15 +301,18 @@ class _Parser:
         self.ws()
         op = next((o for o in OPS if self.s.startswith(o, self.i)), None)
         if op is None:                                  # 'topicalized': == 1
-            if ref[0] == "text":
-                raise _Error(f"'text.{ref[1]}' needs a comparison: 'text.{ref[1]} == ...'")
+            if ref[0] != "var":
+                raise _Error(f"'{name}' needs a comparison: '{name} == ...'")
             if sorted(values) != ["0", "1"]:
                 raise _Error(f"'{name}' alone means {name} == 1, for a variable with the values 0 and 1; "
                              f"{name} has the values {', '.join(values)}: write {name} == ...")
             return ("cmp", ref, "==", (re.compile("(?:1)"), False, "1"))
         self.i += len(op)
         raw = self.value()
-        label = f"text.{ref[1]}" if ref[0] == "text" else ref[1]
+        label = name
+        if ref == ("tree", "id") and op not in ("==", "!="):
+            raise _Error(f"'{op}' compares numbers, and tree.id is a string: use == or != with a pattern "
+                         "(tree.treeid is the tree's number in the corpus)")
         if op in ("==", "!="):
             return ("cmp", ref, op, self.pattern(raw, label, values))
         n = _number(raw)
@@ -315,6 +331,11 @@ class _Parser:
         body = raw[1:-1] if quote else raw
         negated = len(body) > 1 and body[0] == "!"
         body = body[1:] if negated else body
+        if label.startswith("tree."):
+            p = TreePattern(label[5:], body, quote == "'")
+            if p.what != "id" and p.error():
+                raise _Error(f"invalid pattern '{raw}': {p.error()}")
+            return p, negated, raw          # an ID that is no pattern: the engine checks
         try:
             rx = re.compile(f"(?:{body})", re.I if quote == "'" else 0)
         except re.error as e:
@@ -355,15 +376,20 @@ def parse_line(text: str, known: dict[str, list[str]], later: set[str], attrs=No
         raise LineError(str(e), p.i) from None
 
 
-def evaluate(e, codes: dict[str, str], attr=None) -> bool:
+def evaluate(e, codes: dict[str, str], attr=None, tree=None) -> bool:
+    """``attr``: text attribute -> value. ``tree``: comparison with tree.id or
+    tree.treeid -> whether it holds for the result's tree (the engine tests
+    a pattern once for every tree, not once per result)."""
     kind = e[0]
     if kind == "or":
-        return any(evaluate(x, codes, attr) for x in e[1])
+        return any(evaluate(x, codes, attr, tree) for x in e[1])
     if kind == "and":
-        return all(evaluate(x, codes, attr) for x in e[1])
+        return all(evaluate(x, codes, attr, tree) for x in e[1])
     if kind == "not":
-        return not evaluate(e[1], codes, attr)
+        return not evaluate(e[1], codes, attr, tree)
     _, ref, op, rhs = e
+    if ref[0] == "tree":
+        return tree(e) if tree else False
     value = codes.get(ref[1], "") if ref[0] == "var" else (attr(ref[1]) if attr else "")
     value = "" if value is None else str(value)
     if op in ("==", "!="):
@@ -371,19 +397,35 @@ def evaluate(e, codes: dict[str, str], attr=None) -> bool:
         hit = bool(rx.fullmatch(value)) != negated
         return hit if op == "==" else not hit
     n = _number(value)
-    if n is None:
-        return False
+    return n is not None and compare(n, op, rhs)
+
+
+def compare(n: float, op: str, rhs: float) -> bool:
     return {"<": n < rhs, "<=": n <= rhs, ">": n > rhs, ">=": n >= rhs}[op]
 
 
-def logic_codes(logic: list[LogicVar], codes: dict[str, str], attr=None) -> dict[str, str]:
+def tree_tests(e) -> list[tuple]:
+    """The comparisons with tree.id or tree.treeid in an expression."""
+    if e[0] in ("or", "and"):
+        return [t for x in e[1] for t in tree_tests(x)]
+    if e[0] == "not":
+        return tree_tests(e[1])
+    return [e] if e[1][0] == "tree" else []
+
+
+def patterns_of(e) -> list[TreePattern]:
+    """The patterns of those comparisons (not the numbers of <, > etc.)."""
+    return [t[3][0] for t in tree_tests(e) if t[2] in ("==", "!=")]
+
+
+def logic_codes(logic: list[LogicVar], codes: dict[str, str], attr=None, tree=None) -> dict[str, str]:
     """The codes with every logic variable's value added, in order (each
     can use the ones before it)."""
     out = dict(codes)
     for lv in logic:
         out[lv.name] = ""
         for value, exprs, _ in lv.values:
-            if all(evaluate(e, out, attr) for e in exprs):
+            if all(evaluate(e, out, attr, tree) for e in exprs):
                 out[lv.name] = value
                 break
     return out
@@ -417,7 +459,7 @@ def describe(e, outer: int = 0) -> str:
 
 def _comparison(e, negate: bool = False) -> str:
     _, ref, op, rhs = e
-    name = f"the text's {ref[1]}" if ref[0] == "text" else ref[1]
+    name = f"the text's {ref[1]}" if ref[0] == "text" else TREE_NAMES[ref[1]] if ref[0] == "tree" else ref[1]
     if op in ("==", "!="):
         _, negated, raw = rhs
         is_ = ((op == "==") != negated) != negate

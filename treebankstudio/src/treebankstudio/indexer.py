@@ -257,6 +257,9 @@ def build_index(manifest: Manifest, out: Path, progress=True) -> dict:
     tree_id = 0
     sep = manifest.lemma_separator
     files = manifest.files()
+    marker = manifest.split_marker()
+    # a file is called by its name; with its folder if names occur twice
+    unique = len({p.name for p in files}) == len(files)
     row_keys = ("pre", "last", "parent", "rank", "nchildren", "depth", "label_id",
                 "idx_label", "idx_leaf", "word_id", "lemma_id", "leaf_start", "leaf_end", "pos",
                 "ignored", "crank", "nchildren_c", "cleaf_before", "cleaf_count",
@@ -268,7 +271,9 @@ def build_index(manifest: Manifest, out: Path, progress=True) -> dict:
                 "wbefore", "wcount", "wpos")
 
     for text_no, path in enumerate(files, 1):
-        attrs = sources.text_attrs(manifest.filename_attributes(path.name), path.stem, path.name)
+        file = path.name if unique else manifest.relative(path)
+        attrs = sources.text_attrs(manifest.filename_attributes(path.name), path.stem, path.name,
+                                   manifest.relative(path))
         bad: list[str] = []
         trees = psd.read_file(path, manifest.id_label, errors=bad)
         for msg in bad:
@@ -288,13 +293,13 @@ def build_index(manifest: Manifest, out: Path, progress=True) -> dict:
         new_words_per_tree, legacy_terms_per_tree = [], []
         for ordinal, pt in enumerate(trees, 1):
             tree_id += 1
-            where = f"{path.name}:{ordinal}" + (f" {pt.tree_ref}" if pt.tree_ref else "")
+            where = f"{file}:{ordinal}" + (f" {pt.tree_ref}" if pt.tree_ref else "")
             if pt.tree_ref is None:
                 checks.add("no_id", where)
             elif pt.tree_ref in seen_ids:
                 checks.add("duplicate_id", f"{where} (also {seen_ids[pt.tree_ref]})")
             else:
-                seen_ids[pt.tree_ref] = f"{path.name}:{ordinal}"
+                seen_ids[pt.tree_ref] = f"{file}:{ordinal}"
             if pt.root[0] == "" and sum(1 for c in pt.root[1:] if isinstance(c, list)
                                         and c[0] not in top_skip) >= 2:
                 checks.add("several_constituents", where)
@@ -376,11 +381,11 @@ def build_index(manifest: Manifest, out: Path, progress=True) -> dict:
                 for k, v in zip(row_keys, r):
                     N[k].append(v)
                 span = slice(r[11], r[12] + 1)
-                N["nodewords"].append(len(plain_words(words[span], mask[span], manifest.split_word_marker)))
+                N["nodewords"].append(len(plain_words(words[span], mask[span], marker)))
                 N["nodewords_legacy"].append(len(legacy_words(words[span])))
 
-            new_words = plain_words(words, mask, manifest.split_word_marker)
-            spans = token_spans([w for w, m in zip(words, mask) if m], manifest.split_word_marker)
+            new_words = plain_words(words, mask, marker)
+            spans = token_spans([w for w, m in zip(words, mask) if m], marker)
             assert [t for t, _, _ in spans] == new_words, where
             for tpos, (tok, first, last) in enumerate(spans):
                 K["tree_id"].append(tree_id)
@@ -409,7 +414,7 @@ def build_index(manifest: Manifest, out: Path, progress=True) -> dict:
             legacy_terms_per_tree.append(
                 [w for w in words if w and w[0] not in NON_WORD_START and w not in LEGACY_PUNCT])
 
-        texts.append({"text_no": text_no, "file": path.name, **attrs,
+        texts.append({"text_no": text_no, "file": file, **attrs,
                       **_text_stats(new_words_per_tree)})
         texts_legacy.append({"text_no": text_no, **_text_stats(legacy_terms_per_tree)})
         if progress:
@@ -439,7 +444,7 @@ def build_index(manifest: Manifest, out: Path, progress=True) -> dict:
         "text_key": manifest.text_key or "",
         "text_attributes": attr_names,
         "lemma_separator": manifest.lemma_separator or "",
-        "split_word_marker": manifest.split_word_marker,
+        "split_word_marker": marker,
         "ignore_labels": sorted(ignored),
         "tree_attributes": sources.tree_names,
         "checks": checks.report(),

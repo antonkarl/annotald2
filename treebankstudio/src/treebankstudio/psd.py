@@ -20,13 +20,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
+from .errors import UserError, read_text
+
 TOKEN = re.compile(r"\(|\)|[^\s()]+")
 # CorpusSearch's comments: /* ... */, and /~* ... *~/ (the sentence in its
 # output, and in tbs query's)
 COMMENT = re.compile(r"/\*.*?\*/|/~\*.*?\*~/", re.S)
 
 
-class PsdError(ValueError):
+class PsdError(UserError, ValueError):
     pass
 
 
@@ -84,6 +86,36 @@ def normalize(raw: list, id_label: str = "ID") -> ParsedTree:
     return ParsedTree(root=root, tree_ref=tree_ref)
 
 
+WRAPPED = re.compile(r"^\(\s*\([^\s()]+[\s(]", re.M)      # "( (IP-MAT ..." at the start of a line
+BARE = re.compile(r"\s*\([^\s()]+\s*\([^\s()]+[\s(]")     # "(IP-MAT (NP ..." at the start of the file
+
+
+def has_trees(path: str | Path) -> bool:
+    """Whether a file holds trees, for files whose name does not say so
+    (.txt): notes and readmes do not."""
+    try:
+        with open(path, "rb") as f:
+            text = f.read(1 << 20).decode("utf-8-sig", errors="replace")     # enough to see one
+    except OSError:
+        return False
+    text = COMMENT.sub(" ", text)
+    return bool(WRAPPED.search(text) or BARE.match(text))
+
+
+def split_word_marker(files) -> str:
+    """How the files mark a word split in two: "@" (tsu@ @m) or "$" (við$ $skila,
+    also if there are none). A lemma or gloss may follow the marker (zu@=zu)."""
+    n = {}
+    for m in "$@":
+        q = re.escape(m)
+        pair = re.compile(rf"[^\s()]{q}(?:[-=^][^\s()]*)?\)[\s)]*(?:\([^\s()]+\s*)+{q}[^\s()]")
+        n[m] = pair, 0
+    for f in files:
+        text = Path(f).read_text(encoding="utf-8-sig", errors="replace")
+        n = {m: (pair, k + sum(1 for _ in pair.finditer(text))) for m, (pair, k) in n.items()}
+    return "@" if n["@"][1] > n["$"][1] else "$"
+
+
 TREE_START = re.compile(r"^\((?=\s)", re.M)    # a tree's "( " at the start of a line
 
 
@@ -96,7 +128,7 @@ def read_file(path: Path, id_label: str = "ID", encoding: str = "utf-8",
     Every tree has its place in the file, counting every tree (also those
     left out here or later, e.g. CODE-only trees), as ``extra["position"]``,
     from 1 (Annotald addresses trees by file and position)."""
-    text = Path(path).read_text(encoding=encoding)
+    text = read_text(path, PsdError, encoding)
     try:
         out = [normalize(t, id_label) for t in parse_trees(text, str(path))]
         for k, t in enumerate(out, 1):

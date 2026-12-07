@@ -9,10 +9,13 @@ Example (manifests/icepahc-v2024.03.toml)::
     version = "2024.03"
     license = "CC BY 4.0"
     files = "../corpora/icepach-v2024.03/psd/*.psd"   # relative to this file; any suffix
+    # or several: files = ["texts-MHG/*.txt", "texts-NHG/*.txt"]; with subfolders: "**/*.psd"
     exclude = ["../corpora/x/old/*.psd"]   # optional: matched files to leave out
+    trees_only = true        # optional: leave out matched files without trees (notes among .txt files)
 
     [format]
     lemma_separator = "-"    # leaves are word-lemma; omit if no lemmas
+    split_word_marker = "@"  # a word split in two: tsu@ @m; omit: "@" or "$", as the files show it
     id_label = "ID"
     punctuation_labels = [",", ".", "\\"", ":", ";", "-", "LB"]   # not words
     code_labels = ["CODE"]   # not words either
@@ -42,8 +45,11 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .errors import UserError, os_message
+from .psd import has_trees, split_word_marker
 
-class ManifestError(ValueError):
+
+class ManifestError(UserError, ValueError):
     pass
 
 
@@ -54,12 +60,13 @@ class Manifest:
     name: str
     version: str
     license: str
-    files_glob: str
+    files_glob: str | list[str]
     # globs (relative to the manifest) of files matched by files_glob but left out
     files_exclude: list[str] = field(default_factory=list)
+    trees_only: bool = False
     lemma_separator: str | None = None
     # marker of a word the annotation split in two (``mál$ $inu``); IPCHG: "@"
-    split_word_marker: str = "$"
+    split_word_marker: str | None = None      # None: see split_marker()
     id_label: str = "ID"
     skip_root_labels: list[str] = field(default_factory=list)
     punctuation_labels: list[str] = field(default_factory=list)
@@ -75,8 +82,16 @@ class Manifest:
     @classmethod
     def load(cls, path: str | Path) -> "Manifest":
         path = Path(path).resolve()
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
+        if path.is_dir():
+            raise ManifestError(f"{path} is a folder, not a corpus description (.toml); to add a folder of "
+                                f".psd files: treebankstudio corpus add {path}")
+        try:
+            with open(path, "rb") as f:
+                data = tomllib.loads(f.read().decode("utf-8-sig"))
+        except OSError as e:
+            raise ManifestError(os_message(e)) from None
+        except ValueError as e:                # not TOML, or not UTF-8
+            raise ManifestError(f"{path} is not a valid corpus description (.toml): {e}") from None
         try:
             c = data["corpus"]
             fmt = data.get("format", {})
@@ -90,8 +105,9 @@ class Manifest:
                 license=c.get("license", ""),
                 files_glob=c["files"],
                 files_exclude=list(c.get("exclude", [])),
+                trees_only=bool(c.get("trees_only", False)),
                 lemma_separator=fmt.get("lemma_separator") or None,
-                split_word_marker=fmt.get("split_word_marker", "$"),
+                split_word_marker=fmt.get("split_word_marker"),
                 id_label=fmt.get("id_label", "ID"),
                 skip_root_labels=list(fmt.get("skip_root_labels", [])),
                 punctuation_labels=list(fmt.get("punctuation_labels", [])),
@@ -105,22 +121,42 @@ class Manifest:
             )
         except KeyError as e:
             raise ManifestError(f"{path}: missing required key {e}") from None
+        except re.error as e:
+            raise ManifestError(f"{path}: filename_pattern is not a valid regular expression: {e}") from None
+        except (TypeError, AttributeError) as e:         # e.g. corpus = "x" instead of a [corpus] section
+            raise ManifestError(f"{path}: a value of the wrong kind: {e}") from None
+
+    def split_marker(self) -> str:
+        """The marker of split words: as the manifest says, else as the files
+        show it."""
+        if not self.split_word_marker:
+            self.split_word_marker = split_word_marker(self.files())
+        return self.split_word_marker
 
     def files(self) -> list[Path]:
-        pattern = self.files_glob
-        if not Path(pattern).is_absolute():
-            pattern = str(self.path.parent / pattern)
-        found = sorted(Path(p) for p in glob.glob(pattern))
-        if self.files_exclude:
-            skip = set()
-            for ex in self.files_exclude:
-                if not Path(ex).is_absolute():
-                    ex = str(self.path.parent / ex)
-                skip.update(Path(p) for p in glob.glob(ex))
-            found = [p for p in found if p not in skip]
+        folder = glob.escape(str(self.path.parent))     # its name is no pattern, also with '[' in it
+
+        def matches(patterns) -> set[Path]:
+            full = [p if Path(p).is_absolute() else f"{folder}/{p}" for p in patterns]
+            return {Path(f) for p in full for f in glob.glob(p, recursive=True)}
+        patterns = [self.files_glob] if isinstance(self.files_glob, str) else self.files_glob
+        pattern = ", ".join(patterns)
+        found = sorted(matches(patterns) - matches(self.files_exclude))
         if not found:
             raise ManifestError(f"{self.path}: no files match {pattern}")
+        if self.trees_only:
+            found = [p for p in found if has_trees(p)]
+            if not found:
+                raise ManifestError(f"{self.path}: none of the files that match {pattern} has trees")
         return found
+
+    def relative(self, path: Path) -> str:
+        """A file's path from the manifest's folder (texts-MHG/x.txt), or its
+        name if it is elsewhere."""
+        try:
+            return path.relative_to(self.path.parent).as_posix()
+        except ValueError:
+            return path.name
 
     def filename_attributes(self, filename: str) -> dict[str, str]:
         """Attributes of a text from its file name, in pattern order. Other

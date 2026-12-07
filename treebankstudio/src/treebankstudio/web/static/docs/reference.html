@@ -336,6 +336,8 @@ expression that must match the whole label, word or lemma.</p>
       gets a notice saying so, since the other texts can hardly match</td></tr>
   <tr><td>'w1 w2' <a href="/docs/relations#stringexists">stringexists</a></td><td>a string of words anywhere in the tree (also
       <code>lemmastringexists</code>); a <a href="#phrases">word lookup</a>, not an exists line</td></tr>
+  <tr><td>X <a href="/docs/relations#inid">inid</a></td><td>the tree's ID matches X; about the tree, so it names no
+      node (<a href="#treeid">searching by tree ID</a>)</td></tr>
   <tr><td>X !exists</td><td><b>Negation</b>: no node in the tree matches X (also <code>!labelexists</code>,
       <code>!wordexists</code>, <code>!lemmaexists</code>)</td></tr>
 </table>
@@ -434,6 +436,8 @@ finds 43,793 instances of <i>og</i>, and <code>'og' wordexists</code> 46,841, wi
       <code>idomsviatrace</code>); see <a href="#traces">traces</a></td></tr>
   <tr><td>text author 'jón.*'</td><td>a text attribute under <code>where:</code>, whatever its case;
       see <a href="#where">searching only some texts</a></td></tr>
+  <tr><td>'.*firstgrammar.*' inid</td><td>a tree's ID, whatever its case (also <code>tree id</code> under
+      <code>where:</code>); see <a href="#treeid">searching by tree ID</a></td></tr>
 </table>
 <p>Double quotes are the same as no quotes. Labels are never in quotes: quotes mark a word.</p>
 <p>A word in double quotes is the same as one without quotes: <code>"Guð"</code> finds
@@ -526,6 +530,46 @@ NP-SBJ idoms .*-D
 where:
 text century 15|16
 text genre !rel</pre>
+
+<h2 id="treeid">Searching by tree ID</h2>
+<p>Nearly every tree has an ID, such as <code>1150.FIRSTGRAMMAR.SCI-LIN,.54</code>, shown above each
+result. A <code>tree id</code> line under <code>where:</code> searches only the trees whose ID
+matches a pattern. Main clauses with a subject in the <i>First Grammatical Treatise</i> (147 in
+IcePaHC 2024.03):</p>
+<pre class="query">IP-MAT idoms NP-SBJ
+
+where:
+tree id .*FIRSTGRAMMAR.*
+
+meta:
+tree id</pre>
+<p>The pattern must match the whole ID, so a part of one needs <code>.*</code> around it. Quotes and
+<code>!</code> work as in the other lines of <code>where:</code>, and <code>|</code> separates several
+IDs. An ID can also be pasted as it is: it finds its own tree even when it has characters with a
+meaning in patterns, such as the <code>+</code> and <code>[ ]</code> in the IDs of some corpora.</p>
+<p>The same can be written as a line of its own, as with CorpusSearch's <code>InID</code>:</p>
+<pre class="query">IP-MAT idoms NP-SBJ
+1150.FIRSTGRAMMAR.SCI-LIN,.54 inid</pre>
+<p>Such a line is about the tree and names no node. It can stand anywhere, also first, without
+becoming the anchor, and <code>!inid</code> is true of the other trees. It can also be used in
+coding values, <code>either:</code>/<code>or:</code> sections and <code>none:</code> blocks. When
+nothing in the first section names a node, the results are the trees themselves (183 here):</p>
+<pre class="query">.*FIRSTGRAMMAR.* inid</pre>
+<p>The results are the same with <code>where:</code> and with <code>inid</code> in the first section, and so
+is the summary, which then counts only the trees whose ID matches. In the other sections,
+<code>inid</code> does not change what the summary counts.</p>
+<p>In <a href="#logic">logic variables</a> and <a href="#filter">filters</a>, the ID is
+<code>tree.id</code> (<code>tree.id == .*FIRSTGRAMMAR.*</code>). For choosing trees,
+<code>where:</code> is faster, since a filter removes results after the search.</p>
+<p><b>treeid is another number.</b> The <code>treeid</code> column of the output counts the trees
+through the whole corpus, and is not the number at the end of the ID: tree 53 of the second text in
+IcePaHC 2024.03 has treeid 236. It can be used to go back to rows of an earlier table, with
+<code>tree treeid 236|240</code> under <code>where:</code>, and in logic lines, where it can be compared
+as a number (<code>tree.treeid &lt; 100</code>). It can change from one version of a corpus to the next.
+For trees 43 to 54 of a text, use the ID:
+<code>tree id .*FIRSTGRAMMAR.*[.](4[3-9]|5[0-4])</code>.</p>
+<p>A tree without an ID (17 in IcePaHC 2024.03) counts as having an empty one, so it is among the
+results of <code>!inid</code>, and <code>tree id !.+</code> finds such trees.</p>
 
 <h2 id="traces">Traces and empty categories</h2>
 <p>Words and empty categories (<code>*T*-1</code>, <code>*ICH*-2</code>, <code>*pro*</code>,
@@ -873,6 +917,8 @@ held, or the one that catches the rest), not that the tree has no object before 
       logic line every operand is one word (in <code>where:</code> and <code>meta:</code> it is
       <code>text year</code>, with a space); a text whose value is not a number makes a comparison
       of numbers false</td></tr>
+  <tr><td>tree.id == .*JOHN.*<br>tree.treeid &lt; 100</td><td>the <a href="#treeid">tree's ID</a>, and its number
+      in the corpus (the <code>treeid</code> column)</td></tr>
   <tr><td>a and b, a or b, not a</td><td>and, or, not; parentheses group</td></tr>
 </table>
 <p>The order of operations is the usual one (as in Python): comparisons first, then
@@ -898,8 +944,8 @@ of them goes in quotes: with <code>neg:not</code> and <code>neg:never</code> as 
 <code>neg == 'not'</code> (a bare <code>neg == not</code> is an error). In the query box, the operators
 of a logic line have their own color, and a quoted one does not. Putting the cursor on a
 parenthesis marks its partner, and on a variable, every place where it is named.</p>
-<p>A logic variable can use every coding variable, the logic variables above it, and text
-attributes; not the <code>either:</code>/<code>or:</code> sections, which have no names, and not the
+<p>A logic variable can use every coding variable, the logic variables above it, text
+attributes and the tree's ID; not the <code>either:</code>/<code>or:</code> sections, which have no names, and not the
 nodes or their words. Names and values are checked before the search: a value that no coding
 value has (<code>np == prn</code>) is an error that lists the values. A value that no combination of
 the coding values can reach gets a notice, and <b>How it is read</b> shows a table of which coding
@@ -931,7 +977,7 @@ for which an expression holds, write <code>not ( … )</code> around it. A filte
 each result has, those of the first combination of coding values it matches, and a removed result
 does not move on to a later value it also matches. So the query gives what running it without
 the filter and deleting the matching rows would give. A filter can use the coding variables, the
-logic variables above it and text attributes, and it has no column. The
+logic variables above it, text attributes and the tree's ID, and it has no column. The
 <a href="/docs/logic#filter">Logical operations</a> page has more on filters, and on
 <a href="/docs/logic#nested">nested logic</a>: and, or and not to any depth over coding
 variables.</p>
@@ -954,6 +1000,8 @@ or the same kind can be given on several lines; the columns are
 trees, such as the fitt and line of the Heliand or the Bible chapter and verse in
 FarPaHC; <code>text</code> gives the tree's own value where it has one. Columns
 come out in the order written.</p>
+<p><code>tree treewords</code> is the number of words in the tree, and <code>tree id</code> the
+tree's full <a href="#treeid">ID</a> (column <code>id</code>).</p>
 <p>Three <code>node</code> columns say where a node's words are in the sentence. Words are
 counted as in the text column: no punctuation, traces or other empty categories, and a word
 split in the annotation (<code>mál$ $ið</code>) is one word.</p>
@@ -982,8 +1030,8 @@ node subjectwords:nodewords NP-SBJ
 node gap:wordsbetween VBDI NP-OB1
 text written:year
 tree length:treewords</pre>
-<p>This works for every <code>node</code>, <code>text</code> and <code>tree treewords</code>
-line. A named <code>node</code> line has one node (or two, for <code>wordsbetween</code>);
+<p>This works for every <code>node</code> and <code>text</code> line, <code>tree treewords</code>
+and <code>tree id</code>. A named <code>node</code> line has one node (or two, for <code>wordsbetween</code>);
 put each node on a line of its own. A name is letters, digits and <code>_</code>, starting with
 a letter, and not a <a href="#reserved">reserved word</a>. Columns without a name are named as
 above, numbered among the unnamed ones of the same kind. A name changes only the column's name:
@@ -1013,7 +1061,7 @@ What a section can see follows from the step it belongs to.</p>
       was chosen.</li>
 </ol>
 <p><code>where:</code> works before all this: it decides which trees are searched, by the texts'
-attributes, and names no nodes. <code>define:</code> is a shortcut that is filled in before
+attributes or the trees' IDs, and names no nodes. <code>define:</code> is a shortcut that is filled in before
 anything else, wherever it is written.</p>
 <table class="visibility">
   <tr><th>Section</th><th>Can use the names of</th><th>Its new names are</th></tr>
@@ -1025,7 +1073,7 @@ anything else, wherever it is written.</p>
       values of the same combination</td><td>new nodes, which must differ from all other nodes of the
       combination</td></tr>
   <tr><td>logic variables (<code>?x:1</code>)</td><td>the values of the coding variables and of the logic
-      variables above, and text attributes</td><td>(names no nodes)</td></tr>
+      variables above, text attributes and the tree's ID</td><td>(names no nodes)</td></tr>
   <tr><td>filters (<code>?!:</code>)</td><td>the same as logic variables</td><td>(names no nodes)</td></tr>
   <tr><td><code>meta:</code></td><td>the main section, alternatives and coding values (<code>-</code> where the value
       that names the node does not apply)</td><td>(names no new nodes)</td></tr>
@@ -1123,6 +1171,7 @@ others follow the same pattern. A query means the same whichever spelling it use
   <tr><td>idomstotal&lt;</td><td><code>iDomsTotal&lt;</code></td></tr>
   <tr><td>idomstotal&gt;</td><td><code>iDomsTotal&gt;</code></td></tr>
   <tr><td>exists</td><td><code>Exists</code></td></tr>
+  <tr><td>inid</td><td><code>InID</code>, <code>inID</code></td></tr>
   <tr><td>labelexists</td><td><code>LabelExists</code>, <code>labelExists</code></td></tr>
   <tr><td>wordexists</td><td><code>WordExists</code>, <code>wordExists</code></td></tr>
   <tr><td>lemmaexists</td><td><code>LemmaExists</code>, <code>lemmaExists</code></td></tr>
@@ -1151,7 +1200,7 @@ later.</p>
 patterns are regular expressions and ignore an index (<code>NP-SBJ</code> also finds
 <code>NP-SBJ-2</code>), <code>sameindex</code> also reads a trace under a node, and
 <code>ccommands</code> follows CorpusSearch's definition (<a href="#ccommands">more</a>).
-CorpusSearch's <code>Column</code>, <code>DomsT</code>, <code>InID</code>, <code>IsRoot</code>, <code>iDomsT</code> are not available; a query
+CorpusSearch's <code>Column</code>, <code>DomsT</code>, <code>IsRoot</code>, <code>iDomsT</code> are not available; a query
 that uses them says so. A query in CorpusSearch's own form, such as
 <code>(NP-SBJ* iDoms PRO*) AND ...</code>, gets a message showing how to write it here:
 one relation per line, no parentheses, <code>.*</code> where CorpusSearch has
@@ -1164,7 +1213,7 @@ one relation per line, no parentheses, <code>.*</code> where CorpusSearch has
       (<code>domsstring</code>, <code>spansstring</code> and their lemma versions), the
       <a href="#lowest">lowest</a> relations (<code>domslowest</code>, <code>domsstringlowest</code>,
       <code>domslemmastringlowest</code>), <a href="#phrases"><code>stringexists</code></a> and
-      <code>lemmastringexists</code>, <code>near</code> and <code>lemmanear</code>, <a href="#aliases">aliases</a> for the relation names, <code>either:</code>/<code>or:</code>, <code>where:</code>, <code>exists</code> and its versions for labels, words and lemmas,
+      <code>lemmastringexists</code>, <code>near</code> and <code>lemmanear</code>, <a href="#aliases">aliases</a> for the relation names, <code>either:</code>/<code>or:</code>, <code>where:</code>, <a href="#treeid">tree IDs</a>, <code>exists</code> and its versions for labels, words and lemmas,
       single quotes to <a href="#case">ignore case</a>, <a href="#none">none:</a> blocks,
       <a href="#other-than"><code>!</code> on a label or a word</a>,
       comments (<code>#</code>), the "otherwise" coding value, <code>[1]</code>/<code>[2]</code>

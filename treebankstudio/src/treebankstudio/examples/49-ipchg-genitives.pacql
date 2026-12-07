@@ -1,5 +1,5 @@
 # Genitive before or after the noun
-# corpora: ipchg-*
+# corpora: ipchg*
 # default: yes
 # Like the corpus authors' own case study (Sapp et al. 2024, LREC-COLING):
 # Gen-N declines over time, and long genitives favor N-Gen.

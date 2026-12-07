@@ -64,7 +64,14 @@ async function init() {
     (c.listed === "older" ? older : sel).append(new Option(`${c.name} ${c.version}`, c.id));
   }
   if (older.children.length) sel.append(older);
-  if (!corpora.length) {
+  // the user's own corpora that cannot be searched: built by an older version, say
+  const mine = local ? await api("/api/local/corpora").catch(() => null) : null;
+  const unusable = (mine ? mine.corpora : []).filter((c) => !corpora.some((x) => x.id === c.id));
+  if (unusable.length) {
+    const ids = unusable.map((c) => c.id).join(", ");
+    showError(`Cannot be searched now: ${ids}. The Corpora page (link at the top) says why, and can rebuild `
+      + `${unusable.length === 1 ? "its index" : "their indexes"}.`);
+  } else if (!corpora.length) {
     showError("No corpora are available on this server at the moment.");
   }
   // a link from the documentation can say which corpus and query to load

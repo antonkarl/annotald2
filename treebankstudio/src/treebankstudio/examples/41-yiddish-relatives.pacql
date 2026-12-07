@@ -1,5 +1,5 @@
 # Subject vs object relatives
-# corpora: penn-yiddish-*
+# corpora: penn-yiddish*, penn-parsed-corpus-of-historical-yiddish*
 CP-REL idoms WNP
 
 object:1

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treebank Studio on your own computer, with Annotald 2 · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body data-corpus="icepahc-v2024.03">
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h1>Treebank Studio on your own computer, with Annotald 2</h1>
+
+<p>Treebank Studio is the software that runs the search engine on treebankstudio.org and Annotald 2 is an editor for Penn-style phrase-structure treebanks in the labeled bracketing (.psd) format. <b>Annotald 2 is integrated with Treebank Studio</b> and .pacql queries can be used to flag annotation problems or edit only trees that match some pattern. If you want to use Treebank Studio to search parsed corpora on your own computer, or use Annotald 2 to edit your local treebank files, you can download the installation package below. <b>Installation scripts for Windows, macOS, and Linux</b> are included. <b>This version runs without dependency issues on modern Python in 2026</b>; theoretically, and in tests so far (some other versions run into issues).</p>
+
+<ul>
+   <li><a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b5/annotald-tbs-v2.0.0b5.zip">Treebank Studio and Annotald 2 Installer</a> (Windows, macOS, and Linux) <br/> 
+    Versions 0.4.2/2.0.0b5 (December 1st, 2026; zip, 523 KB)<br />
+    (<span class="warn">b5 is for beta 5; please email about bugs:</span> <a href="mailto:anton.karl.ingason@gmail.com">anton.karl.ingason@gmail.com</a>)
+</li>
+</ul>
+
+<p>After downloading, unzip the file and double click <b>install-windows.cmd</b> on Windows,
+or on macOS or Linux type <code>sh install-linux-mac.sh</code> in the terminal, in the unzipped folder.</p>
+
+<p>This page has pointers to get started. More detailed documentation is found in the download.</p>
+
+<ul>
+    <li><a href="#tbs">Local Treebank Studio - getting started</a></li>
+    <li><a href="#annotald">Annotald 2 - getting started</a></li>
+    <li><a href="#license">License - source code</a></li>
+</ul>
+
+<h2 id="tbs">Local Treebank Studio - getting started</h2>
+
+<p>The download includes <b>treebankstudio-guide.html</b>, a document with further instructions and examples to try out, but this is how you start using local Treebank Studio. Open PowerShell on Windows or the terminal on macOS/Linux and type (you can also always use the short form of the command, <code>tbs</code> instead of <code>treebankstudio</code>):</p>
+
+<pre class="output">
+treebankstudio corpus add ~/corpora/mycorpus --name "My corpus" --id mycorpus
+</pre>
+
+<p>The folder that you name must include parsed .psd files (or .txt files) in the Penn-style labeled bracketing format, either directly or in its subfolders. Treebank Studio searches indexed corpora and therefore you have to use <code>corpus add</code> as above to add a corpus (and index it) before you search it. Its name will appear 
+in the user interface and you will use the id to reindex the corpus if it changes or 
+delete the index if you wish to do so. When you have added a corpus, you can start your local Treebank Studio server like this.</p>
+
+<pre class="output">
+treebankstudio
+</pre>
+
+<p>The server starts running, a local URL is printed on the screen, and a web browser should open automatically at the right address. And you can start running queries. Refer to the <a href="/docs">PaCQL documentation</a> for details on how to write them. You will also find useful advice by typing <code>treebankstudio --help</code>, <code>treebankstudio corpus --help</code>, etc.</p>
+
+<p>The web-based user interface is convenient to use in many cases, but it is also possible to run Treebank Studio on queries in PowerShell/the terminal. The following command uses the short form <code>tbs</code>, equivalent to typing <code>treebankstudio</code>.</p>
+
+<pre class="output">
+tbs query -c mycorpus myquery.pacql > outputfile.out
+</pre>
+
+<p>For this to work "mycorpus" has to be the id of some indexed corpus on the local Treebank Studio server; you can add a corpus to the server as shown above and you can list the currently indexed corpora by typing <code>tbs corpus list</code>. The query takes a PaCQL query file <code>myquery.pacql</code> as its input and because it writes the output of the search to stdout, one can use <code>> outputfile.out</code> to direct that output to a file. The format of the output is similar to CorpusSearch output and it is a .psd file compatible with indexing that file as a new corpus in Treebank Studio or searching the output directly in CorpusSearch. The query file is written the same way as the queries in the web interface, with the addition that definition files can be used to load saved patterns that match certain types of nodes. Definition files are written exactly like the <code>define:</code> section of a PaCQL query (see <a href="/docs/tutorial">PaCQL tutorial</a>) and they are loaded with a define section that gives the file name directly after the section heading instead of listing definitions below <code>define:</code>.</p>
+
+<p>A definition section within the query is like this:</p>
+<pre class="output">
+define:
+object NP-OB[12]
+</pre>
+
+<p>A definition section that loads a file is like this:</p>
+<pre class="output">
+define:mydefinitions.def
+</pre>
+
+<p>The two methods can be combined in the same query, but then they must be two distinct sections:</p>
+
+<pre class="output">
+define:mydefinitions.def
+
+define:
+object NP-OB[12]
+</pre>
+
+
+<p>Several treebanks in the Penn-style tradition are available in open access, freely available for download and use. If you want to try adding one of these to your local installation of Treebank Studio, you can, for example, <a href="https://linguist.is/icelandic_treebank/Download">download IcePaHC</a> (the Icelandic Parsed Historical Corpus) and use the <code>tbs corpus add</code> command like above, giving the path to the folder where the IcePaHC .psd files are located.</p>
+
+<h2 id="annotald">Annotald 2 - getting started</h2>
+
+<p>Annotald is an editor for parsed .psd files in the labeled bracketing format. It was originally written by Anton Karl Ingason for the IcePaHC (Icelandic Parsed Historical Corpus) project and this version builds on that original implementation (Anton again), while also both reimplementing some features that were introduced in the Annotald 1.x series (developed by Aaron Ecay and Jana Beck), and adding features that are completely new. The biggest difference is that Annotald 2 is integrated with Treebank Studio and can use its search engine to support annotation. The download has more documentation (see <b>annotald-guide.html</b>), but this is how you can start. If you open PowerShell (Windows) or your terminal (macOS/Linux), in the Annotald 2 folder in the extracted zip-download, and type the following, the sample treebank file is opened in Annotald 2.</p>
+
+<pre class="output">
+annotald2 example/sample.psd
+</pre>
+
+<p>You can refer to annotald-keys.html in the download for how to use the keyboard and the mouse. If you have used other versions of Annotald, most of the user interface should be familiar. However, if you scroll down to the third tree, you can see that the editor has flagged a problem in the annotation:</p>
+
+<img src="/static/docs/sanitycheck.png" alt="Annotald 2 showing a tree with an annotation problem flagged">
+
+<p>Various treebank projects in the Penn tradition have used "sanity checks" in the form of CorpusSearch queries that find structures that should not exist. For example, this tree has a finite main clause with two subjects, when there should be only one. This works here because the example folder has a settings file, annotald.toml, that indicates where the folder for sanity checks is, and anything that matches these queries is flagged in the user interface, updating live as you edit.</p>
+
+<p>In addition to live sanity checks, Annotald can use the Treebank Studio search engine to open all trees in a corpus, across many files, that match the pattern described by a PaCQL query. You can try this using the same sanity check query as was used in the example above.</p>
+
+<pre class="output">
+annotald2 --query example/checks/missing-subject.pacql example
+</pre>
+
+<p>
+This opens Annotald 2 in query mode, using the missing-subject.pacql query as a pattern to look for, and it will open all *.psd files in the folder "example", and only show the trees that match the pattern; these trees can now be edited. This can be an effective method to systematically annotate a specific construction. In query mode, you can split trees as usual, by moving a node to the file level (right click area outside trees), and they will be saved correctly to the same file, but you cannot merge trees, since trees that display next to each other in query mode are not next to each other in the files. While Treebank Studio search is fast on indexed corpora, query mode does not use indexed search and therefore it is much slower. A typical query may take about 20 seconds to open in query mode on IcePaHC, but this time will vary depending on the size of the corpus.
+</p>
+
+
+<h2 id="license">License - source code</h2>
+
+<p>Both the Treebank Studio core and all of Annotald 2 are free software under the GNU General Public License, version 3 or later (Copyright © 2026 Anton Karl Ingason). The source code is available on GitHub: <a href="https://github.com/antonkarl/annotald2">https://github.com/antonkarl/annotald2</a>. The "core" part of "Treebank Studio core" is just to express that Treebank Studio in a more broad sense is also the software that runs the treebankstudio.org website and some parts of that are specific to the configuration on the public server. The actual search engine is exactly the same in a local installation as it is on the public server.</p>
+
+</main>
+<script src="/static/docs.js"></script>
+</body>
+</html>

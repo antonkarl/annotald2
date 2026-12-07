@@ -127,6 +127,14 @@ refer to it; after the first line it says the tree has the words:
     'í gær' near 3 'kom'
     maður lemmanear 1 hinn
 
+"1150.FIRSTGRAMMAR.* inid" is true of trees whose ID matches (the whole ID,
+a regular expression; quotes as for a word); "!inid" of the others. It is
+about the tree and names no node, so it can stand anywhere, also first. A
+main section with nothing that names a node finds the trees themselves:
+
+    IP-MAT idoms NP-SBJ
+    1150.FIRSTGRAMMAR.SCI-LIN,.53 inid
+
 A label pattern starting with "!" means a label that does not match:
 "NP-SBJ idoms !PRO.*" is a subject with a child that is not PRO.*, as
 CorpusSearch's "!" on an argument (a "[1]" prefix may stand before or after
@@ -144,6 +152,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from itertools import product
+
+from .treeid import COLUMNS as TREE_COLUMNS, TreePattern
 
 BINARY = {"idoms", "idomsfirst", "idomslast", "idomsonly", "idomsnumber", "idomsmod", "doms",
           "sprec", "isprec", "precedes", "iprecedes", "hassister", "sameindex", "ccommands",
@@ -180,7 +190,13 @@ UNARY = {"haslabel", "idomsleaf", "idomslemma", "idomsempty", "domswords", "doms
 # as a stringexists line (its line is its name), so it is in STRING_EXISTS
 NEAR = {"near", "lemmanear"}
 STRING_EXISTS = {"stringexists", "lemmastringexists"} | NEAR
-EXISTS = {"exists", "labelexists", "wordexists", "lemmaexists"} | STRING_EXISTS
+# "1150.FIRSTGRAMMAR.* inid": the tree's ID matches (treeid.py). A condition
+# on the tree: it names no node, wherever it stands (Expr.tree_only)
+TREE_ID = {"inid"}
+EXISTS = {"exists", "labelexists", "wordexists", "lemmaexists"} | STRING_EXISTS | TREE_ID
+# the node of a main section that only has inid lines (and negated exists
+# lines): the tree itself, i.e. its top node. Not a name a query can write
+TREE_NODE = "the tree"
 # "!idoms" etc.: no node with this relation exists; "!domsstring": the node
 # does not have these words. Not the lowest strings: "a smaller node also
 # has them" is not a useful question. Every other relation on one node: the
@@ -235,6 +251,7 @@ ALIASES = {
     "idomstotal<": ["iDomsTotal<"],
     "idomstotal>": ["iDomsTotal>"],
     "exists": ["Exists"],
+    "inid": ["InID", "inID"],
     "labelexists": ["LabelExists", "labelExists"],
     "wordexists": ["WordExists", "wordExists"],
     "lemmaexists": ["LemmaExists", "lemmaExists"],
@@ -271,7 +288,7 @@ CANONICAL.update(RENAMED)
 # CorpusSearch's neighborhood counts traces and the halves of a split
 # word as steps and takes labels; near is PaCQL's own
 CS_NEAR = {"neighborhood", "Neighborhood", "neighbourhood"}
-CS_ONLY = {"IsRoot": "IsRoot", "isRoot": "IsRoot", "isroot": "IsRoot", "InID": "InID", "inID": "InID",
+CS_ONLY = {"IsRoot": "IsRoot", "isRoot": "IsRoot", "isroot": "IsRoot",
            "Column": "Column", "column": "Column", "Col": "Column", "col": "Column",
            "DomsT": "DomsT", "iDomsT": "iDomsT"}
 
@@ -492,7 +509,8 @@ class Expr:
                                    # idomsviatrace: the kind of trace (*ICH*, ICH, T|ICH)
     nocase: bool = False           # string relations: in single quotes, case ignored
     # a stringexists line that is not the query's first line: the tree has
-    # the words; no node is bound (so none has to differ from the others)
+    # the words; no node is bound (so none has to differ from the others).
+    # Also every inid line
     tree_only: bool = False
 
 
@@ -541,18 +559,21 @@ class Query:
     # label/nodewords/nodestring/firstwordposition/lastwordposition -> node
     # names; wordsbetween -> names a pair at a time (A1, B1, A2, B2, ...)
     node_meta: dict[str, list[str]] = field(default_factory=dict)
-    tree_meta: list[str] = field(default_factory=list)             # treewords, treeid
+    tree_meta: list[str] = field(default_factory=list)             # treewords, treeid, id
     text_meta: list[str] = field(default_factory=list)             # text attributes, in order written
     # column names chosen in meta: ('node objectwords:nodewords X', 'text
     # date:year'): key -> name. Keys: ('node', kind, i)
     # for the i-th node of a kind (the i-th pair for wordsbetween), ('text',
-    # attribute), ('tree', 'treewords'). meta_lines: key -> line, for every
+    # attribute), ('tree', 'treewords'), ('tree', 'id'). meta_lines: key -> line, for every
     # meta column, named or not
     meta_names: dict[tuple, str] = field(default_factory=dict)
     meta_lines: dict[tuple, int] = field(default_factory=dict)
     coding_lines: dict[str, int] = field(default_factory=dict)     # coding variable -> first header line
-    # where: (attribute, pattern, negated, line): search only matching trees
-    where: list[tuple[str, str, bool, int]] = field(default_factory=list)
+    # where: (attribute, pattern, negated, line): search only matching trees;
+    # for a tree line ('tree id ...') (('tree', 'id'), TreePattern, negated, line)
+    where: list[tuple] = field(default_factory=list)
+    # the tree patterns of logic lines: (TreePattern, line)
+    logic_trees: list[tuple] = field(default_factory=list)
     # either:/or: groups, as coding variables without output ("|or1", ...);
     # their values are "1", "2", ... in the order written
     hidden: list[str] = field(default_factory=list)
@@ -628,6 +649,13 @@ def parse(query: str, dialect: Dialect = DEFAULT, text_attributes=(), text_key: 
 
     main = [_expr(l, n) for l, n in sections[0]]
     anchor = None if dialect.legacy else _take_anchor(main)
+    # inid lines name no node, so they can stand anywhere, also first: they
+    # are read after the lines that find the nodes
+    tree_ids = [e for e in main if e.op in TREE_ID]
+    main = [e for e in main if e.op not in TREE_ID]
+    if tree_ids and all(e.op in EXISTS and e.negated for e in main):
+        # nothing names a node: the results are the trees themselves
+        main.insert(0, Expr("labelexists", TREE_NODE, TREE_NODE, False, tree_ids[0].line))
     implicit: list[str] = []
     if not any(binds(e) for e in main) and not dialect.legacy:
         # only conditions ('N.* idomslemma maður'): each finds its node, as
@@ -658,6 +686,7 @@ def parse(query: str, dialect: Dialect = DEFAULT, text_attributes=(), text_key: 
         raise PacqlError(f"the first line names the anchor, the node each result is about; "
                          f"'{main[0].a} !{main[0].op}' names no node, so it cannot come first",
                          main[0].line)
+    main += tree_ids
 
     variations: dict[str, list[str]] = {}
     blocks: dict[tuple[str, str], list[Expr]] = {}
@@ -720,7 +749,7 @@ def parse(query: str, dialect: Dialect = DEFAULT, text_attributes=(), text_key: 
             q.none.append([_expr_no_anchor(l, n, "a none: block", dialect) for l, n in body])
             continue
         if header == "where:":
-            _where(body, q, text_attributes, hline)
+            _where(body, q, text_attributes, hline, dialect)
             continue
         if header.startswith("?"):            # a logic variable, read once all coding is known
             if dialect.legacy:
@@ -788,7 +817,8 @@ def parse(query: str, dialect: Dialect = DEFAULT, text_attributes=(), text_key: 
     nones = [e for block in q.none for e in block]
     if dialect.legacy:
         for e in main + [e for exprs in q.blocks.values() for e in exprs]:
-            if e.op in STRING or e.op in LOWEST or e.op in STRING_EXISTS or e.op in LOCAL or e.op in NOARG:
+            if e.op in STRING or e.op in LOWEST or e.op in STRING_EXISTS or e.op in LOCAL or e.op in NOARG \
+                    or e.op in TREE_ID:
                 raise PacqlError(f"{e.op} is not in the 2015 dialect", e.line)
     # a stringexists line names no node that other lines can use; as the
     # first line it finds the anchor, elsewhere it says the tree has the words
@@ -873,7 +903,7 @@ def _check_quotes(e: Expr, kinds, dialect: Dialect, phrases=None):
         inner, q = quoted(w)
         if q and not inner:
             raise PacqlError(f"no word between the quotes in {w!r}", e.line)
-    if e.op in WORD_EXISTS or e.op in STRING_EXISTS:
+    if e.op in WORD_EXISTS or e.op in STRING_EXISTS or e.op in TREE_ID:
         return
     names = [e.a, e.b] if e.op in BINARY else [e.a]
     if e.op == "haslabel":
@@ -1011,7 +1041,7 @@ def _label_slots(words: list[str], header: str | None) -> set[int]:
     if len(words) < 2:
         return set()
     rel = canonical(words[1]).lstrip("!")
-    if rel in ("wordexists", "lemmaexists") or rel in STRING_EXISTS \
+    if rel in ("wordexists", "lemmaexists") or rel in STRING_EXISTS or rel in TREE_ID \
             or canonical(words[-1]).lstrip("!") in STRING_EXISTS:
         return set()
     if rel in BINARY:
@@ -1057,7 +1087,7 @@ def local_definitions(folder) -> "callable":
         if not path.is_absolute():
             path = base / path
         try:
-            return path.read_text(encoding="utf-8"), name
+            return path.read_text(encoding="utf-8-sig"), name
         except FileNotFoundError:
             raise PacqlError(f"definitions file {name!r} not found (looked for {path})") from None
         except (OSError, UnicodeDecodeError) as e:
@@ -1136,6 +1166,9 @@ CS_SETTING = re.compile(r"^(node|query|coding_query|print_indices|nodes_only|rem
 CS_CALL = re.compile(r"\(\s*([^\s()]+)\s+(!?[^\s()]+)\s+([^\s()]+)\s*\)")
 
 
+CS_INID = re.compile(r"\(\s*([^\s()]+)\s+(!?)[Ii]nID\s*\)")
+
+
 def _cs_style(line: str) -> bool:
     """Does a line that PaCQL cannot read look like CorpusSearch's syntax:
     '(NP-SBJ iDoms PRO) AND (...)', or 'node: $ROOT' / 'query: ...'?"""
@@ -1154,6 +1187,9 @@ def _cs_hint(line: str) -> str:
     """The message for a CorpusSearch-style line, with the first relation in
     it rewritten as PaCQL if it is a simple one."""
     example = ""
+    m = CS_INID.search(line)
+    if m:
+        example = f" (e.g. '{m[1].replace('*', '.*')} {m[2]}inid' for '{m[0]}')"
     for a, op, b in CS_CALL.findall(line):
         name = canonical(op)
         if name.lstrip("!") in BINARY and "\\" not in a + b:
@@ -1177,7 +1213,7 @@ ANCHOR_MISPLACED = re.compile(r"^(?:!?\[\d+\]!?|!)@")
 
 def _name_slots(e: Expr) -> list[str]:
     """The fields of a line that hold node names (not values or words)."""
-    if e.op in STRING_EXISTS:
+    if e.op in STRING_EXISTS or e.op in TREE_ID:
         return []
     if e.op in EXISTS:
         return ["a"]
@@ -1199,6 +1235,9 @@ def _marked(e: Expr) -> list[tuple[str, str]]:
         raise PacqlError(f"a word lookup ({e.op}) finds a node but is not a name, so it cannot be "
                          f"marked as the anchor with '@'; put the word in quotes if '@' belongs to it",
                          e.line)
+    if e.op in TREE_ID and e.a.startswith("@"):
+        raise PacqlError(f"inid is about the tree's ID and names no node, so it cannot be marked as the "
+                         f"anchor with '@', got '{e.a}'", e.line)
     return out
 
 
@@ -1436,6 +1475,12 @@ def _read_expr(line: str, n: int) -> Expr:
         cs = CS_ONLY.get(chunks[1].lstrip("!"))
         if cs:
             raise PacqlError(f"CorpusSearch's {cs} is not available in PaCQL", n)
+    if len(chunks) >= 2 and chunks[1].lstrip("!") in TREE_ID:
+        if len(chunks) != 2:
+            raise PacqlError(f"{chunks[1]} takes a pattern for the tree's ID, before it, and nothing after: "
+                             f"'.*MALORY.* {chunks[1]}', got {line!r}", n)
+        tree_pattern("id", chunks[0], n)
+        return Expr("inid", chunks[0], chunks[0], chunks[1].startswith("!"), n, tree_only=True)
     if len(chunks) == 2 and chunks[1].lstrip("!") in EXISTS:
         negated = chunks[1].startswith("!")
         return Expr(chunks[1].lstrip("!"), chunks[0], chunks[0], negated, n)
@@ -1522,7 +1567,8 @@ def _logic(q: Query, sections, text_attributes):
     against the coding variables, the logic variables above and the text
     attributes; give each combination its logic values when none uses a text
     attribute; note values that no combination can reach."""
-    from .logic import Filter, LineError, LogicVar, evaluate, line_of, logic_codes, parse_line, statements
+    from .logic import (Filter, LineError, LogicVar, evaluate, line_of, logic_codes, parse_line,
+                        patterns_of, statements)
     q.columns = list(q.coding)
     if not sections:
         return
@@ -1571,6 +1617,7 @@ def _logic(q: Query, sections, text_attributes):
                     raise PacqlError(str(err), line_of(starts, err.pos)) from None
                 f.uses_text |= text_used
                 f.exprs.append(e)
+                q.logic_trees += [(p, starts[0][1]) for p in patterns_of(e)]
             q.filters.append(f)
             continue
         name, value = header[1:].split(":")
@@ -1591,6 +1638,7 @@ def _logic(q: Query, sections, text_attributes):
                 raise PacqlError(str(err), line_of(starts, err.pos)) from None
             lv.uses_text |= text_used
             exprs.append(e)
+            q.logic_trees += [(p, starts[0][1]) for p in patterns_of(e)]
         old = next((v for v in lv.values if v[0] == value), None)
         if old is not None:
             if not body or not old[1]:
@@ -1663,13 +1711,61 @@ def _logic_refs(e):
     return uses(e)
 
 
-def _where(lines, q: Query, text_attributes, hline):
+def tree_pattern(what: str, text: str, n: int | None = None) -> tuple[bool, TreePattern]:
+    """(negated, the pattern) of a tree's ID or treeid as written in an inid
+    or where: line: bare, in double quotes (the same) or in single quotes
+    (case ignored), '!' before a bare pattern or inside the quotes. An ID
+    pattern that is no regular expression can still be an ID written out;
+    the engine, which has the IDs, reports it if it is not."""
+    bang_outside_quotes(text, n)
+    inner, quote = quoted(text)
+    negated = len(inner) > 1 and inner.startswith("!")
+    p = TreePattern(what, inner[1:] if negated else inner, quote == "'")
+    if what != "id" and p.error():
+        raise PacqlError(f"bad pattern {p.text!r}: {p.error()}", n)
+    return negated, p
+
+
+def searched(q: Query) -> list[tuple]:
+    """The part of the corpus a query is about, as where: lines: its own, and
+    the inid lines of the main section. For the totals of the summary. An
+    inid line in a coding value, an either:/or: section or a none: block
+    does not choose the trees of the whole query, so it is not one."""
+    out = list(q.where)
+    for e in q.main:
+        if e.op in TREE_ID:
+            negated, p = tree_pattern("id", e.a, e.line)
+            out.append((("tree", "id"), p, negated != e.negated, e.line))
+    return out
+
+
+def tree_patterns(q: Query) -> list[tuple[TreePattern, int | None]]:
+    """Every pattern for a tree's ID or treeid in a query, with its line."""
+    lines = q.main + [e for exprs in q.blocks.values() for e in exprs] + [e for b in q.none for e in b]
+    out = [(tree_pattern("id", e.a, e.line)[1], e.line) for e in lines if e.op in TREE_ID]
+    out += [(p, n) for attr, p, _, n in q.where if isinstance(p, TreePattern)]
+    return out + list(q.logic_trees)
+
+
+def _where(lines, q: Query, text_attributes, hline, dialect: Dialect):
     if not lines:
         raise PacqlError("'where:' has no lines under it", hline)
     for line, n in lines:
         chunks = line.split(maxsplit=2)
+        if chunks[0] == "tree":
+            if dialect.legacy:
+                raise PacqlError("'tree' lines in where: are not in the 2015 dialect", n)
+            if len(chunks) != 3 or chunks[1] not in TREE_COLUMNS:
+                raise PacqlError("a where: line about trees is 'tree id pattern' (the ID string) or 'tree "
+                                 f"treeid pattern' (the number in the treeid column), got {line!r}", n)
+            if len(chunks[2].split()) > 1:
+                raise PacqlError(f"a tree's {chunks[1]} has no spaces, so the pattern is one word; for "
+                                 f"several, put '|' between them, got {line!r}", n)
+            negated, p = tree_pattern(chunks[1], chunks[2], n)
+            q.where.append((("tree", chunks[1]), p, negated, n))
+            continue
         if len(chunks) != 3 or chunks[0] != "text":
-            raise PacqlError(f"a where: line is 'text attribute pattern', got {line!r}", n)
+            raise PacqlError(f"a where: line is 'text attribute pattern' or 'tree id pattern', got {line!r}", n)
         _, attr, pattern = chunks
         if attr not in text_attributes:
             raise PacqlError(f"unknown text attribute {attr!r}; this corpus has: "
@@ -1733,7 +1829,7 @@ def _meta(lines, q: Query, text_attributes, dialect: Dialect = None, text_key: s
         if len(chunks) < 2:
             raise PacqlError(f"cannot read meta line {line!r}", n)
         kind = chunks[0]
-        kinds = {"node": NODE_META + ("wordsbetween",), "tree": ("treewords", "treeid"),
+        kinds = {"node": NODE_META + ("wordsbetween",), "tree": ("treewords",) + (("treeid",) if dialect is not None and dialect.legacy else ("treeid", "id")),
                  "text": tuple(text_attributes)}.get(kind, ())
         what, column = _column_name(chunks[1], kind, kinds, n, dialect)
         if kind == "node" and what in WORD_POSITIONS and dialect is not None and dialect.legacy:
@@ -1775,7 +1871,7 @@ def _meta(lines, q: Query, text_attributes, dialect: Dialect = None, text_key: s
                 else:
                     add(("node", what, len(names)))
                     names.append(x)
-        elif kind == "tree" and what in ("treewords", "treeid") and len(chunks) == 2:
+        elif kind == "tree" and what in kinds and len(chunks) == 2:
             if what == "treeid" and column is not None:
                 raise PacqlError("treeid and text end every table and keep their names", n)
             if what == "treeid":
@@ -1840,6 +1936,9 @@ def _check_columns(q: Query, text_key: str | None):
         key = ("tree", "treewords")
         cols.append((q.meta_lines[key], q.meta_names.get(key, "treewords"),
                      f"'tree {as_written(key, 'treewords')}'"))
+    if "id" in q.tree_meta:
+        key = ("tree", "id")
+        cols.append((q.meta_lines[key], q.meta_names.get(key, "id"), f"'tree {as_written(key, 'id')}'"))
     seen: dict[str, tuple[int, str]] = {}       # column -> (line, what it is)
     for line, column, what in sorted(cols, key=lambda c: c[0]):
         if column in seen:

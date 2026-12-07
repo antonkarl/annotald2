@@ -1,5 +1,5 @@
 # OV/VO with auxiliaries
-# corpora: helipad-*
+# corpora: helipad*
 # See Walkden (2014) for a similar study of the Heliand. He also leaves out
 # pronoun and quantified objects and annotates information status.
 define:

@@ -113,8 +113,9 @@ def middleware(session: LocalSession):
 
 def corpus_states(corpora: dict) -> list[dict]:
     """Every corpus of the user's, with the state of its index, for the
-    Corpora page: "current", "old" (built by an older version, not
-    loaded: rebuild), "missing" (no index: rebuild), "gone" (its folder is
+    Corpora page: "current"; not loaded, with the kind of problem
+    (errors.IndexProblem): "old" (built by an older version: rebuild),
+    "damaged", "newer", "unreadable", "busy"; "missing" (no index: rebuild), "gone" (its folder is
     no longer there), "fixed" (an index with no folder of files behind
     it)."""
     from pathlib import Path
@@ -138,7 +139,8 @@ def corpus_states(corpora: dict) -> list[dict]:
         elif path is None:
             row["state"] = "missing"
         elif c is None:
-            row["state"] = "old"
+            problem = local.index_problem(path)
+            row["state"] = problem.kind if problem else "old"
         else:
             row["state"] = "current"
         out.append(row)
@@ -182,6 +184,7 @@ def routes(session: LocalSession, corpora: dict, active_jobs, refresh=None) -> l
         from starlette.concurrency import run_in_threadpool
 
         from .. import local
+        from ..errors import UserError
         try:
             cid = str((await request.json()).get("corpus") or "")
         except Exception:
@@ -190,6 +193,8 @@ def routes(session: LocalSession, corpora: dict, active_jobs, refresh=None) -> l
             return JSONResponse({"error": "give 'corpus'"}, status_code=400)
         try:
             info = await run_in_threadpool(lambda: local.reindex(cid, quiet=True))
+        except UserError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
         except Exception as e:
             return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=400)
         if refresh is not None:

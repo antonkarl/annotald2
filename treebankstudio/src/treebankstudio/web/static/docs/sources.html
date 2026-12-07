@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manuscripts and editions · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body data-corpus="icepahc-v2024.03">
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h1>Viewing original manuscripts and published editions for each tree</h1>
+
+<p>It is valuable to be able to connect the trees and their annotation with the text sources that they come from. The software on treebankstudio.org supports making such connections and this has been implemented for two texts as an experimental feature, to be expanded.</p>
+
+<p>The First Grammatical Treatise in the IcePaHC 2024.03 corpus has been connected with photos of each tree from that manuscript. You can try <a href="https://treebankstudio.org/?corpus=icepahc-v2024.03&q=define%3A%0Amodal%20MD%5BPD%5D%5BIS%5D%0Aobject%20NP-OB%5B12%5D%0A%0AIP-(MAT%7CSUB)%20idoms%20modal%0A%23%20overt%20objects%20only%20(no%20traces)%0Aobject%20domswords%3E%200%0A%0Aov%3A1%0Amodal%20sprec%20object%0Aobject%20sprec%20VB%0A%0Aov%3A0%0Amodal%20sprec%20VB%0AVB%20sprec%20object%0A%0Ameta%3A%0Anode%20nodewords%20object%0Anode%20label%20IP-(MAT%7CSUB)%0Atext%20year%0Atext%20century%0Atext%20genre%0A">running a query here</a>, whose first result is from this text. The manuscript button at the top of each result shows the right image (the annotation of the positions in the photos actually needs to be double checked, but it should generally be correct). An example output from such a query is shown in the following screenshot:</p>
+
+<img src="/static/docs/manuscript.png" alt="A search result with the photo of its place in the manuscript of the First Grammatical Treatise">
+
+<p>In some cases it may be possible to connect each tree to a published edition online. The edition that was used for IcePaHC for the θ fragment manuscript is available for viewing online, and in this case we can link each tree to the correct page number. Notice the "Edition" button on the top right of the screenshot below. You can also <a href="https://treebankstudio.org/?corpus=icepahc-v2024.03&q=define%3A%0Amodal%20MD%5BPD%5D%5BIS%5D%0Aobject%20NP-OB%5B12%5D%0A%0AIP-(MAT%7CSUB)%20idoms%20modal%0A%23%20overt%20objects%20only%20(no%20traces)%0Aobject%20domswords%3E%200%0A%0Aov%3A1%0Amodal%20sprec%20object%0Aobject%20sprec%20VB%0A%0Aov%3A0%0Amodal%20sprec%20VB%0AVB%20sprec%20object%0A%0Anp%3Apro%0Aobject%20idomsonly%20PRO-.*%0A%0Anp%3Aquant%0Aobject%20idoms%20Q%5BRS%5D%3F-.*%0A%0Anp%3Aother%0A%0Ameta%3A%0Anode%20nodestring%20object%0Atext%20year%0Atext%20century%0A%0Awhere%3A%0Atext%20textid%20thetubrot%0A">run a query here</a> that only shows results from this text.</p>
+
+<img src="/static/docs/edition.png" alt="A search result with the Edition button at the top right">
+
+<p>As mentioned above, this is an experimental feature, but it demonstrates how this possibility in the server software and the user interface allows for linking search results to their sources in ways that support research in historical syntax.</p>
+
+
+</main>
+<script src="/static/docs.js"></script>
+</body>
+</html>

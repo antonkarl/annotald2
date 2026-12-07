@@ -27,10 +27,12 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from . import pacql, psd
+from .errors import IndexProblem
 from .indexer import SCHEMA_VERSION, legacy_text, plain_text, token_spans
-from .pacql import (BINARY, LOWEST, LOWEST_STRING, EXISTS, LOCAL_WORDS, NEAR, STRING, STRING_EXISTS, near_sides, Dialect, DEFAULT, Expr,
+from .pacql import (BINARY, LOWEST, LOWEST_STRING, EXISTS, LOCAL_WORDS, NEAR, STRING, STRING_EXISTS, TREE_ID, near_sides, Dialect, DEFAULT, Expr,
                     PacqlError, Query, bound_names, empty_category_regex, label_pattern, quoted,
                     negated_word, string_text, word_pattern)
+from .treeid import TreePattern, trees_sql
 
 
 class QueryCancelled(RuntimeError):
@@ -158,7 +160,13 @@ class Corpus:
                  memory_limit: str | None = None, temp_dir: str | Path | None = None,
                  max_temp: str | None = None):
         self.path = Path(path)
-        self.con = duckdb.connect(str(self.path), read_only=True)
+        self.info = {}
+        try:
+            self.con = duckdb.connect(str(self.path), read_only=True)
+        except duckdb.OutOfMemoryException:
+            raise
+        except duckdb.Error as e:
+            raise self._cannot_open(e) from None
         if threads:
             self.con.execute(f"SET threads = {int(threads)}")
         # where DuckDB spills to disk when a query exceeds the memory limit
@@ -168,26 +176,42 @@ class Corpus:
         if temp_dir:
             self.con.execute("SET temp_directory = ?", [str(temp_dir)])
         self.set_limits(memory_limit, max_temp)
-        self.info = {k: json.loads(v) for k, v in self.con.execute("SELECT key, value FROM info").fetchall()}
-        if self.info.get("schema_version") != SCHEMA_VERSION:
+        try:
+            self._load()
+        except duckdb.OutOfMemoryException:
             self.con.close()
-            raise RuntimeError(f"{self.path} was built by an older version (schema "
-                               f"{self.info.get('schema_version')}, need {SCHEMA_VERSION}); "
-                               + self._rebuild_advice())
+            raise
+        except duckdb.Error as e:              # tables that are not there, or not readable
+            self.con.close()
+            raise self._cannot_open(e) from None
+        except IndexProblem:
+            self.con.close()
+            raise
+
+    def _load(self):
+        """What is kept of the index while it is open; an IndexProblem if it
+        is not one this version reads."""
+        self.info = {k: json.loads(v) for k, v in self.con.execute("SELECT key, value FROM info").fetchall()}
+        schema = self.info.get("schema_version")
+        if schema != SCHEMA_VERSION:
+            newer = isinstance(schema, int) and schema > SCHEMA_VERSION
+            raise self._problem("newer" if newer else "old",
+                                f"{self.path} was built by {'a newer' if newer else 'an older'} version of "
+                                f"Treebank Studio (schema {schema}, need {SCHEMA_VERSION})")
         if self.info.get("synced") or self.info.get("stale_strings"):
             # changed in place by a sync (Treebank Studio 0.3.0's live
             # indexes, set aside on the branch live-index): its strings, tree
             # numbers and order are not what this version expects, so it is
             # rebuilt like an index of an older version
-            self.con.close()
-            raise RuntimeError(f"{self.path} was synced by Treebank Studio 0.3.0, which this "
-                               "version does not read; " + self._rebuild_advice())
+            raise self._problem("old", f"{self.path} was synced by Treebank Studio 0.3.0, which this "
+                                "version does not read")
         self.labels = dict(self.con.execute("SELECT label_id, label FROM labels").fetchall())
         ignore = set(self.info.get("ignore_labels", []))
         self.ignored_label_ids = {i for i, l in self.labels.items() if l in ignore}
         self._words = None
         self._lemmas = None
         self._tokens = None
+        self._tree_hits: dict[TreePattern, bytearray] = {}      # tree_hits: the last patterns
         self._lock = threading.Lock()
         cols = [d[0] for d in self.con.execute("SELECT * FROM texts LIMIT 0").description]
         # attributes of a text, plus attributes of single trees (e.g. a PCEEC
@@ -262,7 +286,10 @@ class Corpus:
         def ok(value, pattern, negated):
             return bool(re.fullmatch(pattern, str(value or ""))) != negated
         conds = []
-        for attr, pattern, negated, _ in where:
+        for attr, pattern, negated, n in where:
+            if isinstance(pattern, TreePattern):         # 'tree id ...', 'tree treeid ...'
+                conds.append(trees_sql("tr.tree_id", self.tree_hits(pattern, negated, n)))
+                continue
             text_nos = [no for no, t in self.texts.items() if ok(t.get(attr), pattern, negated)]
             on_text = f"tr.text_no IN {_ids(text_nos)}"
             if attr in self.tree_attributes:
@@ -278,9 +305,38 @@ class Corpus:
         return (f"{tree_id_col} IN (SELECT tr.tree_id FROM trees tr{join} WHERE "
                 + " AND ".join(conds) + ")")
 
+    def tree_hits(self, p: TreePattern, negated: bool = False, line: int | None = None) -> bytearray:
+        """1 for every tree (by number) whose ID or treeid matches a pattern
+        (with ``negated``: does not match), tested once per tree. An ID
+        pattern that is neither a regular expression nor an ID of this
+        corpus is an error (not in checks on a few trees: HINTS)."""
+        with self._lock:
+            hits = self._tree_hits.get(p)
+        if hits is None:
+            m = p.matcher()
+            if p.what == "id":
+                rows = self._fetch("SELECT tree_id, tree_ref FROM trees")
+            else:
+                rows = [(t, str(t)) for (t,) in self._fetch("SELECT tree_id FROM trees")]
+            hits = bytearray(max((t for t, _ in rows), default=0) + 1)
+            for t, ref in rows:
+                if m(ref or ""):
+                    hits[t] = 1
+            if p.error() and 1 not in hits and self.HINTS:
+                raise PacqlError(f"invalid regular expression {p.text!r}: {p.error()} (and no tree of this "
+                                 f"corpus has it as its ID){_star_hint(p.text)}", line)
+            with self._lock:
+                if len(self._tree_hits) >= 32:
+                    self._tree_hits.clear()
+                self._tree_hits[p] = hits
+        if not negated:
+            return hits
+        # number 0 is no tree (the first is 1)
+        return bytearray(1) + hits[1:].translate(bytes([1, 0]) + bytes(254))
+
     def where_trees(self, where) -> dict[int, tuple[int, int]] | None:
         """For the summary: per text, the number of trees and words that a
-        query's where: lines keep (None: no where lines)."""
+        query's where: and inid lines (pacql.searched) keep (None: no such lines)."""
         if not where:
             return None
         out = {}
@@ -316,19 +372,43 @@ class Corpus:
         t = (self.texts_legacy if legacy else self.texts)[text_no]
         return str(t.get(name, "") or "")
 
-    def _rebuild_advice(self) -> str:
-        """How to rebuild this index: a corpus the user added is rebuilt by
-        its id; any other index from its manifest (the
-        message said 'tbs index <manifest>' to users of their own corpora)."""
+    def _problem(self, kind: str, what: str) -> IndexProblem:
+        """The problem with how to rebuild this index: a corpus the user
+        added is rebuilt by its id; any other index from its manifest. The
+        user's are the ones in their index folder: an index elsewhere can be of
+        a corpus with the same id."""
+        from . import indexfiles, local
         cid = self.info.get("corpus_id")
+        mine = False
         try:
-            from . import local
-            mine = cid in local.registry()
+            if self.path.resolve().parent == local.index_dir().resolve():
+                cid = cid or (indexfiles.parse(self.path.name) or (None,))[0]
+                mine = cid in local.registry()
         except Exception:
-            mine = False
+            pass
         if mine:
-            return f"rebuild it with: treebankstudio corpus reindex {cid} (or Rebuild on the Corpora page)"
-        return f"rebuild it with: tbs index <manifest of {cid or 'the corpus'}>"
+            advice = f"rebuild it with: treebankstudio corpus reindex {cid} (or Rebuild on the Corpora page)"
+        else:
+            advice = f"rebuild it with: tbs index <manifest of {cid or 'the corpus'}>"
+        if kind == "newer":
+            advice = "update Treebank Studio, or " + advice
+        elif kind in ("missing", "unreadable", "busy"):
+            advice = "try again when it has finished" if kind == "busy" else ""
+        return IndexProblem(kind, what, advice, cid if mine else None)
+
+    def _cannot_open(self, e: Exception) -> IndexProblem:
+        """DuckDB's error on opening or reading the file, as a problem with
+        the index."""
+        first = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+        if not self.path.exists():
+            return self._problem("missing", f"no such index file: {self.path}")
+        if self.path.is_dir():
+            return self._problem("missing", f"{self.path} is a folder, not an index file")
+        if not os.access(self.path, os.R_OK):
+            return self._problem("unreadable", f"no permission to read {self.path}")
+        if "could not set lock" in first.lower():
+            return self._problem("busy", f"another program is writing to {self.path}")
+        return self._problem("damaged", f"{self.path} is damaged or not an index of Treebank Studio ({first})")
 
     def _fetch(self, sql):
         cur = self.con.cursor()      # one cursor per call: safe across threads
@@ -1076,7 +1156,12 @@ def _found(corpus: Corpus, kind: str, pattern: str, dialect: Dialect):
 
 def _name_found(corpus: Corpus, name: str, kinds, dialect: Dialect):
     """_found for a node name: its pattern, found as its exists line says
-    (by label if it has none)."""
+    (by label if it has none). The tree itself (pacql.TREE_NODE) is its top
+    node; with no labels of its own, it need not differ from the query's
+    other nodes ('IP-MAT idoms NP' in a coding value can be about the top
+    node)."""
+    if name == pacql.TREE_NODE:
+        return (), lambda a: f"{a}.pre = 0"
     return _found(corpus, (kinds or {}).get(name, "labelexists"), label_pattern(name, dialect), dialect)
 
 
@@ -1084,7 +1169,10 @@ def _tree_has_sql(corpus: Corpus, e: Expr, alias: str, dialect: Dialect) -> str:
     """A stringexists line: the anchor's tree has the words (pacql,
     Expr.tree_only). The root (pre 0) holds every word, so it is enough to
     ask whether the root dominates them: the cheap form of the condition,
-    without the search for the lowest node."""
+    without the search for the lowest node. An inid line: its ID matches."""
+    if e.op in TREE_ID:
+        negated, p = pacql.tree_pattern("id", e.a, e.line)
+        return trees_sql("n0.tree_id", corpus.tree_hits(p, negated, e.line))
     if e.op in NEAR:
         pairs = _near_pairs(corpus, e.a, f"{alias}_", dialect, "n0")
         if pairs is None:
@@ -1102,7 +1190,7 @@ def _tree_has_sql(corpus: Corpus, e: Expr, alias: str, dialect: Dialect) -> str:
 
 def _no_node_sql(corpus: Corpus, e: Expr, alias: str, dialect: Dialect) -> str:
     """'X !exists' (etc.): no node in the anchor's tree matches X."""
-    if e.op in STRING_EXISTS:
+    if e.op in STRING_EXISTS or e.op in TREE_ID:
         return f"NOT {_tree_has_sql(corpus, e, alias, dialect)}"
     f = _found(corpus, e.op, label_pattern(e.a, dialect), dialect)
     if f is None:
@@ -1716,6 +1804,8 @@ def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit:
             notes[-1] += hint(pattern, what)
 
     def check(e, bound, where):
+        if e.op in TREE_ID or e.a == pacql.TREE_NODE:
+            return                          # tree_id_notes
         names = []
         if e.op in BINARY:
             names = [e.a, e.b]
@@ -1854,6 +1944,30 @@ def define_notes(q: Query) -> list[str]:
     return notes + skipped_notes
 
 
+def tree_id_notes(corpus: Corpus, q: Query) -> list[str]:
+    """Patterns for a tree's ID (inid, where:, logic lines) that match no
+    tree, with one that does if it is easy to guess: CorpusSearch's '*', or
+    a part of the ID where the whole is needed."""
+    notes = []
+    for p, line in dict.fromkeys(pacql.tree_patterns(q)):
+        if 1 in corpus.tree_hits(p, line=line):
+            continue
+        if p.what != "id":
+            notes.append(f"'{p.text}' (line {line}) matches no treeid in this corpus. treeid counts the trees of "
+                         f"the whole corpus, from 1 to {corpus.info['trees']}.")
+            continue
+        note = f"'{p.text}' (line {line}) matches no tree ID in this corpus."
+        starred = star_pattern(p.text)
+        for guess in ([starred] if starred else []) + [f".*{(starred or p.text).strip('.*')}.*"]:
+            g = TreePattern("id", guess, p.nocase)
+            if g.error() is None and p.text and 1 in corpus.tree_hits(g):
+                note += (" In patterns, CorpusSearch's * is .*" if guess == starred
+                         else " The pattern has to match the whole ID") + f": write {guess}."
+                break
+        notes.append(note)
+    return notes
+
+
 def query_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit: int = 4) -> list[str]:
     """The notices under the query box, most important first: former
     relation names (pacql.RENAMED), patterns that
@@ -1862,7 +1976,7 @@ def query_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit: int
     if dialect.legacy:
         return []
     return (list(q.rename_notes) + list(q.define_notes) + unmatched_notes(corpus, q, dialect, limit=None)
-            + define_notes(q)
+            + tree_id_notes(corpus, q) + define_notes(q)
             + list(q.logic_notes))[:limit]
 
 
@@ -1882,6 +1996,8 @@ def compile_query(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = Fal
                      "lemmastringexists": "stringexists"}.get(
                 e.op, e.op.replace("lemma", ""))
             raise PacqlError(f"'{line}': this corpus has no lemmas; use {other} for words", e.line)
+    for p, line in pacql.tree_patterns(q):
+        corpus.tree_hits(p, line=line)       # a pattern that is an error is one before the search
     if not dialect.legacy and corpus.HINTS:
         _check_star_names(corpus, q, dialect)
         _check_words_as_labels(corpus, q, dialect)
@@ -1996,11 +2112,13 @@ class ResultSet:
     def __len__(self):
         return len(self.results)
 
-    def codes(self, combo: int, text_no: int | None = None, tree_attrs: dict | None = None) -> dict[str, str]:
+    def codes(self, combo: int, text_no: int | None = None, tree_attrs: dict | None = None,
+              tree_id: int | None = None) -> dict[str, str]:
         """The coding values of a result, logic variables included (pacql
         Query.columns). Without text attributes in logic variables they were
-        worked out per combination when the query was read; with them, here,
-        once per combination and attribute values."""
+        worked out per combination when the query was read; with them (or the
+        tree's ID), here, once per combination, attribute values and outcome
+        of the comparisons with the tree's ID."""
         q = self.query
         base = q.subqueries[combo].codes
         if not q.logic_text:
@@ -2010,16 +2128,47 @@ class ResultSet:
         def attr(name):
             return self.corpus.attribute(text_no, tree_attrs, name, legacy) if text_no is not None else ""
         names = self._logic_attrs()
-        key = (combo, tuple(attr(a) for a in names))
+        outcome = self.tree_outcome(tree_id)
+        key = (combo, tuple(attr(a) for a in names), outcome)
         cache = self.__dict__.setdefault("_codes_cache", {})
         if key not in cache:
             from .logic import logic_codes
-            cache[key] = logic_codes(q.logic, base, attr)
+            cache[key] = logic_codes(q.logic, base, attr, self.tree_truth(outcome))
         return cache[key]
+
+    def _tree_tests(self) -> dict[tuple, int]:
+        """The comparisons with tree.id and tree.treeid in logic variables
+        and filters, numbered."""
+        if not hasattr(self, "_tree_tests_used"):
+            from .logic import compare, tree_tests
+            q = self.query
+            exprs = [e for lv in q.logic for _, es, _ in lv.values for e in es] + [e for f in q.filters for e in f.exprs]
+            tests = list(dict.fromkeys(t for e in exprs for t in tree_tests(e)))
+
+            def holds(test):
+                _, _, op, rhs = test
+                if op not in ("==", "!="):
+                    return lambda t: compare(t, op, rhs)
+                hits = self.corpus.tree_hits(rhs[0], rhs[1] != (op == "!="))
+                return lambda t: hits[t] == 1
+            self._tree_holds = [holds(t) for t in tests]
+            self._tree_tests_used = {t: i for i, t in enumerate(tests)}
+        return self._tree_tests_used
+
+    def tree_outcome(self, tree_id: int | None) -> tuple[bool, ...]:
+        """Which of the comparisons with the tree's ID hold for a tree."""
+        if not self._tree_tests() or tree_id is None:
+            return ()
+        return tuple(h(tree_id) for h in self._tree_holds)
+
+    def tree_truth(self, outcome: tuple[bool, ...]):
+        """logic.evaluate's ``tree`` for an outcome."""
+        tests = self._tree_tests()
+        return (lambda e: outcome[tests[e]]) if outcome else None
 
     def text_filtered(self) -> "Results":
         """The results without those that a filter using a text attribute
-        removes ('?!:'), tested with each result's own
+        or the tree's ID removes ('?!:'), tested with each result's own
         values and its text's (or tree's) attributes."""
         from .logic import removed
         q, corpus, res = self.query, self.corpus, self.results
@@ -2029,13 +2178,17 @@ class ResultSet:
         attrs = corpus.tree_attrs(sorted(set(res.t))) if corpus.tree_attributes else {}
         cache: dict[tuple, bool] = {}
         keep = []
+        last, outcome = None, ()
         for i, (tree_id, combo) in enumerate(zip(res.t, res.c)):
             text_no, tree_attrs = tree_text[tree_id], attrs.get(tree_id)
-            key = (combo, text_no, tree_id if tree_attrs else None)
+            if tree_id != last:              # the rows are in tree order
+                last, outcome = tree_id, self.tree_outcome(tree_id)
+            key = (combo, text_no, tree_id if tree_attrs else None, outcome)
             if key not in cache:
-                codes = self.codes(combo, text_no, tree_attrs)
+                codes = self.codes(combo, text_no, tree_attrs, tree_id)
                 cache[key] = removed(filters, codes,
-                                     lambda a: corpus.attribute(text_no, tree_attrs, a, legacy))
+                                     lambda a: corpus.attribute(text_no, tree_attrs, a, legacy),
+                                     self.tree_truth(outcome))
             if not cache[key]:
                 keep.append(i)
         return res.select(keep)
@@ -2212,7 +2365,7 @@ class ResultSet:
             for r in chunk:
                 text_no, ordinal = trees[r.tree_id][:2]
                 lid, pos = nodes[(r.tree_id, r.anchor_pre)][:2]
-                codes = self.codes(r.combo, text_no, tree_attrs.get(r.tree_id))
+                codes = self.codes(r.combo, text_no, tree_attrs.get(r.tree_id), r.tree_id)
                 rows.append([self.corpus.texts[text_no]["file"], str(ordinal), pos,
                              self.corpus.labels[lid]] + [codes.get(k, "") for k in self.query.columns])
         return header, rows
@@ -2235,6 +2388,8 @@ class ResultSet:
         header += [q.meta_names.get(("text", a), a) for a in self._text_cols()]
         if "treewords" in q.tree_meta:
             header.append(q.meta_names.get(("tree", "treewords"), "treewords"))
+        if "id" in q.tree_meta:
+            header.append(q.meta_names.get(("tree", "id"), "id"))
         return header + list(pacql.FIXED_COLUMNS)
 
     def rows(self, results, details=None) -> list[list[str]]:
@@ -2252,8 +2407,8 @@ class ResultSet:
         positions = {}                # tree -> word positions (see word_positions)
         node_cols = pacql.node_columns(q)
         for r in results:
-            text_no, _ordinal, _ref, text, treewords, words, mask = trees[r.tree_id][:7]
-            codes = self.codes(r.combo, text_no, tree_attrs.get(r.tree_id))
+            text_no, _ordinal, ref, text, treewords, words, mask = trees[r.tree_id][:7]
+            codes = self.codes(r.combo, text_no, tree_attrs.get(r.tree_id), r.tree_id)
             row = [codes.get(k, "") for k in q.columns]
             for kind, name, _column in node_cols:
                 if kind in pacql.WORD_POSITIONS:
@@ -2278,6 +2433,8 @@ class ResultSet:
             row += [self.corpus.attribute(text_no, ta, a, legacy) for a in text_cols]
             if "treewords" in q.tree_meta:
                 row.append(str(treewords))
+            if "id" in q.tree_meta:
+                row.append(ref or "")
             row += [str(r.tree_id), text]
             rows.append(row)
         return rows

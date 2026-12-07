@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from .pacql import searched
+
 STATS = {"texttrees", "totalwords", "meantreewords", "mediantreewords",
          "meanwordletters", "lexicaldiversity"}
 
@@ -43,8 +45,9 @@ def summarize(rs, group_by: str | None = None) -> dict:
             values[lv.name] = [v for v, _, _ in lv.values]
     codes_of_row = _row_codes(rs)
 
-    # a query with where: lines counts only the texts and trees it searched
-    kept = corpus.where_trees(rs.query.where)
+    # a query with where: lines, or inid lines in the main section, counts
+    # only the texts and trees it searched
+    kept = corpus.where_trees(searched(rs.query))
     if kept is not None:
         texts = {no: t for no, t in texts.items() if no in kept}
     per_text = {no: {"results": 0, "trees": set(), "codes": {v: defaultdict(int) for v in coding}}
@@ -104,8 +107,8 @@ def summarize(rs, group_by: str | None = None) -> dict:
 
 def _row_codes(rs):
     """(tree, combination) -> [(variable, value)] of a result: per combination,
-    or, when logic variables use text attributes, with the tree's text and
-    attributes (ResultSet.codes)."""
+    or, when logic variables use text attributes or the tree's ID, with the
+    tree, its text and attributes (ResultSet.codes)."""
     q = rs.query
     if not q.logic_text:
         per_combo = [list(sq.codes.items()) for sq in q.subqueries]
@@ -113,13 +116,13 @@ def _row_codes(rs):
     corpus = rs.corpus
     tree_text = corpus.tree_texts()
     attrs = corpus.tree_attrs(sorted(set(rs.results.t))) if corpus.tree_attributes else {}
-    return lambda tree_id, combo: list(rs.codes(combo, tree_text[tree_id], attrs.get(tree_id)).items())
+    return lambda tree_id, combo: list(rs.codes(combo, tree_text[tree_id], attrs.get(tree_id), tree_id).items())
 
 
 def _groups_by_tree(rs, group_by, coding, values, restricted=False, codes_of_row=None):
     corpus = rs.corpus
     legacy = rs.dialect.legacy_words
-    where = (" WHERE " + corpus.where_sql(rs.query.where, "tr.tree_id")) if restricted else ""
+    where = (" WHERE " + corpus.where_sql(searched(rs.query), "tr.tree_id")) if restricted else ""
     cur = corpus.con.cursor()
     try:
         trees = cur.execute(

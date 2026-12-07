@@ -192,7 +192,9 @@ def resolve_corpus(name: str) -> Path:
     (tbs corpus add), else an index in ./index. Raises LookupError with the
     ids there are."""
     p = Path(name).expanduser()
-    if p.suffix == ".duckdb" or p.exists():
+    if p.suffix == ".duckdb":
+        if not p.exists():
+            raise LookupError(f"no such index file: {p}")
         return p
     from . import indexfiles, local
     mine = {}
@@ -205,6 +207,12 @@ def resolve_corpus(name: str) -> Path:
     here = Path("index") / f"{name}.duckdb"
     if here.exists():
         return here
+    # ids come first: a folder beside the user may have the corpus's name
+    if p.is_file():
+        return p
+    if p.is_dir():
+        raise LookupError(f"{p} is a folder, not an index or a corpus id; to search its .psd files, add it "
+                          f"first: treebankstudio corpus add {name}")
     ids = sorted(set(mine) | {q.stem for q in Path("index").glob("*.duckdb")})
     raise LookupError(f"no index file or corpus id '{name}'"
                       + (f"; corpus ids: {', '.join(ids)}" if ids else "; no corpora added yet (tbs corpus add)"))

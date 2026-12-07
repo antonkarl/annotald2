@@ -1,5 +1,5 @@
 # OV/VO with auxiliaries
-# corpora: ipchg-*
+# corpora: ipchg*
 # Same design as the Heliand example (after Walkden 2014), in subordinate
 # clauses with an overt complementizer or wh-word, as in "Auxiliary-verb order".
 define:
