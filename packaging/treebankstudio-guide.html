@@ -45,11 +45,15 @@ search whole corpora with it, as below. The installer of this download installs 
 with the corpus:</p>
 <ul>
   <li><code>treebankstudio.toml</code>: which label holds the tree IDs, which labels are punctuation and codes,
-  whether words have lemmas;</li>
+  whether words have lemmas (<code>word-lemma</code> or <code>word=lemma</code>) and how split words are marked;</li>
   <li><code>texts.tsv</code>: one row per file, with a text id, year and genre where the file names show them.
   Add columns (author, dialect …) in a spreadsheet: queries can use them.</li>
 </ul>
 <p>It also builds the search index and reports what it noticed, such as trees without an ID.</p>
+<p>The files may also end in <code>.txt</code>: if there are no <code>.psd</code> files, the <code>.txt</code> files with
+trees in them are the corpus. If the folder has no such files itself, its subfolders are read, but not folders below
+those, which often hold older versions; <code>--recursive</code> reads them all. The folder of the Indiana Parsed
+Corpus of (Historical) High German, for example, can be added as it is.</p>
 
 <h2>Search</h2>
 <pre><code>treebankstudio</code></pre>
@@ -95,7 +99,8 @@ folder. The indexes stay on your computer, for your own use under the corpora's 
   <li><em>The page says it belongs to the user who started it:</em> open it with the command
   <code>treebankstudio</code>, not from a bookmark (its address changes each time).</li>
   <li><em>A corpus is missing:</em> <code>treebankstudio corpus list</code>; if it says "index missing", reindex
-  it. After an update, Treebank Studio may ask you once to run <code>treebankstudio corpus reindex all</code>.</li>
+  it. If an update needs the indexes rebuilt, Treebank Studio offers to do it
+  when you start it or run a query.</li>
   <li><em>A corpus folder was moved:</em> <code>corpus remove</code> it and <code>corpus add</code> it from its new
   place.</li>
   <li><em>Labels are read wrongly</em> (punctuation counted as words, say): fix <code>treebankstudio.toml</code> in
