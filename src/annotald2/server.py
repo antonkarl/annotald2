@@ -10,6 +10,7 @@ import mimetypes
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -18,7 +19,8 @@ from importlib import resources
 from pathlib import Path
 
 from . import __version__
-from . import ids
+from . import errors, ids
+from .errors import InputError
 from .psd import (Layout, PsdError, Tree, canon, format_tree, id_on_last_line, parse, renumber_indices,
                   word_count)
 
@@ -110,7 +112,11 @@ class Document:
     def _read(self) -> None:
         """Read the file from disk (again)."""
         path = self.path
-        self._load(read_text(path))
+        try:
+            self._load(read_text(path))
+            sizes = [node_count(t) for t in self.trees]
+        except RecursionError:
+            raise PsdError("a tree has too many levels (are closing brackets missing?)") from None
         self.sig = self._disk_sig()
         self.id_name = ids.text_name(self.trees, path)
         # "positional": renumbered on save (reid); "kept": another scheme,
@@ -124,7 +130,7 @@ class Document:
         self.id_problems = self._id_problems(self.trees)
         # the trees as edited in the browser, page by page, not yet saved
         self.pending = list(self.trees)
-        self.starts = page_starts([node_count(t) for t in self.trees])
+        self.starts = page_starts(sizes)
         self.staged = False
 
     def _id_problems(self, trees: list[Tree]) -> dict[int, str]:
@@ -345,10 +351,24 @@ def settings_js(paths) -> str:
         return (resources.files("annotald2") / "default_settings.js").read_text(encoding="utf-8")
     if isinstance(paths, (str, Path)):
         paths = [paths]
-    return "\n\n".join(f"// ---- {p}\n" + Path(p).read_text(encoding="utf-8") for p in paths)
+    return "\n\n".join(f"{SETTINGS_FILE}{p}\n" + errors.read_input(Path(p), "the settings file") for p in paths)
+
+
+SETTINGS_FILE = "// ---- settings file: "
+
+
+def settings_lines(settings: str) -> list[list]:
+    """Where each settings file starts, so that the browser can say where an
+    error is: [file, the line of the page before its first line]."""
+    before = PAGE[:PAGE.index("{settings}")].count("\n") + 1
+    return [[line[len(SETTINGS_FILE):], before + i] for i, line in enumerate(settings.split("\n"))
+            if line.startswith(SETTINGS_FILE)]
 
 
 def render_page(title: str, settings_js: str, data: dict, inject_js: str = "", after_name: str = "") -> str:
+    data = {**data, "settingsFiles": settings_lines(settings_js)}
+    # "</script>" in a settings file (a comment, a string) must not end it
+    settings_js = re.sub(r"</(?=script)", r"<\\/", settings_js, flags=re.I)
     # safe inside <script>: no "</script>" or "<!--" can appear
     data_js = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     return PAGE.format(
@@ -443,6 +463,29 @@ def make_handler(doc: Document):
             self.wfile.write(body)
 
         def do_GET(self):
+            self._answer(self._get)
+
+        def do_POST(self):
+            self._answer(self._post)
+
+        def _answer(self, handle) -> None:
+            """Whatever goes wrong, the browser gets an answer that says so."""
+            path = urllib.parse.urlsplit(self.path).path
+            try:
+                return handle()
+            except ConnectionError:  # the browser went away
+                return
+            except InputError as e:
+                msg = str(e)
+            except Exception as e:
+                msg = errors.unexpected(e, f"{self.command} {path}")
+                print(f"annotald2: {msg}", file=sys.stderr, flush=True)
+            if path == "/check":
+                return self._send(200, json.dumps({"disabled": msg}).encode(), "application/json; charset=utf-8")
+            start = {"/doSave": "NOT SAVED, or not completely. ", "/stage": "Not kept. "}.get(path, "")
+            self._send(500, (start + msg).encode("utf-8", "replace"), "text/plain; charset=utf-8")
+
+        def _get(self):
             path = urllib.parse.urlsplit(self.path).path
             if path == "/ping":  # for waiting until the server is reachable
                 return self._send(200, b"ok", "text/plain")
@@ -466,6 +509,9 @@ def make_handler(doc: Document):
                 try:
                     doc.reload_if_changed()
                     body = doc.page()
+                except (PsdError, UnicodeDecodeError) as e:
+                    return self._send(500, f"Cannot read {doc.path}: {e}\n\nThe file changed since Annotald opened "
+                                      "it. Correct it and reload this page.".encode(), "text/plain; charset=utf-8")
                 except OSError as e:
                     return self._send(500, str(e).encode(), "text/plain; charset=utf-8")
                 return self._send(200, body.encode("utf-8"), "text/html; charset=utf-8")
@@ -481,7 +527,7 @@ def make_handler(doc: Document):
                 ctype += "; charset=utf-8"
             self._send(200, f.read_bytes(), ctype)
 
-        def do_POST(self):
+        def _post(self):
             path = urllib.parse.urlsplit(self.path).path
             if path not in ("/doSave", "/check", "/stage", "/tips", "/tipcontext"):
                 return self._send(404, b"not found", "text/plain")
@@ -544,12 +590,19 @@ def make_handler(doc: Document):
     return Handler
 
 
-def serve(doc: Document, host: str, port: int) -> http.server.ThreadingHTTPServer:
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        e = sys.exc_info()[1]
+        if not isinstance(e, ConnectionError):
+            print(f"annotald2: {errors.unexpected(e)}", file=sys.stderr, flush=True)
+
+
+def serve(doc: Document, host: str, port: int) -> Server:
     handler = make_handler(doc)
     try:
-        return http.server.ThreadingHTTPServer((host, port), handler)
+        return Server((host, port), handler)
     except OSError:
         if port == 0:
             raise
         # Port taken (another Annotald running?): let the OS pick one.
-        return http.server.ThreadingHTTPServer((host, 0), handler)
+        return Server((host, 0), handler)

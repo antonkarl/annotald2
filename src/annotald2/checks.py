@@ -17,20 +17,49 @@ import shlex
 import shutil
 import subprocess
 import threading
+import tomllib
 from pathlib import Path
+
+from .errors import InputError, read_input
 
 
 def find_checks_dir(given: str | None, psd: Path, settings=None) -> Path | None:
     """--checks, else a checks/ folder next to the (first) settings file, the
     .psd file, or in the current directory."""
     if given:
-        return Path(given)
+        return Path(given).expanduser()
     if isinstance(settings, list):
         settings = settings[0] if settings else None
     for base in ([Path(settings).parent] if settings else []) + [psd.parent, Path.cwd()]:
         cand = base / "checks"
         if cand.is_dir() and any(cand.glob("*.pacql")):
             return cand
+    return None
+
+
+def checks_problem(folder: Path) -> str | None:
+    """Why there are no checks in the folder, or None."""
+    if not folder.exists():
+        return f"no such folder: {folder}"
+    if not folder.is_dir():
+        return f"not a folder: {folder}"
+    if not any(folder.glob("*.pacql")):
+        return f"no .pacql files in {folder}"
+    return None
+
+
+def manifest_problem(manifest: str | None) -> str | None:
+    """Why Treebank Studio could not read the manifest, or None."""
+    if not manifest:
+        return None
+    if not Path(manifest).is_file():
+        return f"no such manifest file: {manifest}"
+    try:
+        tomllib.loads(Path(manifest).read_text(encoding="utf-8"))
+    except OSError as e:
+        return f"cannot read the manifest {manifest}: {e.strerror or e}"
+    except ValueError as e:  # not TOML, or not UTF-8
+        return f"the manifest {manifest} has an error: {e}"
     return None
 
 
@@ -43,15 +72,27 @@ def tbs_command(given: str | None) -> list[str] | None:
         p = Path(given).expanduser()
         if p.is_dir():
             return ["uv", "run", "--quiet", "--project", str(p), "tbs"]
-        return shlex.split(given)
+        if p.is_file():
+            return [str(p)]
+        try:
+            return shlex.split(given)
+        except ValueError as e:
+            raise InputError(f"cannot read the Treebank Studio command {given!r}: {str(e).lower()}") from None
     found = shutil.which("tbs")
     return [found] if found else None
 
 
-def load_checks(folder: Path) -> list[dict]:
+def load_checks(folder: Path, errors: dict[str, str] | None = None) -> list[dict]:
+    """The folder's checks; one that cannot be read is left out, and why goes
+    into ``errors`` under its name."""
     out = []
     for p in sorted(folder.glob("*.pacql")):
-        text = p.read_text(encoding="utf-8")
+        try:
+            text = read_input(p, "the check")
+        except InputError as e:
+            if errors is not None:
+                errors[p.stem] = str(e)
+            continue
         desc = next((line[1:].strip() for line in text.splitlines() if line.startswith("#")), p.stem)
         out.append({"name": p.stem, "description": desc, "query": text})
     return out
@@ -90,6 +131,9 @@ class TbsWorker:
         Treebank Studio cannot be run."""
         if self.command is None:
             raise TbsError("Treebank Studio not found (give its folder with --tbs)")
+        problem = manifest_problem(self.manifest)
+        if problem:
+            raise TbsError(problem)
         with self.lock:
             for attempt in (1, 2):
                 if self.proc is None or self.proc.poll() is not None:
@@ -149,10 +193,11 @@ class Checker:
             return "no checks folder"
         if self.command is None:
             return "Treebank Studio not found (give its folder with --tbs)"
-        return self.broken
+        return checks_problem(self.folder) or manifest_problem(self.worker.manifest) or self.broken
 
     def run(self, psd_text: str) -> dict:
-        checks = load_checks(self.folder)
+        unreadable: dict[str, str] = {}
+        checks = load_checks(self.folder, unreadable)
         info = [{"name": c["name"], "description": c["description"]} for c in checks]
         try:
             res = self.worker.request(psd_text, [(c["name"], c["query"]) for c in checks], base=self.folder)
@@ -161,6 +206,7 @@ class Checker:
             return {"disabled": self.broken}
         self.broken = None
         res["checks"] = info
+        res["errors"] = {**(res.get("errors") or {}), **unreadable}
         return res
 
     def close(self) -> None:

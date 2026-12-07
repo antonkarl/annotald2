@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import ids
 from .checks import TbsError, TbsWorker
+from .errors import reason
 from .psd import PsdError, Tree, canon, format_tree, word_count
 from .server import (Document, node_count, page_number, page_starts, render_page, settings_js,
                      tree_json, trees_from_client)
@@ -86,6 +87,8 @@ class QuerySession:
                 self.docs.append(Document(f, settings_path, renumber))
             except (PsdError, UnicodeDecodeError) as e:
                 raise QueryError(f"cannot read {f}: {e}") from None
+            except OSError as e:
+                raise QueryError(f"cannot read {f}: {reason(e)}") from None
         self.ntrees = sum(len(d.trees) for d in self.docs)
         t0 = time.monotonic()
         progress(f"Searching {len(self.docs)} files ({self.ntrees} trees) ...")

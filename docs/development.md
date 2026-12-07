@@ -19,6 +19,8 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
   Studio's `check-server`
 - `src/annotald2/query.py`: editing the trees a query finds, across files
 - `src/annotald2/config.py`: config files
+- `src/annotald2/errors.py`: messages about bad input, and the log of
+  unexpected errors
 - `src/annotald2/tips.py`: corpus tips (experimental, not available yet:
   how a reference corpus analyses the selected words)
 - `src/annotald2/default_settings.js`: the built-in keys
@@ -36,7 +38,7 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests
-python3 tests/browser/run.py      # also run_query.py, run_paging.py, run_toggles.py, run_tips.py
+python3 tests/browser/run.py      # also run_query.py, run_paging.py, run_toggles.py, run_tips.py, run_settings.py
 ```
 
 The browser tests need Chrome, Chromium or Edge. They drive the editor with

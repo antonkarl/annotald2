@@ -18,6 +18,7 @@ annotald2 --query QUERY [options] FILES-OR-FOLDERS ...
 | `-p PORT` | the port (default 8484; a free one is picked if it is taken) |
 | `--no-browser` | don't open a browser window |
 | `--no-renumber` | don't renumber coindices when saving |
+| `--debug` | show the Python traceback of an unexpected error |
 
 Without `--tbs`, Annotald runs the command in `$ANNOTALD_TBS`, or else
 `tbs` (installed with Treebank Studio). Without Treebank Studio, Annotald works,
@@ -55,6 +56,11 @@ Options on the command line come first, then a project's `annotald.toml`,
 then your own config file. When Annotald starts, it prints which settings
 and checks it uses, and where each came from.
 
+A key that Annotald doesn't know, such as `setings`, is reported when it
+starts. If the `checks` folder or the `manifest` a config file names is not
+there, Annotald says that checks are off and opens the file; if an option
+on the command line names it, Annotald stops.
+
 ## Settings files
 
 A settings file is JavaScript, as in Annotald 1.x. Annotald's built-in
@@ -72,4 +78,12 @@ a copy of `src/annotald2/default_settings.js` (in the download, as
 Settings files written for Annotald 1.x, and for the IcePaHC version of
 Annotald (`addCommand(65, "leafafter")`), work unchanged. Several files can
 be given: later ones override earlier ones, so your own changes can go in a
-file of their own after the project's. Reload the page after changing one.
+file of their own after the project's. Reload the page after changing one. If
+there is an error in a settings file, the page says where.
+
+## When something goes wrong
+
+An error that Annotald did not expect is shown as one line, and the details
+are added to `error.log` in the folder of your own config file
+(`~/.config/annotald2/`). Please report it with those details, but look
+through them first: they name your files and may quote your trees.

@@ -32,9 +32,12 @@ top level, to the config file's folder.
 
 from __future__ import annotations
 
+import difflib
 import os
 import tomllib
 from pathlib import Path
+
+from .errors import InputError, read_input
 
 KEYS = ("settings", "checks", "tbs", "manifest", "lemmas", "tips")
 
@@ -76,22 +79,47 @@ def find_project_file(psd: Path) -> Path | None:
     return None
 
 
-def load(psd: Path, user_config: Path | None = None) -> tuple[dict, dict]:
+def _read(path: Path) -> dict:
+    try:
+        return tomllib.loads(read_input(path, "the config file"))
+    except tomllib.TOMLDecodeError as e:
+        raise InputError(f"the config file {path} has an error: {e}") from None
+
+
+def _check_keys(table: dict, known: tuple, source: str, warn) -> None:
+    for k in table:
+        if k not in known:
+            near = difflib.get_close_matches(k, known, 1)
+            warn(f"unknown key '{k}' in {source}" + (f"; did you mean '{near[0]}'?" if near else ""))
+
+
+def load(psd: Path, user_config: Path | None = None, warn=lambda text: None) -> tuple[dict, dict]:
     """The settings for editing ``psd`` from the config files: (values,
-    where each came from)."""
+    where each came from). ``warn`` is called with each thing in them that
+    has no effect; InputError if one cannot be read."""
     out: dict = {}
     origin: dict = {}
     proj = find_project_file(psd)
     if proj:
-        with open(proj, "rb") as f:
-            _pick(tomllib.load(f), proj.parent, str(proj), out, origin)
+        table = _read(proj)
+        _check_keys(table, KEYS, str(proj), warn)
+        _pick(table, proj.parent, str(proj), out, origin)
     ucfg = user_config or user_config_path()
     if ucfg.is_file():
-        with open(ucfg, "rb") as f:
-            data = tomllib.load(f)
+        data = _read(ucfg)
+        _check_keys(data, (*KEYS, "project"), str(ucfg), warn)
+        projects = data.get("project", [])
+        if isinstance(projects, dict):  # [project] for [[project]]
+            projects = [projects]
+        if not isinstance(projects, list) or not all(isinstance(p, dict) for p in projects):
+            raise InputError(f"the config file {ucfg} has an error: 'project' must be a [[project]] section")
         best = None
-        for p in data.get("project", []):
-            folder = Path(str(p.get("folder", ""))).expanduser().resolve()
+        for p in projects:
+            _check_keys(p, (*KEYS, "folder"), f"a [[project]] in {ucfg}", warn)
+            if not p.get("folder"):
+                warn(f"a [[project]] without a folder in {ucfg}; it is not used")
+                continue
+            folder = Path(str(p["folder"])).expanduser().resolve()
             if folder in [psd.parent, *psd.parent.parents]:
                 if best is None or len(folder.parts) > len(best[0].parts):
                     best = (folder, p)

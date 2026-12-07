@@ -33,6 +33,7 @@ var defaultLeafText = undefined;
 // Editor state (internal).
 
 const A2 = {
+    settingsErrors: [], // {message, line}: found while the settings files ran
     tokens: [], // the document
     elOfUid: new Map(), // uid -> DOM element of a node
     elOfToken: new Map(), // token -> DOM element
@@ -96,7 +97,8 @@ function addCommand(spec, fn, ...args) {
         return;
     }
     if (typeof fn !== "function") {
-        console.warn("addCommand: not a function", spec, fn);
+        A2.settingsErrors.push({ message: "addCommand for key " + (spec && spec.keycode) + ": " + JSON.stringify(fn) +
+                                          " is not a function" });
         return;
     }
     A2.commands.set(keyId(spec.keycode, !!spec.ctrl, !!spec.shift, !!spec.alt), { fn, args });
@@ -118,7 +120,7 @@ function legacyCommand(keycode, type, arg) {
         case "coindex": return set(false, coIndex, []);
         case "clearselection": return set(false, clearSelection, []);
         case "rename": return set(false, editNode, []);
-        default: console.warn("addCommand: unknown command type", type);
+        default: A2.settingsErrors.push({ message: "addCommand for key " + keycode + ": unknown command " + JSON.stringify(type) });
     }
 }
 
@@ -2450,7 +2452,24 @@ async function updateContexts() {
 // ----------------------------------------------------------------------
 // Start-up
 
+// The settings files run right after this file: what goes wrong in them is
+// kept, and shown once the page is there.
+function settingsError(e) {
+    A2.settingsErrors.push({ message: e.message.replace(/^Uncaught /, ""), line: e.lineno, stops: true });
+}
+window.addEventListener("error", settingsError);
+
+function showSettingsErrors(files) {
+    for (const err of A2.settingsErrors) {
+        const file = err.line && files.filter(([, start]) => start < err.line).pop();
+        message("Error in the settings" + (file ? " (" + file[0] + ", line " + (err.line - file[1]) + ")" : "") + ": " +
+                err.message + (err.stops ? ". Some or all keys do not work: correct the file and reload the page." : ""),
+                "error");
+    }
+}
+
 function annotaldInit(data) {
+    window.removeEventListener("error", settingsError);
     A2.file = data.file;
     // IcePaHC-style settings give extensions with a leading dash
     extensions = (extensions || []).map((x) => String(x).replace(/^-/, ""));
@@ -2551,6 +2570,7 @@ function annotaldInit(data) {
     loadPage(data);
     message("Loaded " + A2.tokens.length + " trees" +
             (A2.page.count > 1 ? " (page 1 of " + A2.page.count + ")." : "."));
+    showSettingsErrors(data.settingsFiles || []);
 }
 
 // Show a page of trees (the first, or one fetched from the server).
