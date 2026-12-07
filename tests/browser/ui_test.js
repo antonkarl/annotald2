@@ -336,7 +336,9 @@
         const t = Model.token([Model.node("IP-MAT", [Model.node("N", [], "mál$-mál"), Model.node("D", [], "$inu-hinn"),
                                                      Model.node("NP-SBJ", [], "*pro*"), Model.node("VBDI", [], "kom-koma"),
                                                      Model.node(".", [], ".-.")])]);
+        Model.setLemmaSep("-"); // this file has no lemmas
         ok(sentenceText(t) === "málinu kom.", "split words joined, lemmas and empty categories left out: " + sentenceText(t));
+        Model.setLemmaSep("");
         clearSelection();
         ok(bar.style.display === "none", "selection cleared: the bar goes");
         // words can be selected with the mouse (and so copied); labels and lemmas not

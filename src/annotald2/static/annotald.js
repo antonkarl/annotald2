@@ -261,7 +261,7 @@ function renderWord(n) {
         w.appendChild(document.createTextNode(lem.word));
         const l = document.createElement("span");
         l.className = "lemma";
-        l.textContent = "-" + lem.lemma;
+        l.textContent = Model.joinLemma("", lem.lemma);
         w.appendChild(l);
     } else {
         w.textContent = n.text;
@@ -476,8 +476,11 @@ function tokenIndex(t) {
 
 // The words of the given trees, in order.  (Trees without words, such as
 // CODE-only trees, contribute nothing, so merging them away is allowed.)
-function corpusText(tokens) {
-    return tokens.flatMap((t) => Model.words(t)).join(" ");
+// The words that an edit must not change; without their lemmas if the edit
+// is to a lemma.
+function corpusText(tokens, lemmaEdit) {
+    const words = tokens.flatMap((t) => Model.words(t));
+    return (lemmaEdit ? words.map((w) => (Model.splitLemma(w) || { word: w }).word) : words).join(" ");
 }
 
 function change(involved, fn, opts) {
@@ -492,7 +495,7 @@ function change(involved, fn, opts) {
     const beforeList = A2.tokens.slice();
     const beforeSet = new Set(beforeList);
     const snaps = new Map(touched.map((t) => [t, Model.clone(t)]));
-    const textBefore = corpusText(touched);
+    const textBefore = corpusText(touched, opts.lemmaEdit);
 
     let ok;
     try {
@@ -502,7 +505,7 @@ function change(involved, fn, opts) {
         ok = refuse("Internal error: " + e.message);
     }
     const after = A2.tokens.filter((t) => snaps.has(t) || !beforeSet.has(t));
-    if (ok && opts.checkText !== false && corpusText(after) !== textBefore) {
+    if (ok && opts.checkText !== false && corpusText(after, opts.lemmaEdit) !== textBefore) {
         ok = refuse("Not done: that would change the text.");
     }
     if (!ok) {
@@ -1066,10 +1069,10 @@ function editNode() {
             refresh([Model.tokenOf(n)]);
             return;
         }
-        const label = labelIn.value.trim().toUpperCase();
+        const label = typedLabel(labelIn.value.trim(), n.label);
         let text = n.text;
         if (textIn && !textIn.disabled) text = textIn.value.trim();
-        if (lemmaIn) text = word + "-" + lemmaIn.value.trim();
+        if (lemmaIn) text = Model.joinLemma(word, lemmaIn.value.trim());
         if (!label || /[\s()]/.test(label)) {
             refresh([Model.tokenOf(n)]);
             return refuse("Not a valid label: " + label);
@@ -1089,7 +1092,7 @@ function editNode() {
         change([n], () => {
             n.label = label;
             if (Model.isLeaf(n)) n.text = text;
-        });
+        }, { lemmaEdit: !!lemmaIn });
         select(n);
     };
     inputs.forEach((i) =>
@@ -1107,6 +1110,18 @@ function editNode() {
 // displayRename is the older name of editNode.
 function displayRename() {
     editNode();
+}
+
+// A label as typed, in capitals, except for parts that the trees write in
+// small letters (IPCHG: IP-MAT-o, IPX-MAT=o).
+function typedLabel(value, old) {
+    if (value === old) return old;
+    const small = new Set();
+    const collect = (label) => {
+        for (const part of label.match(/[^-=^]+/g) || []) if (part !== part.toUpperCase()) small.add(part);
+    };
+    A2.tokens.forEach((t) => Model.walk(t, (n) => Model.isIdNode(n) || collect(n.label)));
+    return value.replace(/[^-=^]+/g, (part) => (small.has(part) ? part : part.toUpperCase()));
 }
 
 function editComment(n, c) {
@@ -1139,27 +1154,44 @@ function editComment(n, c) {
 function splitWord() {
     const n = A2.start;
     if (!n || A2.end || !Model.isTextLeaf(n)) return refuse("Select one word to split.");
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = n.text;
-    input.size = Math.max(20, n.text.length + 4);
-    input.dir = "auto";
+    const lem = Model.splitLemma(n.text);
+    const word = lem ? lem.word : n.text;
+    const field = (value) => {
+        const i = document.createElement("input");
+        i.type = "text";
+        i.value = value;
+        i.size = Math.max(20, value.length + 4);
+        i.dir = "auto";
+        return i;
+    };
+    const input = field(word);
     const body = document.createElement("div");
     body.append("Put an @ where the word should be split:", document.createElement("br"), input);
+    // each part has its own lemma: zum=zu becomes zu@=zu and @m=der
+    const lemmas = lem ? [field(lem.lemma), field(lem.lemma)] : [];
+    lemmas.forEach((i, k) => {
+        i.className = "split-lemma";
+        body.append(document.createElement("br"), k ? "Lemma of the second part: " : "Lemma of the first part: ", i);
+    });
     dialog("Split word", body, [
         ["Split", () => {
             const v = input.value;
             const at = v.indexOf("@");
             const left = v.slice(0, at);
             const right = v.slice(at + 1);
-            if (at <= 0 || at === v.length - 1 || right.includes("@") || left + right !== n.text) {
+            if (at <= 0 || at === v.length - 1 || right.includes("@") || left + right !== word) {
                 refuse("Insert exactly one @ inside the word, without changing it.");
+                return false;
+            }
+            const [a, b] = lemmas.map((i) => i.value.trim());
+            if (lem && [a, b].some((x) => !x || /[\s()]/.test(x) || Model.splitLemma(Model.joinLemma("w", x)).word !== "w")) {
+                refuse("Give each part a lemma, without spaces or parentheses.");
                 return false;
             }
             let first = null;
             change([n], () => {
-                first = Model.node(n.label, [], left + "@");
-                const second = Model.node(n.label, [], "@" + right);
+                first = Model.node(n.label, [], lem ? Model.joinLemma(left + "@", a) : left + "@");
+                const second = Model.node(n.label, [], lem ? Model.joinLemma("@" + right, b) : "@" + right);
                 Model.insertBefore(n, first);
                 Model.insertBefore(n, second);
                 Model.detach(n);
@@ -2323,7 +2355,7 @@ function contextTree(text) {
             if (lem) {
                 const l = document.createElement("span");
                 l.className = "lemma";
-                l.textContent = "-" + lem.lemma;
+                l.textContent = Model.joinLemma("", lem.lemma);
                 w.appendChild(l);
             }
         }
@@ -2471,6 +2503,7 @@ function showSettingsErrors(files) {
 function annotaldInit(data) {
     window.removeEventListener("error", settingsError);
     A2.file = data.file;
+    Model.setLemmaSep(data.lemmaSep);
     // IcePaHC-style settings give extensions with a leading dash
     extensions = (extensions || []).map((x) => String(x).replace(/^-/, ""));
     if (clause_extensions) clause_extensions = clause_extensions.map((x) => String(x).replace(/^-/, ""));
@@ -2570,6 +2603,11 @@ function annotaldInit(data) {
     loadPage(data);
     message("Loaded " + A2.tokens.length + " trees" +
             (A2.page.count > 1 ? " (page 1 of " + A2.page.count + ")." : "."));
+    if (data.wordNote) message(data.wordNote);
+    if (data.unread && data.unread.length) {
+        const more = data.unread.length > 10 ? "; and " + (data.unread.length - 10) + " more" : "";
+        message("Not searched, because they cannot be read: " + data.unread.slice(0, 10).join("; ") + more, "warn");
+    }
     showSettingsErrors(data.settingsFiles || []);
 }
 

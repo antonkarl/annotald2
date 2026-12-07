@@ -15,10 +15,14 @@ annotald2 --query QUERY [options] FILES-OR-FOLDERS ...
 | `--manifest FILE` | the corpus's format settings for Treebank Studio |
 | `--tbs TBS` | how to run Treebank Studio: a command, or a source checkout (run through `uv`) |
 | `--lemmas` | show the Lemmas checkbox (corpora written word-lemma) |
+| `--lemma-separator SEP` | how lemmas are written: `=` for word=lemma, `-` for word-lemma, `''` for none |
 | `-p PORT` | the port (default 8484; a free one is picked if it is taken) |
 | `--no-browser` | don't open a browser window |
 | `--no-renumber` | don't renumber coindices when saving |
 | `--debug` | show the Python traceback of an unexpected error |
+
+`.psd` or `.txt` may be left out (`annotald2 mytext`), and so may a query
+file's `.pacql`. A query given on the command line needs quotes around it.
 
 Without `--tbs`, Annotald runs the command in `$ANNOTALD_TBS`, or else
 `tbs` (installed with Treebank Studio). Without Treebank Studio, Annotald works,
@@ -36,8 +40,12 @@ works on the corpus. Paths are relative to its folder.
 settings = "settings.js"        # or a list, read in order
 checks = "checks"
 manifest = "treebankstudio.toml"   # how Treebank Studio reads the files
-lemmas = true                   # words are written word-lemma
+lemmas = true                   # show the Lemmas checkbox
+lemma_separator = "="           # words are written word=lemma
 ```
+
+`lemma_separator` is rarely needed: without it, Annotald goes by the
+manifest, or by the words of the file (see [file format](file-format.md)).
 
 **Your own `~/.config/annotald2/config.toml`** (on Windows
 `%USERPROFILE%\.config\annotald2\config.toml`), with a `[[project]]`

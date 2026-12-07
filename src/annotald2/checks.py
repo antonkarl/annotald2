@@ -16,6 +16,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import tempfile
 import threading
 import tomllib
 from pathlib import Path
@@ -55,7 +56,7 @@ def manifest_problem(manifest: str | None) -> str | None:
     if not Path(manifest).is_file():
         return f"no such manifest file: {manifest}"
     try:
-        tomllib.loads(Path(manifest).read_text(encoding="utf-8"))
+        tomllib.loads(Path(manifest).read_text(encoding="utf-8-sig"))
     except OSError as e:
         return f"cannot read the manifest {manifest}: {e.strerror or e}"
     except ValueError as e:  # not TOML, or not UTF-8
@@ -116,11 +117,32 @@ class TbsWorker:
     def __init__(self, command: list[str] | None, manifest: str | None = None):
         self.command = command
         self.manifest = manifest
+        self.word_format: dict[str, str] = {}  # without a manifest: how the files write words
+        self.tmp: tempfile.TemporaryDirectory | None = None
         self.proc: subprocess.Popen | None = None
         self.lock = threading.Lock()
 
+    def _manifest(self) -> str | None:
+        """The manifest for Treebank Studio. Without one, its defaults, apart
+        from how the files write lemmas and split words."""
+        if self.manifest:
+            text = Path(self.manifest).read_bytes()
+            if not text.startswith(b"\xef\xbb\xbf"):
+                return self.manifest
+            text = text[3:]  # a byte order mark stops older versions
+        elif self.word_format:
+            text = "\n".join(['[corpus]', 'id = "annotald"', 'files = "*.psd"', '[format]', 'ignore_labels = []',
+                              *(f"{k} = {json.dumps(v)}" for k, v in self.word_format.items()), ""]).encode("utf-8")
+        else:
+            return None
+        self.tmp = self.tmp or tempfile.TemporaryDirectory(prefix="annotald2-")
+        path = Path(self.tmp.name) / "treebankstudio.toml"
+        path.write_bytes(text)
+        return str(path)
+
     def _start(self) -> None:
-        cmd = self.command + ["check-server"] + (["-m", self.manifest] if self.manifest else [])
+        manifest = self._manifest()
+        cmd = self.command + ["check-server"] + (["-m", manifest] if manifest else [])
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
                                      env=tbs_env())
@@ -172,6 +194,9 @@ class TbsWorker:
             for pipe in (self.proc.stdout, self.proc.stderr):
                 if pipe:
                     pipe.close()
+        if self.tmp:
+            self.tmp.cleanup()
+            self.tmp = None
 
 
 class Checker:

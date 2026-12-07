@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -13,9 +14,10 @@ from pathlib import Path
 from unittest import mock
 
 from annotald2 import cli, errors
-from annotald2.checks import Checker
+from annotald2.checks import Checker, TbsWorker, load_checks
 from annotald2.server import Document, serve, settings_lines, settings_js
 
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TREE = "( (IP-MAT (NP-SBJ (PRO he)) (VBD left)))\n"
 
 
@@ -83,6 +85,25 @@ class StartTest(Base):
         q = self.write("q.pacql", "A idoms B\r\n".encode("utf-8-sig"))
         self.assertEqual(cli.read_query(str(q))[1], "A idoms B\n")
 
+    def test_byte_order_mark_in_every_file(self):
+        bom = lambda name, text: self.write(name, text.encode("utf-8-sig"))
+        a = bom("p/a.psd", TREE)
+        bom("p/settings.js", "var a = 1;\n")
+        checks = bom("p/checks/one.pacql", "# One\nA idoms B\n").parent
+        m = bom("p/m.toml", "[corpus]\nid = 'x'\nfiles = '*'\n[format]\nlemma_separator = '='\n")
+        bom("p/annotald.toml", "checks = 'checks'\nmanifest = 'm.toml'\nsettings = 'settings.js'\n")
+        bom("config/annotald2/config.toml", "lemmas = true\n")
+        code, out = self.start("--tbs", "tbs", a)
+        self.assertEqual(code, 0, out)
+        for text in ("a.psd (1 trees)", "settings from", "checks from", "manifest from", "lemmas from"):
+            self.assertIn(text, out)
+        self.assertNotIn("off", out)
+        self.assertEqual(load_checks(checks)[0], {"name": "one", "description": "One", "query": "# One\nA idoms B\n"})
+        self.assertEqual(cli.lemma_option(None, str(m)), "=")
+        w = TbsWorker(["tbs"], str(m))
+        self.addCleanup(w.close)
+        self.assertFalse(Path(w._manifest()).read_bytes().startswith(b"\xef"))
+
     def test_settings_not_utf8(self):
         s = self.write("s.js", "// þ\n".encode("latin-1"))
         self.assertIn("s.js is not in UTF-8", self.refused("-s", s, self.psd))
@@ -137,6 +158,63 @@ class StartTest(Base):
         deep = self.write("deep.psd", "( " + "(A " * n + "(N x)" + ")" * (n + 1) + "\n")
         self.assertIn("too many levels", self.refused(deep))
 
+    def test_suffix_left_out(self):
+        self.assertIn("a.psd (1 trees)", self.start(self.dir / "a")[1])
+        self.write("q.pacql", "A idoms B\n")
+        self.assertEqual(cli.read_query(str(self.dir / "q"))[:2], ("q", "A idoms B\n"))
+
+    def test_missing_file(self):
+        self.write("sample.psd", TREE)
+        self.assertIn("did you mean 'sample.psd'?", self.refused(self.dir / "smaple.psd"))
+        self.assertIn("there is no folder", self.refused(self.dir / "x" / "a.psd"))
+        self.write("my-settings.js", "")
+        self.assertIn("did you mean 'my-settings.js'?", self.refused("-s", self.dir / "my-setting.js", self.psd))
+
+    def test_folder_without_query(self):
+        out = self.refused(self.dir)
+        self.assertIn("is a folder", out)
+        self.assertIn(str(self.psd), out)
+        (self.dir / "none").mkdir()
+        self.assertIn("without .psd files", self.refused(self.dir / "none"))
+
+    def test_query_that_is_not_one(self):
+        self.write("subjects.pacql", "A idoms B\n")
+        self.assertIn("did you mean 'subjects.pacql'?", self.refused("-q", self.dir / "subject.pacql", self.psd))
+        self.assertIn("no such query file", self.refused("-q", "nothing", self.psd))
+        self.assertIn("is a folder, not a query", self.refused("-q", self.dir, self.psd))
+        self.assertIn("is a file of trees, not a query", self.refused("-q", self.psd, self.psd))
+        self.assertIn("is a query, not a .psd file", self.refused(self.dir / "subjects.pacql"))
+
+    def test_query_without_quotes(self):
+        for words in (("IP-MAT", "idoms", "NP-SBJ"), ("'IP-MAT", "idoms", "NP-SBJ'")):
+            out = self.refused("-q", *words, self.psd)
+            self.assertIn(f"--query {cli.quoted('IP-MAT idoms NP-SBJ')} {self.psd}", out)
+
+    def test_real_queries_are_not_taken_for_files(self):
+        for q in ("A idoms B", "define: x.q\\nA idoms B", "A idoms B\\nB idoms C.q", "A idoms B " * 500):
+            self.assertEqual(cli.read_query(q, ["nothere"])[0], "query")
+
+    def test_every_bad_file_is_listed(self):
+        self.write("t/one.psd", "( (A b)\n")
+        self.write("t/two.PSD", "( (A þ))\n".encode("latin-1"))
+        self.write("t/good.psd", TREE)
+        # in a folder they are left out, unless no other file is there
+        fake = f"{sys.executable} {FIXTURES / 'fake_tbs.py'} {FIXTURES.parent.parent / 'src'}"
+        code, out = self.start("--tbs", fake, "-q", "A idoms B", self.dir / "t")
+        self.assertEqual(code, 0)
+        self.assertIn("2 of the 3 files cannot be read and are left out", out)
+        # a file that was named must be read
+        out = self.refused("-q", "A idoms B", self.dir / "t", self.dir / "t" / "one.psd")
+        self.assertIn("2 of the 3 files cannot be read:", out)
+        self.assertIn("one.psd: line 1", out)
+        self.assertIn("two.PSD: the file is not in UTF-8 (line 1)", out)
+
+    def test_not_a_psd_file(self):
+        for content, message in ((b"Hello there.\n", "does not look like a file of trees"),
+                                 (b"PK\x03\x04\xff", "not a text file"),
+                                 (TREE.encode("utf-16"), "in UTF-16")):
+            self.assertIn(message, self.refused(self.write("x.psd", content)))
+
     def test_unexpected_error(self):
         with mock.patch.object(cli, "Document", side_effect=KeyError("oops")):
             code, out = self.start(self.psd)
@@ -173,7 +251,7 @@ class ServerTest(Base):
         self.psd.write_text("( (IP (N x)\n")
         code, text = self.get()
         self.assertEqual(code, 500)
-        self.assertIn("unbalanced", text)
+        self.assertIn("never closed", text)
         self.psd.write_text(TREE + TREE)
         self.assertEqual(self.get()[0], 200)
 

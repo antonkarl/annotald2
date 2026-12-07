@@ -63,7 +63,7 @@ window: its ID, then the words without lemmas, empty categories or CODE. It
 can be selected and copied. Words in the trees can be selected with the
 mouse and copied too; lemmas are left out.
 
-For corpora written word-lemma (`kom-koma`), the **Lemmas** checkbox shows
+For corpora with lemmas (`kom-koma`, `kam=kommen`), the **Lemmas** checkbox shows
 or hides the lemmas (also the `` ` `` key).
 
 ## Big files

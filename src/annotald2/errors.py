@@ -8,6 +8,7 @@ line, and the Python traceback goes to a log file on their computer (with
 
 from __future__ import annotations
 
+import difflib
 import platform
 import sys
 import tempfile
@@ -32,6 +33,31 @@ def reason(e: OSError) -> str:
     return e.strerror or str(e)
 
 
+def not_utf8(data: bytes, pos: int) -> str:
+    """What is wrong with a file that is not UTF-8 at byte `pos`, and what to
+    do about it. Its encoding is not guessed: a wrong guess would change the
+    words."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return "is in UTF-16, not in UTF-8: save it as UTF-8 in your editor"
+    if b"\0" in data[:4096] or data[:4] == b"PK\x03\x04":
+        return "is not a text file"
+    line = data.count(b"\n", 0, pos) + 1
+    return (f"is not in UTF-8 (line {line}); it may be in an older encoding such as "
+            "Latin-1 or Windows-1252: save it as UTF-8 in your editor")
+
+
+def similar(path: Path, suffixes: tuple[str, ...]) -> str:
+    """For a file that is not there: "; did you mean 'x.psd'?", or ""."""
+    if not path.parent.is_dir():
+        return f" (there is no folder {path.parent})"
+    try:
+        names = [p.name for p in path.parent.iterdir() if p.suffix.lower() in suffixes and p.is_file()]
+    except OSError:
+        return ""
+    near = difflib.get_close_matches(path.name, names, 1)
+    return f"; did you mean '{near[0]}'?" if near else ""
+
+
 def read_input(path: Path, what: str) -> str:
     """The text of a file the user gave, e.g. a query (``what``: "the query
     file"). A byte order mark, which some Windows editors write, is not part
@@ -43,9 +69,7 @@ def read_input(path: Path, what: str) -> str:
     try:
         return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError as e:
-        line = data.count(b"\n", 0, e.start) + 1
-        where = "" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else f" (line {line})"
-        raise InputError(f"{what} {path} is not in UTF-8{where}: save it as UTF-8 in your editor") from None
+        raise InputError(f"{what} {path} {not_utf8(data, e.start)}") from None
 
 
 def log_path() -> Path:

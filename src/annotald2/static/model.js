@@ -125,9 +125,15 @@ const Model = (() => {
             .map((l) => l.text);
     }
 
-    // Lemmata are written word-lemma (IcePaHC style).
+    // Lemmata are written word-lemma (IcePaHC) or word=lemma (IPCHG); the
+    // server says which, "" for a file without lemmata.
+    let lemmaSep = "-";
+    const setLemmaSep = (sep) => (lemmaSep = sep);
+    const joinLemma = (word, lemma) => word + lemmaSep + lemma;
+
     function splitLemma(text) {
-        const i = text.lastIndexOf("-");
+        if (!lemmaSep) return null;
+        const i = text.lastIndexOf(lemmaSep);
         if (i <= 0 || i === text.length - 1) return null;
         return { word: text.slice(0, i), lemma: text.slice(i + 1) };
     }
@@ -293,7 +299,7 @@ const Model = (() => {
     return {
         node, token, fromJSON, tokensFromJSON, clone, restoreInto,
         isLeaf, isIdNode, isEmptyLeaf, isTextLeaf, tokenOf, contentChildren,
-        isAncestor, walk, leaves, words, splitLemma,
+        isAncestor, walk, leaves, words, splitLemma, joinLemma, setLemmaSep,
         splitIndex, coreLabel, baseCat, dashTags, withIndex,
         getIndex, removeIndex, setIndex, maxIndex, shiftIndices,
         precedes, detach, insertAt, insertBefore, insertAfter, appendChild,

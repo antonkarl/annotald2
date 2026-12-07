@@ -7,9 +7,10 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import threading
 import time
-import sys
+import tomllib
 import webbrowser
 from pathlib import Path
 
@@ -18,8 +19,8 @@ from .psd import PsdError
 from . import config, errors
 from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manifest_problem, tbs_command,
                      tbs_env)
-from .errors import InputError, read_input, reason
-from .query import QueryError, QuerySession
+from .errors import InputError, read_input, reason, similar
+from .query import QueryError, QuerySession, folder_files, has_trees, word_format
 from .server import Document, serve, settings_js
 
 
@@ -79,14 +80,103 @@ def find_settings(psd: Path, given) -> list[Path]:
     return []
 
 
-def read_query(arg: str) -> tuple[str, str, Path]:
+QUERY_FILES = (".pacql", ".q")
+
+
+def is_file(p: Path) -> bool:
+    try:
+        return p.is_file()
+    except (OSError, ValueError):  # a long query is no file name
+        return False
+
+
+def with_suffix(p: Path, *suffixes: str) -> Path:
+    """The file, or if there is none, the one with a suffix added
+    ('sample' for sample.psd)."""
+    longer = [Path(str(p) + s) for s in suffixes]
+    return next((x for x in longer if is_file(x)), p) if not p.exists() else p
+
+
+def quoted(query: str) -> str:
+    q = '"' if os.name == "nt" else "'"
+    return q + query + q
+
+
+def read_query(arg: str, paths: list[str] | None = None) -> tuple[str, str, Path]:
     """(name, text, folder) of --query: a .pacql file, or the query itself.
     The folder is where 'define: FILE' in it is read from: the file's own
-    folder, else the current one."""
+    folder, else the current one. ``paths`` are the other arguments, which
+    show whether the query was left without quotes."""
     p = Path(arg).expanduser()
-    if p.is_file():
+    # every query has spaces in it ('A relation B'); one word is a file name
+    one_word = len(arg.replace("\\n", "\n").split()) == 1
+    names_file = one_word or (p.suffix.lower() in QUERY_FILES and "\n" not in arg.replace("\\n", "\n")
+                              and not arg.lstrip().startswith("define"))
+    if names_file:
+        p = with_suffix(p, ".pacql")
+    if is_file(p):
+        if p.suffix.lower() == ".psd" or (p.suffix.lower() == ".txt" and has_trees(p)):
+            raise InputError(f"{arg} is a file of trees, not a query: give --query the query first, then the files to search")
+    elif names_file:
+        if p.is_dir():
+            raise InputError(f"{arg} is a folder, not a query: give --query a .pacql file, or the query itself in quotes")
+        words = [arg]
+        for x in paths or []:
+            if Path(x).expanduser().exists():
+                break
+            words.append(x)
+        if len(words) > 1 and p.suffix.lower() not in QUERY_FILES:
+            rest = " ".join((paths or [])[len(words) - 1:]) or "FILES"
+            query = " ".join(words).strip("'\"")
+            raise InputError(f"put quotes around the query: --query {quoted(query)} {rest}")
+        raise InputError(f"no such query file: {arg}{similar(p, QUERY_FILES)}")
+    if is_file(p):
         return p.stem, read_input(p, "the query file"), p.resolve().parent
     return "query", arg.replace("\\n", "\n"), Path.cwd()
+
+
+def find_file(arg: str, query: bool) -> Path:
+    """The .psd file an argument names (with --query, also a folder)."""
+    given = Path(arg).expanduser()
+    p = with_suffix(given, ".psd", ".txt").resolve()
+    if not p.exists():
+        raise InputError(f"no such file{' or folder' if query else ''}: {p}{similar(p, ('.psd', '.txt'))}")
+    if query:
+        return p
+    if p.is_dir():
+        try:
+            inside = sorted(p.iterdir())
+        except OSError as e:
+            raise InputError(f"cannot read the folder {p}: {reason(e)}") from None
+        files = [x.name for x in folder_files(inside)]
+        lines = [f"{p} is a folder: give one of its files, or search it with --query"]
+        if files:
+            lines += ["  " + str(given / x) for x in files[:10]]
+            lines += [f"  ... and {len(files) - 10} more"] if len(files) > 10 else []
+        else:
+            lines = [f"{p} is a folder without .psd files, or .txt files with trees" + (" (its subfolders may have some)" if any(
+                x.is_dir() for x in inside) else "")]
+        raise InputError("\n".join(lines))
+    if not p.is_file():
+        raise InputError(f"not a file: {p}")
+    if p.suffix.lower() in QUERY_FILES:
+        raise InputError(f"{arg} is a query, not a .psd file: to search with it, use --query {arg} FILES")
+    return p
+
+
+def lemma_option(given: str | None, manifest: str | None) -> str | None:
+    """The lemma separator as configured: the option (or the config file's
+    key), else the manifest's; None to go by the words of the file."""
+    if given is not None:
+        if len(given) > 1 or given in "()" and given or given.isspace():
+            raise InputError(f"lemma_separator is {given!r}: give one character, such as '=' or '-', or '' for no lemmas")
+        return given
+    if manifest and manifest_problem(manifest) is None:
+        fmt = tomllib.loads(Path(manifest).read_text(encoding="utf-8-sig")).get("format")
+        sep = fmt.get("lemma_separator") if isinstance(fmt, dict) else None
+        if isinstance(sep, str) and len(sep) == 1:
+            return sep
+    return None
 
 
 def port_number(text: str) -> int:
@@ -148,6 +238,7 @@ def run(argv: list[str] | None = None) -> int:
     ap.add_argument("--tbs", help="Treebank Studio, to run checks and queries: its folder (a checkout) or a command (default: $ANNOTALD_TBS, or tbs on the PATH)")
     ap.add_argument("--manifest", help="the corpus's Treebank Studio manifest, for its format settings (punctuation, CODE, lemmas)")
     ap.add_argument("--lemmas", action="store_true", default=None, help="show the Lemmas checkbox (or lemmas = true in a config file)")
+    ap.add_argument("--lemma-separator", metavar="SEP", help="how lemmas are written: '=' for word=lemma, '-' for word-lemma, '' for none (default: as the manifest says, or as found in the file)")
     ap.add_argument("--debug", action="store_true", help="show the Python traceback of an unexpected error (it is always in the log file)")
     # corpus tips are experimental: off unless asked for, and not in --help
     ap.add_argument("--tips", action="append", metavar="CORPUS", help=argparse.SUPPRESS)
@@ -163,14 +254,13 @@ def run(argv: list[str] | None = None) -> int:
         except (AttributeError, ValueError):
             pass
 
-    paths = [Path(p).expanduser().resolve() for p in args.paths]
     if args.query is not None and not args.query.strip():
         raise InputError("the query is empty (give --query a .pacql file, or the query itself in quotes)")
-    if not args.query and len(paths) != 1:
-        ap.error("give one .psd file (or use --query to search several files)")
-    for p in paths:
-        if not p.exists() or (not args.query and not p.is_file()):
-            ap.error(f"no such file: {p}")
+    if not args.query and len(args.paths) != 1:
+        raise InputError("give one .psd file (or use --query to search several files)")
+    if args.query:
+        name, text, base = read_query(args.query, args.paths)
+    paths = [find_file(p, bool(args.query)) for p in args.paths]
     # the config and settings are those of the first file (or folder)
     first = paths[0] if paths[0].is_file() else paths[0] / "x.psd"
     cfg, origin = config.load(first, warn=lambda text: print(f"annotald2: warning: {text}", file=sys.stderr))
@@ -182,7 +272,7 @@ def run(argv: list[str] | None = None) -> int:
     settings = find_settings(first, args.settings)
     for f in settings:
         if not f.is_file():
-            ap.error(f"no such settings file: {f}")
+            raise InputError(f"no such settings file: {f}{similar(f, ('.js',))}")
     settings = [f.resolve() for f in settings]
     settings_js(settings)  # can they be read?
     # what the command line names must be there; what a config file names is
@@ -194,11 +284,12 @@ def run(argv: list[str] | None = None) -> int:
     checks_dir = find_checks_dir(args.checks, first, settings)
     if args.checks and "checks" not in origin and (problem := checks_problem(checks_dir)):
         raise InputError(f"--checks: {problem}")
+    lemma_given = lemma_option(args.lemma_separator, args.manifest)
     worker = TbsWorker(tbs_command(args.tbs), args.manifest)
     if args.query:
-        name, text, base = read_query(args.query)
         try:
-            doc = QuerySession(name, text, paths, settings, worker, renumber=not args.no_renumber, base=base)
+            doc = QuerySession(name, text, paths, settings, worker, renumber=not args.no_renumber, base=base,
+                               lemma_given=lemma_given, show_lemmas=bool(args.lemmas))
         except QueryError as e:
             worker.close()
             raise InputError(str(e)) from None
@@ -211,11 +302,7 @@ def run(argv: list[str] | None = None) -> int:
         try:
             doc = Document(paths[0], settings, renumber=not args.no_renumber)
         except PsdError as e:
-            print(f"annotald2: cannot read {paths[0]}: {e}", file=sys.stderr)
-            return 1
-        except UnicodeDecodeError as e:
-            print(f"annotald2: {paths[0]} is not valid UTF-8: {e}", file=sys.stderr)
-            return 1
+            raise InputError(f"cannot read {paths[0]}: {e}") from None
         except OSError as e:
             raise InputError(f"cannot read {paths[0]}: {reason(e)}") from None
 
@@ -226,7 +313,10 @@ def run(argv: list[str] | None = None) -> int:
 
     if checks_dir:
         doc.checker = Checker(checks_dir, tbs_command(args.tbs), args.manifest, worker)
-    doc.show_lemmas = bool(args.lemmas)
+    if not args.query:
+        doc.show_lemmas = bool(args.lemmas)
+        doc.lemma_given = lemma_given
+        worker.word_format = word_format(doc)
     if args.inject_js:
         doc.inject_js = Path(args.inject_js).read_text(encoding="utf-8")
     httpd = serve(doc, "127.0.0.1", args.port)
@@ -235,6 +325,8 @@ def run(argv: list[str] | None = None) -> int:
         print(f"Editing the trees {doc.name!r} finds in {len(doc.docs)} files")
     else:
         print(f"Editing {paths[0]} ({len(doc.trees)} trees)")
+    if doc.word_note:
+        print(doc.word_note)
     print(f"Settings: {', '.join(map(str, settings)) or 'built-in defaults'}")
     if doc.checker:
         print(f"Checks: {checks_dir}" + (f" (off: {doc.checker.status})" if doc.checker.status else ""))

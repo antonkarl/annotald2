@@ -38,7 +38,7 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests
-python3 tests/browser/run.py      # also run_query.py, run_paging.py, run_toggles.py, run_tips.py, run_settings.py
+python3 tests/browser/run.py      # also run_query.py, run_paging.py, run_toggles.py, run_tips.py, run_settings.py, run_lemmas.py
 ```
 
 The browser tests need Chrome, Chromium or Edge. They drive the editor with

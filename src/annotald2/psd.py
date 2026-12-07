@@ -39,6 +39,30 @@ class Tree:
 
 
 _TOKEN = re.compile(r"\(|\)|[^\s()]+")
+_COMMENT = ("/*", "/~*")
+_COMMENT_INSIDE = ("a comment inside a tree: comments can only stand between trees "
+                   "(in a tree, use a node such as (CODE {COM:some_words}))")
+_OTHER_COMMENTS = ("#", "//", "<!--", "%", ";")
+
+
+def _outside(src: str, pos: int, tok: str, first: bool) -> str:
+    """What is wrong with text that stands outside the trees."""
+    upto = src[pos:src.find("(", pos)] if "(" in src[pos:] else src[pos:]
+    if "*/" in upto and "*/" in src[:pos]:
+        return f"text after the end of a comment: {tok!r} (a comment ends at the first '*/', and cannot hold another one)"
+    if tok.startswith(_OTHER_COMMENTS):
+        return f"text outside of a tree: {tok!r} (a comment is written /* ... */)"
+    if first:
+        return f"this does not look like a file of trees: it starts with {tok!r}, not with a bracket"
+    return f"text outside of a tree: {tok!r}"
+
+
+def _unclosed(src: str, start: int) -> str:
+    """Where the closing bracket of the tree at `start` may be missing:
+    before the next line that starts as a tree does, with a bracket."""
+    m = re.compile(r"^\(", re.M).search(src, start + 1)
+    return ("this tree is never closed: a ')' is missing"
+            + (f" (the next tree starts in line {src.count(chr(10), 0, m.start()) + 1})" if m else ""))
 
 
 def parse(src: str) -> list[Tree]:
@@ -62,13 +86,28 @@ def parse(src: str) -> list[Tree]:
         line += src.count("\n", pos, m.start())
         pos = m.start()
         tok = m.group()
+        if not stack and tok[0] == "\ufeff":
+            # a byte order mark, which some Windows editors write, is not
+            # text; files put together may have one in the middle too
+            tok = tok.lstrip("\ufeff")
+            if not tok:
+                continue
         if not stack and tok.startswith(("/*", "/~*")):
             start, close = ("/*", "*/") if tok.startswith("/*") else ("/~*", "*~/")
-            end = src.find(close, m.start() + len(start))
+            end = src.find(close, m.end() - len(tok) + len(start))
             if end < 0:
-                raise PsdError(f"a comment '{start}' is never closed with '{close}'", line)
+                raise PsdError(f"a comment '{start}' is never closed with '{close}'"
+                               + (" ('*/' does not close it)" if start == "/~*" and "*/" in src[m.start():] else
+                                  " ('*~/' does not close it)" if start == "/*" and "*~/" in src[m.start():] else ""),
+                               line)
             skip_until = end + len(close)
             continue
+        if stack and tok not in "()":
+            # '/*' may be a word, but not a label, nor one of several words
+            cur = stack[-1]
+            if ((tok.startswith(_COMMENT) and (pending_label or cur.children or cur.text is not None))
+                    or (cur.text or "").startswith(_COMMENT)):
+                raise PsdError(_COMMENT_INSIDE, line)
         if tok == "(":
             node = Tree("")
             if not stack:
@@ -76,13 +115,17 @@ def parse(src: str) -> list[Tree]:
             if stack:
                 cur = stack[-1]
                 if cur.text is not None:
-                    raise PsdError(f"node ({cur.label} {cur.text} ...) has both text and children", line)
+                    if cur.text.startswith(_COMMENT):
+                        raise PsdError(_COMMENT_INSIDE, line)
+                    raise PsdError(f"node ({cur.label} {cur.text} ...) has both text and children "
+                                   f"(is a ')' missing after {cur.text!r}?)", line)
                 cur.children.append(node)
             stack.append(node)
             pending_label = True
         elif tok == ")":
             if not stack:
-                raise PsdError("unbalanced ')'", line)
+                raise PsdError("a ')' too many" + (
+                    f", after the tree that starts in line {src.count(chr(10), 0, root_start) + 1}" if roots else ""), line)
             node = stack.pop()
             if not stack:
                 node.span = (root_start, m.end())
@@ -90,7 +133,7 @@ def parse(src: str) -> list[Tree]:
             pending_label = False
         else:
             if not stack:
-                raise PsdError(f"text outside of a tree: {tok!r}", line)
+                raise PsdError(_outside(src, m.start(), tok, not roots), line)
             cur = stack[-1]
             if pending_label:
                 cur.label = tok
@@ -102,7 +145,7 @@ def parse(src: str) -> list[Tree]:
             else:
                 cur.text = tok
     if stack:
-        raise PsdError("unbalanced '(' at end of file", line)
+        raise PsdError(_unclosed(src, root_start), src.count("\n", 0, root_start) + 1)
     return roots
 
 
@@ -233,8 +276,8 @@ def renumber_indices(token: Tree) -> None:
 
 _LETTER = re.compile(r"[^\W\d_]")  # any letter, in any script
 # a word split in two: word$ $word, word@ @word, word> <word (also with
-# -lemma); not markup such as IcePaHC's <dash/>
-_JOIN_END = re.compile(r"(?:[$@]|(?<!/)>)(-[^-]*)?$")
+# -lemma or =lemma); not markup such as IcePaHC's <dash/>
+_JOIN_END = re.compile(r"(?:[$@]|(?<!/)>)(-[^-]*|=[^=]*)?$")
 _TAG_START = re.compile(r"<\w+/>")
 
 
@@ -253,6 +296,38 @@ def is_word_leaf(t: Tree) -> bool:
     if x.startswith("*") or x == "0" or x.startswith("{"):
         return False
     return _LETTER_OR_DIGIT.search(x) is not None
+
+
+def lemma_separator(trees: list[Tree]) -> str:
+    """How the words of a file are written: "=" (word=lemma), "-" (word-lemma)
+    or "" (without lemmas). Files have lemmas on nearly all their words or
+    on hardly any; in those without, up to 4% of the words have a hyphen, and
+    some old texts have '=' in up to 14%."""
+    n = dash = equals = 0
+    for t in trees:
+        for leaf in _walk(t):
+            if is_word_leaf(leaf):
+                n += 1
+                inside = leaf.text[1:-1]
+                dash += "-" in inside
+                equals += "=" in inside
+    return "=" if equals * 2 > n else "-" if dash * 100 > n * 15 else ""
+
+
+def split_marker(trees: list[Tree]) -> str:
+    """How words split in two are marked: "@" (zu@ @m), "$" (mál$ $inu), or ""
+    if there are none."""
+    pairs = {"@": 0, "$": 0}
+    for t in trees:
+        prev = ""
+        for leaf in _walk(t):
+            if is_word_leaf(leaf):
+                mark = leaf.text[0]
+                if mark in pairs and re.search(re.escape(mark) + r"(?:[-=].*)?$", prev):
+                    pairs[mark] += 1
+                prev = leaf.text
+    best = max(pairs, key=pairs.get)
+    return best if pairs[best] else ""
 
 
 def word_count(trees: list[Tree]) -> int:

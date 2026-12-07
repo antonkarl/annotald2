@@ -13,7 +13,9 @@ sends, with the trees, which group each belongs to.
 
 from __future__ import annotations
 
+import collections
 import json
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -24,10 +26,11 @@ from .checks import TbsError, TbsWorker
 from .errors import reason
 from .psd import PsdError, Tree, canon, format_tree, word_count
 from .server import (Document, node_count, page_number, page_starts, render_page, settings_js,
-                     tree_json, trees_from_client)
+                     tree_json, trees_from_client, word_note)
 
 
 CONTEXT = 3  # trees of context on each side of a result
+BAD_SHOWN = 20  # unreadable files listed
 
 
 class QueryError(Exception):
@@ -47,11 +50,48 @@ class Group:
         return self.doc.trees[self.start:self.start + self.count]
 
 
-def psd_files(paths: list[Path]) -> list[Path]:
+_WRAPPED = re.compile(r"^\(\s*\([^\s()]+[\s(]", re.M)  # "( (IP-MAT ..." at the start of a line
+_BARE = re.compile(r"[\s\ufeff]*\([^\s()]+\s*\([^\s()]+[\s(]")  # "(IP-MAT (NP ..." at the start of the file
+_COMMENT = re.compile(r"/\*.*?\*/|/~\*.*?\*~/", re.S)
+
+
+def has_trees(path: Path) -> bool:
+    """Does a .txt file hold trees (and not notes)?"""
+    try:
+        text = _COMMENT.sub("", path.read_text(encoding="utf-8-sig", errors="replace"))
+    except OSError:
+        return False
+    return bool(_WRAPPED.search(text) or _BARE.match(text))
+
+
+def folder_files(files, note=lambda text: None) -> list[Path]:
+    """Which of a folder's files are the corpus: the .psd files, or, if there
+    are none, the .txt files that hold trees. What is left out that may have
+    been meant goes to ``note``."""
+    files = sorted(q for q in files if q.suffix.lower() in (".psd", ".txt") and q.is_file())
+    psd = [q for q in files if q.suffix.lower() == ".psd"]
+    txt = [q for q in files if q.suffix.lower() == ".txt"]
+    trees = [q for q in txt if has_trees(q)]
+    if psd:
+        if trees:
+            note(f"Using the {len(psd)} .psd files; {len(trees)} .txt files with trees are left out "
+                 f"(name them to use them too): {_names(trees)}")
+        return psd
+    other = [q for q in txt if q not in trees]
+    if trees and other:
+        note(f"Left out, since there are no trees in them: {_names(other)}")
+    return trees
+
+
+def _names(files: list[Path]) -> str:
+    return ", ".join(q.name for q in files[:5]) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
+
+
+def psd_files(paths: list[Path], note=lambda text: None) -> list[Path]:
     out: list[Path] = []
     for p in paths:
         if p.is_dir():
-            out.extend(sorted(q for q in p.rglob("*.psd") if q.is_file()))
+            out.extend(folder_files(p.rglob("*"), note))
         elif p.is_file():
             out.append(p)
         else:
@@ -65,9 +105,22 @@ def psd_files(paths: list[Path]) -> list[Path]:
     return unique
 
 
+def word_format(doc) -> dict[str, str]:
+    """What Treebank Studio must know about the words of a document or a
+    query session that has no manifest to say it. Detected '-' is not in it:
+    queries written without a manifest have the words as word-lemma."""
+    out = {}
+    if doc.lemma_sep == "=" or doc.lemma_given:
+        out["lemma_separator"] = doc.lemma_sep
+    if doc.marker == "@":
+        out["split_word_marker"] = "@"
+    return out
+
+
 class QuerySession:
     def __init__(self, name: str, query: str, paths: list[Path], settings_path: Path | None,
-                 worker: TbsWorker, renumber: bool = True, progress=print, base: Path | None = None):
+                 worker: TbsWorker, renumber: bool = True, progress=print, base: Path | None = None,
+                 lemma_given: str | None = None, show_lemmas: bool = False):
         self.name = name
         self.query = query
         self.base = base or Path.cwd()  # where 'define: FILE' is read from
@@ -76,19 +129,44 @@ class QuerySession:
         self.inject_js = ""
         self.checker = None
         self.tipper = None  # tips.Tipper, set by the command line
-        self.show_lemmas = False
+        self.show_lemmas = show_lemmas
+        self.lemma_given = lemma_given
         self.lock = threading.Lock()
-        files = psd_files(paths)
+        files = psd_files(paths, progress)
         if not files:
-            raise QueryError("no .psd files found")
+            raise QueryError("no .psd files, or .txt files with trees, in " + ", ".join(map(str, paths)))
         self.docs: list[Document] = []
+        bad: list[tuple[Path, str]] = []
         for f in files:
             try:
                 self.docs.append(Document(f, settings_path, renumber))
-            except (PsdError, UnicodeDecodeError) as e:
-                raise QueryError(f"cannot read {f}: {e}") from None
+            except PsdError as e:
+                bad.append((f, str(e)))
             except OSError as e:
-                raise QueryError(f"cannot read {f}: {reason(e)}") from None
+                bad.append((f, reason(e)))
+        # a file in a folder that cannot be read is left out, and the user is
+        # told so here and in the page; a file that was named must be read
+        self.unread = [f"{f.name}: {why}" for f, why in bad]
+        if bad:
+            named = {p.resolve() for p in paths if not p.is_dir()}
+            stop = not self.docs or any(f in named for f, _ in bad)
+            if stop and len(bad) == 1:
+                raise QueryError(f"cannot read {bad[0][0]}: {bad[0][1]}")
+            lines = [f"{len(bad)} of the {len(files)} files cannot be read" + (":" if stop else " and are left out:")]
+            lines += [f"  {f}: {why}" for f, why in bad[:BAD_SHOWN]]
+            lines += [f"  ... and {len(bad) - BAD_SHOWN} more"] if len(bad) > BAD_SHOWN else []
+            if stop:
+                raise QueryError("\n".join(lines))
+            progress("\n".join(lines))
+        # one way of writing lemmas for all the files: the most common one
+        # (a corpus may have lemmas in some of its files only)
+        found = collections.Counter(d.lemma_found for d in self.docs if d.lemma_found)
+        self.lemma_sep = (lemma_given if lemma_given is not None else
+                          found.most_common(1)[0][0] if found else "-" if show_lemmas else "")
+        markers = collections.Counter(d.marker for d in self.docs if d.marker)
+        self.marker = markers.most_common(1)[0][0] if markers else ""
+        self.word_note = word_note(self.lemma_sep, lemma_given, self.marker)
+        worker.word_format = word_format(self)
         self.ntrees = sum(len(d.trees) for d in self.docs)
         t0 = time.monotonic()
         progress(f"Searching {len(self.docs)} files ({self.ntrees} trees) ...")
@@ -168,6 +246,9 @@ class QuerySession:
                      "total": len(self.groups), "unit": "results"},
             "unsaved": self.staged,
             "lemmaToggle": self.show_lemmas,
+            "lemmaSep": self.lemma_sep,
+            "wordNote": self.word_note,
+            "unread": self.unread,
             "checks": self.checker is not None and self.checker.status is None,
             "tips": [c for c in self.tipper.corpora] if self.tipper else None,
             "checksStatus": self.checker.status if self.checker else None,

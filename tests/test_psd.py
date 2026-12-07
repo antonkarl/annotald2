@@ -56,6 +56,41 @@ class WordCountTest(unittest.TestCase):
             self.assertEqual(word_count(parse(src)), want, src)
 
 
+class MessageTest(unittest.TestCase):
+    T = "( (IP (N x)\n      (V y)))\n\n"
+
+    def message(self, src):
+        with self.assertRaises(PsdError) as e:
+            parse(src)
+        return str(e.exception)
+
+    def test_brackets(self):
+        m = self.message(self.T + self.T.replace(")))", "))") + self.T + self.T)
+        self.assertTrue(m.startswith("line 4: this tree is never closed"), m)
+        self.assertIn("next tree starts in line 7", m)
+        self.assertNotIn("next tree", self.message(self.T + "( (IP (N x)\n"))
+        m = self.message(self.T + self.T.replace(")))", "))))") + self.T)
+        self.assertEqual(m, "line 5: a ')' too many, after the tree that starts in line 4")
+
+    def test_bracket_missing_after_a_word(self):
+        self.assertIn("is a ')' missing after 'x'?", self.message("( (IP (N x\n      (V y)))\n"))
+
+    def test_comments_inside_a_tree(self):
+        for c in ("/* hm */", "/*hm*/", "/~* a b *~/"):
+            for src in ("( {} (IP (N x)))", "( (IP {} (N x)))", "( (IP (N x) {}))", "( (IP (N x {})))"):
+                self.assertIn("comment inside a tree", self.message(src.format(c)), src.format(c))
+
+    def test_a_word_like_a_comment(self):
+        self.assertEqual(parse("( (IP (N /*) (N y)))")[0].children[0].children[0].text, "/*")
+
+    def test_comment_marks(self):
+        self.assertIn("'*/' does not close it", self.message("/~* a */\n" + self.T))
+        self.assertIn("'*~/' does not close it", self.message("/* a *~/\n" + self.T))
+        self.assertIn("cannot hold another", self.message("/* a /* b */ c */\n" + self.T))
+        for c in ("# c", "// c", "<!-- c -->"):
+            self.assertIn("written /* ... */", self.message(f"{c}\n{self.T}"))
+
+
 class ClientTest(unittest.TestCase):
     def client_serialize(self, trees):
         # What model.js toBrackets() produces.

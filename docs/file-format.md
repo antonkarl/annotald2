@@ -1,7 +1,17 @@
 # File format
 
 Annotald reads and writes Penn-style `.psd` files: one tree per top-level
-bracket, `( (IP-MAT ...) (ID TEXT,1.2))`, in UTF-8.
+bracket, `( (IP-MAT ...) (ID TEXT,1.2))`, in UTF-8. A file in another
+encoding is not opened, and not converted either, since a wrong guess would
+change its words; save it as UTF-8 in your editor first. A byte order mark at
+the start of a file is kept.
+
+The files may also be called `.txt`. When a folder is searched with `--query`,
+its `.psd` files are used, or, if it has none, the `.txt` files that hold
+trees. Files that cannot be read are left out, and Annotald says which.
+
+If a tree's brackets don't match, Annotald says where that tree starts and
+where the next one does: the missing bracket is between them.
 
 ## What a save writes
 
@@ -23,6 +33,18 @@ Line endings follow the file too, Windows ones (CRLF) included. Trees
 without the outer bracket, `(IP-MAT ...)`, are shown with one but written
 without it; if only a few of a file's trees are like that, those get the
 bracket when they are edited.
+
+## Lemmas and split words
+
+Lemmas are written `word-lemma` or `word=lemma`. Annotald finds out which
+from the words of the file: files with lemmas have them on most of their words.
+In a file without lemmas, a hyphen is part of the word. In query mode, what
+most of the files with lemmas do counts for all of them. `--lemma-separator`
+or `lemma_separator` in a config file overrides this.
+
+A word split in two is marked with `@` or `$` on both parts: `zu@ @m`, or with
+lemmas `zu@=zu @m=der`. Annotald reads both marks, and writes `@` when you
+split a word.
 
 ## Tree IDs
 

@@ -81,6 +81,13 @@ class FileSafetyTest(unittest.TestCase):
         d.save(payload)
         self.assertEqual(self.path.read_text(), f"/* a */\n\n{ONE}\n")
 
+    # --- a byte order mark
+
+    def test_byte_order_mark_is_kept(self):
+        for text in (f"\ufeff{ONE}\n", f"\ufeff/* a */\n{ONE}\n", "\ufeff", f"{ONE}\n\n\ufeff{ONE}\n"):
+            self.assertUnchanged(text)
+        self.assertEqual(self.save(self.doc(f"\ufeff{ONE}\n"), "VBD", "VBP"), f"\ufeff{ONE}\n".replace("VBD", "VBP"))
+
     # --- line endings
 
     def test_windows_line_endings(self):

@@ -21,8 +21,8 @@ from pathlib import Path
 from . import __version__
 from . import errors, ids
 from .errors import InputError
-from .psd import (Layout, PsdError, Tree, canon, format_tree, id_on_last_line, parse, renumber_indices,
-                  word_count)
+from .psd import (Layout, PsdError, Tree, canon, format_tree, id_on_last_line, lemma_separator, parse,
+                  renumber_indices, split_marker, word_count)
 
 STATIC = resources.files("annotald2") / "static"
 
@@ -88,12 +88,25 @@ def page_number(form: dict | None) -> int:
 
 
 def read_text(path: Path) -> str:
-    """The file's text with its line endings as they are."""
-    with open(path, encoding="utf-8", newline="") as f:
-        return f.read()
+    """The file's text with its line endings (and a byte order mark, if it
+    has one) as they are."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise PsdError(f"the file {errors.not_utf8(data, e.start)}") from None
 
 
 _NEWLINE = re.compile(r"\r\n|\n|\r")
+
+
+def word_note(sep: str, given: str | None, marker: str) -> str | None:
+    """What the user is told when Annotald finds word=lemma by itself."""
+    if given is not None or sep != "=":
+        return None
+    split = " and words split with '@' (zu@ @m)" if marker == "@" else ""
+    return (f"Detected lemmas after '=' (word=lemma){split}. If that is wrong, use --lemma-separator, "
+            "or lemma_separator in annotald.toml.")
 
 
 class Document:
@@ -105,6 +118,7 @@ class Document:
         self.tipper = None  # tips.Tipper, set by the command line
         self.show_lemmas = False  # the Lemmas checkbox (config: lemmas = true)
         self.settings_path = settings_path
+        self.lemma_given: str | None = None  # the separator as configured; None: as found in the file
         self.on_written = None  # called with the path after each write
         self.lock = threading.Lock()
         self._read()
@@ -118,6 +132,8 @@ class Document:
         except RecursionError:
             raise PsdError("a tree has too many levels (are closing brackets missing?)") from None
         self.sig = self._disk_sig()
+        self.lemma_found = lemma_separator(self.trees)
+        self.marker = split_marker(self.trees)
         self.id_name = ids.text_name(self.trees, path)
         # "positional": renumbered on save (reid); "kept": another scheme,
         # left exactly as it is; None: the file has no IDs
@@ -132,6 +148,16 @@ class Document:
         self.pending = list(self.trees)
         self.starts = page_starts(sizes)
         self.staged = False
+
+    @property
+    def lemma_sep(self) -> str:
+        if self.lemma_given is not None:
+            return self.lemma_given
+        return self.lemma_found or ("-" if self.show_lemmas else "")
+
+    @property
+    def word_note(self) -> str | None:
+        return word_note(self.lemma_sep, self.lemma_given, self.marker)
 
     def _id_problems(self, trees: list[Tree]) -> dict[int, str]:
         if self.id_mode == "positional":
@@ -318,6 +344,8 @@ class Document:
             "page": self.page_info(k),
             "unsaved": self.staged,
             "lemmaToggle": self.show_lemmas,
+            "lemmaSep": self.lemma_sep,
+            "wordNote": self.word_note,
             "checks": self.checker is not None and self.checker.status is None,
             "tips": [c for c in self.tipper.corpora] if self.tipper else None,
             "checksStatus": self.checker.status if self.checker else None,
@@ -509,7 +537,7 @@ def make_handler(doc: Document):
                 try:
                     doc.reload_if_changed()
                     body = doc.page()
-                except (PsdError, UnicodeDecodeError) as e:
+                except PsdError as e:
                     return self._send(500, f"Cannot read {doc.path}: {e}\n\nThe file changed since Annotald opened "
                                       "it. Correct it and reload this page.".encode(), "text/plain; charset=utf-8")
                 except OSError as e:

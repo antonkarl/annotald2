@@ -15,7 +15,9 @@ Keys, everywhere: ``settings``, ``checks``, ``tbs``, ``manifest``.
 ``settings`` may be a list: the files are read in order, and later ones
 override earlier ones (a project's settings, then your own changes).
 ``lemmas = true`` shows the Lemmas checkbox (for corpora with lemmas,
-written word-lemma); without it the checkbox is not shown. ``tips = ["icepahc-v2024.03"]``: the
+written word-lemma); without it the checkbox is not shown.
+``lemma_separator = "="``: words are written word=lemma ("" for no lemmas);
+without it, the manifest says, or the words of the file show it. ``tips = ["icepahc-v2024.03"]``: the
 Treebank Studio corpora that corpus tips come from (tips.py; by default
 the corpus the file belongs to; ``tips = []`` turns them off). Example
 user config::
@@ -39,7 +41,7 @@ from pathlib import Path
 
 from .errors import InputError, read_input
 
-KEYS = ("settings", "checks", "tbs", "manifest", "lemmas", "tips")
+KEYS = ("settings", "checks", "tbs", "manifest", "lemmas", "lemma_separator", "tips")
 
 
 def user_config_path() -> Path:
@@ -60,6 +62,8 @@ def _pick(table: dict, base: Path, source: str, out: dict, origin: dict) -> None
             v = table[k]
             if k == "lemmas":
                 out[k] = bool(v)  # the Lemmas checkbox
+            elif k == "lemma_separator":
+                out[k] = str(v)
             elif k == "tips":
                 # Treebank Studio corpus ids, not paths
                 out[k] = [str(x) for x in v] if isinstance(v, list) else [str(v)]
