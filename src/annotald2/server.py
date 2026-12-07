@@ -8,6 +8,7 @@ import json
 import http.server
 import mimetypes
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -36,14 +37,17 @@ def tree_json(t: Tree):
     return [t.label, [tree_json(c) for c in t.children]]
 
 
-def trees_from_client(payload: str) -> list[Tree]:
-    """Parse the bracketing the client posts back into a list of tokens."""
+def trees_from_client(payload: str, empty: int = 0) -> list[Tree]:
+    """Parse the bracketing the client posts back into a list of tokens. At
+    most ``empty`` of them may be empty, ``( )``: as many as the file has."""
     roots = parse(payload)
     for r in roots:
         if r.label != "" or r.is_leaf:
             raise PsdError(f"unexpected top-level node ({r.label} ...)")
         if not r.children:
-            raise PsdError("empty tree")
+            empty -= 1
+            if empty < 0:
+                raise PsdError("empty tree")
     return roots
 
 
@@ -81,6 +85,15 @@ def page_number(form: dict | None) -> int:
 # the document being edited
 
 
+def read_text(path: Path) -> str:
+    """The file's text with its line endings as they are."""
+    with open(path, encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+_NEWLINE = re.compile(r"\r\n|\n|\r")
+
+
 class Document:
     def __init__(self, path: Path, settings_path: Path | None, renumber: bool = True):
         self.path = path
@@ -97,7 +110,7 @@ class Document:
     def _read(self) -> None:
         """Read the file from disk (again)."""
         path = self.path
-        self._load(path.read_text(encoding="utf-8"))
+        self._load(read_text(path))
         self.sig = self._disk_sig()
         self.id_name = ids.text_name(self.trees, path)
         # "positional": renumbered on save (reid); "kept": another scheme,
@@ -124,18 +137,28 @@ class Document:
     def _load(self, src: str) -> None:
         """Remember the trees as they are on disk.  Trees that are unchanged
         when saving are written back exactly as they were."""
-        self.layout = Layout.detect(src)
-        self.trees = parse(src)
+        self.layout = Layout.detect(_NEWLINE.sub("\n", src))
+        # the file's line ending (the most common one), for edited trees
+        endings = collections.Counter(_NEWLINE.findall(src))
+        self.newline = endings.most_common(1)[0][0] if endings else "\n"
+        # trees without the outer bracket, (IP-MAT ...) and not ( (IP-MAT ...)),
+        # get one here, where every tree has it; unchanged they are written
+        # as they were, and edited without it if most of the file is so
+        roots = parse(src)
+        bare = [r.label != "" for r in roots]
+        self.bare = sum(bare) * 2 > len(roots)
+        self.trees = [Tree("", [r], span=r.span) if b else r for r, b in zip(roots, bare)]
         # what surrounds the trees: kept as it was
         if self.trees:
             gaps = collections.Counter(src[a.span[1]:b.span[0]] for a, b in zip(self.trees, self.trees[1:]))
-            self.sep = gaps.most_common(1)[0][0] if gaps else "\n\n"
+            self.sep = gaps.most_common(1)[0][0] if gaps else self.newline * 2
             self.head = src[: self.trees[0].span[0]]
             self.tail = src[self.trees[-1].span[1]:]
         else:
-            self.sep, self.head, self.tail = "\n\n", "", "\n"
-        if not self.sep.strip() == "" or "\n" not in self.sep:
-            self.sep = "\n\n"
+            # nothing, or only comments
+            self.sep, self.head, self.tail = self.newline * 2, src, ""
+        if self.sep.strip() or not _NEWLINE.search(self.sep):
+            self.sep = self.newline * 2
         # text between two trees other than white space (CorpusSearch
         # comments): kept in front of the tree that followed it
         self.gaps: list[tuple[int, str, str]] = []  # (tree index, tree key, the text before it)
@@ -172,8 +195,12 @@ class Document:
             changed += 1
             if self.renumber:
                 renumber_indices(t)
+            if self.bare and len(t.children) == 1 and t.children[0].label:
+                t = t.children[0]
             text = format_tree(t, self.layout.tabs, self.layout.inline)
-            out.append(id_on_last_line(text) if self.layout.id_inline else text)
+            if self.layout.id_inline:
+                text = id_on_last_line(text)
+            out.append(text.replace("\n", self.newline))
         # comments between trees go back in front of the same tree; if it was
         # edited, in front of the tree now at its place: never dropped
         before: dict[int, str] = {}
@@ -191,6 +218,9 @@ class Document:
         for k in range(1, len(out)):
             text += before.get(k, self.sep) + out[k]
         extra = "".join(g for j, g in before.items() if j >= len(out))
+        if not self.trees:  # trees in a file that had none (a deletion undone)
+            gap = self.sep if self.head.strip() else ""
+            return self.head.rstrip() + gap + text + self.newline, changed
         return self.head + text + extra + self.tail, changed
 
     def _disk_sig(self):
@@ -211,7 +241,7 @@ class Document:
                                "(another program, or a git pull?); not saved, so as not to "
                                "overwrite that. Reload the page to edit the new version.")
             text, changed = self.render(trees)
-            if self.path.exists() and self.path.read_text(encoding="utf-8") == text:
+            if self.path.exists() and read_text(self.path) == text:
                 return 0
             fd, tmp = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
             try:
@@ -257,7 +287,8 @@ class Document:
     def stage(self, payload: str, form: dict | None = None) -> dict:
         """Hold the edits of a page (the browser is going to another one)."""
         k = page_number(form)
-        trees = trees_from_client(payload) if payload.strip() else []
+        empty = sum(not t.children for t in self.trees)
+        trees = trees_from_client(payload, empty) if payload.strip() else []
         with self.lock:
             lo, hi = self._range(k)
             if [canon(t) for t in trees] != [canon(t) for t in self.pending[lo:hi]]:

@@ -19,6 +19,11 @@ tree's ID: on its own line, as CorpusSearch writes it, or at the end of the
 last line, `)) (ID X,.1))`. The coindices of a changed tree are renumbered
 1, 2, 3 … as CorpusSearch does (`--no-renumber` turns this off).
 
+Line endings follow the file too, Windows ones (CRLF) included. Trees
+without the outer bracket, `(IP-MAT ...)`, are shown with one but written
+without it; if only a few of a file's trees are like that, those get the
+bracket when they are edited.
+
 ## Tree IDs
 
 In a file whose IDs follow the reid scheme, `NAME,PAGE.N`, Annotald gives
