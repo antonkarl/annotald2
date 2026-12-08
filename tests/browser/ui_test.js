@@ -410,6 +410,8 @@
     const idTexts = () => A2.tokens.map((t) => { const l = t.children.find(Model.isIdNode); return l ? l.text : "-"; }).join(" ");
     ok(idTexts() === "TEST,.1 TEST,.2 - TEST,.4 TEST,.5", "after saving the split, IDs are positional: " + idTexts());
     ok(document.querySelectorAll(".tokid.idpending").length === 0, "no pending IDs after saving");
+    const said = () => [...document.querySelectorAll("#messages .msg")].map((m) => m.textContent);
+    ok(said().some((m) => /^\d+ tree IDs? updated\.$/.test(m)), "the message about renumbered IDs: " + said()[1]);
     key(32);
     click(find("CONJ", "and"));
     rclick(null);
@@ -420,6 +422,28 @@
 
     await save();
     ok(!A2.dirty, "saved");
+
+    // IDs of another scheme are kept: a tree split off has none, and no ID was updated
+    step("IDs that are kept", () => {
+        const pane = document.getElementById("messages");
+        const now = () => A2.tokens.map((t) => { const l = t.children.find(Model.isIdNode); return l ? l.text : null; });
+        A2.useIds = "kept";
+        const last = now().length - 1;
+        pane.textContent = "";
+        updateIds(now(), { [last]: "no ID" });
+        ok(said().join("|") === "1 tree has no ID (marked).", "a tree without an ID is not an updated ID: " + said().join("|"));
+        pane.textContent = "";
+        updateIds(now(), { 0: "no ID", 2: "no ID", [last]: "duplicate ID (also tree 1)" });
+        ok(said().join("|") === "2 trees have no ID, 1 tree has a duplicate ID (marked).", "two kinds of problems: " + said().join("|"));
+        pane.textContent = "";
+        updateIds(now(), {});
+        ok(said().length === 0, "nothing to say when the problems are gone: " + said().join("|"));
+        const ids = now();
+        ids[0] = "X.1";
+        updateIds(ids, {});
+        ok(said().join("|") === "1 tree ID updated.", "one ID updated: " + said().join("|"));
+        A2.useIds = "positional";
+    });
     const pre = document.createElement("pre");
     pre.id = "results";
     pre.textContent = R.join("\n");

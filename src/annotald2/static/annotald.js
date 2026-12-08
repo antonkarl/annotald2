@@ -2137,9 +2137,11 @@ async function save() {
 // not an edit: it changes no structure and is not undone.
 function updateIds(ids, problems) {
     if (!ids || ids.length !== A2.tokens.length) return;
-    const changed = [];
+    const changed = []; // trees to show again
+    let updated = 0; // those whose ID is another one now
     A2.tokens.forEach((t, i) => {
         const leaf = t.children.find(Model.isIdNode);
+        if ((leaf ? leaf.text : null) !== ids[i]) updated++;
         const want = ids[i];
         const had = A2.idProblems.has(t);
         if (leaf && want === null) {
@@ -2173,10 +2175,25 @@ function updateIds(ids, problems) {
             }
         }
     }
-    if (changed.length) {
-        refresh(changed);
-        message(changed.length + " tree IDs updated.");
-    }
+    if (changed.length) refresh(changed);
+    if (updated) message(updated + (updated === 1 ? " tree ID updated." : " tree IDs updated."));
+    idProblemsMessage();
+}
+
+// Say how many trees have no ID, or one that another tree has.
+function idProblemsMessage() {
+    const problems = [...A2.idProblems.values()];
+    if (!problems.length) return;
+    const count = (n, one, many) => n + (n === 1 ? " tree has " + one : " trees have " + many);
+    const none = problems.filter((p) => p.startsWith("no ID")).length;
+    const twice = problems.filter((p) => p.startsWith("duplicate ID")).length;
+    const other = problems.length - none - twice;
+    const parts = [];
+    if (none) parts.push(count(none, "no ID", "no ID"));
+    if (twice) parts.push(count(twice, "a duplicate ID", "duplicate IDs"));
+    if (other) parts.push(count(other, "another ID problem", "other ID problems"));
+    message(parts.join(", ") + (A2.page.count > 1 ? " on this page" : "") + " (marked)" +
+            (A2.useIds === "positional" ? "; saving fixes this." : "."), "warn");
 }
 
 // ----------------------------------------------------------------------
@@ -2635,10 +2652,7 @@ function loadPage(data) {
     setDirty(!!data.unsaved);
     showPageBar();
     window.scrollTo(0, 0);
-    if (A2.idProblems.size) {
-        message(A2.idProblems.size + " trees have ID problems (marked in red)" +
-                (A2.useIds === "positional" ? "; saving fixes them." : "."), "warn");
-    }
+    idProblemsMessage();
     if (A2.useIds === "kept" && A2.page.index === 0) {
         message("This file's IDs follow another scheme than reid's; they are kept as they are.");
     }
