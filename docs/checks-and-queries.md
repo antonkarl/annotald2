@@ -83,4 +83,5 @@ A check as the query gives one list of every tree with that problem, across
 the whole corpus: a quick way to work through one kind of error.
 
 The search reads the files as they are, so no index needs to be up to date.
-For the 73,000 trees of IcePaHC it takes about 20 seconds.
+For the 73,000 trees of IcePaHC most queries take about 5 seconds. A query
+that finds thousands of trees, or counts words, can take half a minute.
