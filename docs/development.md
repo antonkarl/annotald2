@@ -18,6 +18,11 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
 - `src/annotald2/checks.py`: runs a project's checks through Treebank
   Studio's `check-server`
 - `src/annotald2/query.py`: editing the trees a query finds, across files
+- `src/annotald2/textfile.py`: how query mode reads files: as text, with only
+  the trees found as objects. A file that is in any way unusual is read in
+  full, and a file that is saved always is, so `psd.py` alone decides what is
+  an error and `server.py` alone how files are written. What it finds out
+  about a file must be what `Document` finds out (`tests/test_textfile.py`)
 - `src/annotald2/config.py`: config files
 - `src/annotald2/errors.py`: messages about bad input, and the log of
   unexpected errors

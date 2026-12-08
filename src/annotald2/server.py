@@ -97,6 +97,12 @@ def read_text(path: Path) -> str:
         raise PsdError(f"the file {errors.not_utf8(data, e.start)}") from None
 
 
+def disk_sig(path: Path) -> tuple[int, int]:
+    """Tells whether the file has changed since."""
+    st = path.stat()
+    return (st.st_mtime_ns, st.st_size)
+
+
 _NEWLINE = re.compile(r"\r\n|\n|\r")
 
 
@@ -110,7 +116,10 @@ def word_note(sep: str, given: str | None, marker: str) -> str | None:
 
 
 class Document:
-    def __init__(self, path: Path, settings_path: Path | None, renumber: bool = True):
+    def __init__(self, path: Path, settings_path: Path | None, renumber: bool = True,
+                 read: tuple[str, tuple] | None = None):
+        """``read``: the file's text and `disk_sig`, if it has been read
+        already (query mode); else it is read from disk."""
         self.path = path
         self.renumber = renumber
         self.inject_js = ""
@@ -121,28 +130,21 @@ class Document:
         self.lemma_given: str | None = None  # the separator as configured; None: as found in the file
         self.on_written = None  # called with the path after each write
         self.lock = threading.Lock()
-        self._read()
+        self._read(read)
 
-    def _read(self) -> None:
-        """Read the file from disk (again)."""
+    def _read(self, read: tuple[str, tuple] | None = None) -> None:
+        """Read the file from disk (again), unless its text is given."""
         path = self.path
         try:
-            self._load(read_text(path))
+            self._load(read[0] if read else read_text(path))
             sizes = [node_count(t) for t in self.trees]
         except RecursionError:
             raise PsdError("a tree has too many levels (are closing brackets missing?)") from None
-        self.sig = self._disk_sig()
+        self.sig = read[1] if read else self._disk_sig()
         self.lemma_found = lemma_separator(self.trees)
         self.marker = split_marker(self.trees)
         self.id_name = ids.text_name(self.trees, path)
-        # "positional": renumbered on save (reid); "kept": another scheme,
-        # left exactly as it is; None: the file has no IDs
-        if not ids.uses_ids(self.trees):
-            self.id_mode = None
-        elif ids.positional(self.trees, self.id_name):
-            self.id_mode = "positional"
-        else:
-            self.id_mode = "kept"
+        self.id_mode = ids.mode(self.trees, self.id_name)
         self.id_problems = self._id_problems(self.trees)
         # the trees as edited in the browser, page by page, not yet saved
         self.pending = list(self.trees)
@@ -256,8 +258,7 @@ class Document:
         return self.head + text + extra + self.tail, changed
 
     def _disk_sig(self):
-        st = self.path.stat()
-        return (st.st_mtime_ns, st.st_size)
+        return disk_sig(self.path)
 
     def write_trees(self, trees: list[Tree]) -> int:
         """Write `trees` as the file's new content (renumbering IDs if the

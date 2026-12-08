@@ -298,11 +298,17 @@ def is_word_leaf(t: Tree) -> bool:
     return _LETTER_OR_DIGIT.search(x) is not None
 
 
+def lemma_kind(n: int, dash: int, equals: int) -> str:
+    """The lemma separator of n words, of which so many have a '-' or '='
+    inside. Files have lemmas on nearly all their words or on hardly any; in
+    those without, up to 4% of the words have a hyphen, and some old texts
+    have '=' in up to 14%."""
+    return "=" if equals * 2 > n else "-" if dash * 100 > n * 15 else ""
+
+
 def lemma_separator(trees: list[Tree]) -> str:
     """How the words of a file are written: "=" (word=lemma), "-" (word-lemma)
-    or "" (without lemmas). Files have lemmas on nearly all their words or
-    on hardly any; in those without, up to 4% of the words have a hyphen, and
-    some old texts have '=' in up to 14%."""
+    or "" (without lemmas)."""
     n = dash = equals = 0
     for t in trees:
         for leaf in _walk(t):
@@ -311,7 +317,7 @@ def lemma_separator(trees: list[Tree]) -> str:
                 inside = leaf.text[1:-1]
                 dash += "-" in inside
                 equals += "=" in inside
-    return "=" if equals * 2 > n else "-" if dash * 100 > n * 15 else ""
+    return lemma_kind(n, dash, equals)
 
 
 def split_marker(trees: list[Tree]) -> str:

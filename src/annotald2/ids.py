@@ -110,6 +110,14 @@ def positional(trees: list[Tree], name: str) -> bool:
     return n > 0 and same * 2 >= n
 
 
+def mode(trees: list[Tree], name: str) -> str | None:
+    """"positional": renumbered on save (reid); "kept": another scheme, left
+    exactly as it is; None: the file has no IDs."""
+    if not uses_ids(trees):
+        return None
+    return "positional" if positional(trees, name) else "kept"
+
+
 def check_kept(trees: list[Tree]) -> dict[int, str]:
     """Problems with IDs that are kept as they are (another scheme)."""
     problems: dict[int, str] = {}

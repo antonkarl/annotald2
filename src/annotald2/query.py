@@ -3,8 +3,9 @@
 `annotald2 --query QUERY PATH...` searches the .psd files (Treebank Studio,
 on the files as they are now) and opens only the trees with a match. Each
 tree keeps its place: saving writes it back into its own file, where every
-other tree stays as it was. A tree may be split (the new tree goes next to
-it in the same file) but not merged with a tree from elsewhere.
+other tree stays as it was. The files are searched as text (textfile.py),
+and only the trees found are opened. A tree may be split (the new tree goes
+next to it in the same file) but not merged with a tree from elsewhere.
 
 Each result tree is a *group*: its file, where it starts in the file, and
 how many trees it has become (2 after a split, 0 if deleted). The browser
@@ -25,8 +26,9 @@ from . import ids
 from .checks import TbsError, TbsWorker
 from .errors import reason
 from .psd import PsdError, Tree, canon, format_tree, word_count
-from .server import (Document, node_count, page_number, page_starts, render_page, settings_js,
+from .server import (node_count, page_number, page_starts, render_page, settings_js,
                      tree_json, trees_from_client, word_note)
+from .textfile import SearchedFile, Words
 
 
 CONTEXT = 3  # trees of context on each side of a result
@@ -39,7 +41,7 @@ class QueryError(Exception):
 
 @dataclass
 class Group:
-    doc: Document
+    doc: SearchedFile
     start: int  # index of its first tree in the file
     count: int  # how many trees it is now
     matches: list[list[int]] = field(default_factory=list)  # paths to the matched nodes
@@ -47,7 +49,7 @@ class Group:
     pending: list[Tree] = field(default_factory=list)  # as edited in the browser, not yet saved
 
     def saved(self) -> list[Tree]:
-        return self.doc.trees[self.start:self.start + self.count]
+        return self.doc.saved(self.start, self.count)
 
 
 _WRAPPED = re.compile(r"^\(\s*\([^\s()]+[\s(]", re.M)  # "( (IP-MAT ..." at the start of a line
@@ -135,11 +137,12 @@ class QuerySession:
         files = psd_files(paths, progress)
         if not files:
             raise QueryError("no .psd files, or .txt files with trees, in " + ", ".join(map(str, paths)))
-        self.docs: list[Document] = []
+        self.docs: list[SearchedFile] = []
+        words = Words()
         bad: list[tuple[Path, str]] = []
         for f in files:
             try:
-                self.docs.append(Document(f, settings_path, renumber))
+                self.docs.append(SearchedFile(f, settings_path, renumber, words))
             except PsdError as e:
                 bad.append((f, str(e)))
             except OSError as e:
@@ -167,7 +170,7 @@ class QuerySession:
         self.marker = markers.most_common(1)[0][0] if markers else ""
         self.word_note = word_note(self.lemma_sep, lemma_given, self.marker)
         worker.word_format = word_format(self)
-        self.ntrees = sum(len(d.trees) for d in self.docs)
+        self.ntrees = sum(len(d.texts) for d in self.docs)
         t0 = time.monotonic()
         progress(f"Searching {len(self.docs)} files ({self.ntrees} trees) ...")
         self.groups = self._search()
@@ -177,14 +180,10 @@ class QuerySession:
         self.seconds = time.monotonic() - t0
 
     def _search(self) -> list[Group]:
-        where: list[tuple[Document, int]] = []
-        parts = []
-        for d in self.docs:
-            for i, t in enumerate(d.trees):
-                where.append((d, i))
-                parts.append(canon(t))
+        where = [(d, i) for d in self.docs for i in range(len(d.texts))]
+        text = "\n\n".join(t for d in self.docs for t in d.texts)
         try:
-            res = self.worker.request("\n\n".join(parts), [("query", self.query)], base=self.base)
+            res = self.worker.request(text, [("query", self.query)], base=self.base)
         except TbsError as e:
             raise QueryError(str(e)) from None
         if res.get("errors"):
@@ -195,9 +194,13 @@ class QuerySession:
             if h["path"] not in paths:
                 paths.append(h["path"])
         groups = []
+        found: dict[Path, list[int]] = collections.defaultdict(list)
         for g in sorted(by_tree):
             d, i = where[g]
             groups.append(Group(d, i, 1, by_tree[g], i + 1))
+            found[d.path].append(i)
+        for d in self.docs:
+            d.found(found[d.path])
         return groups
 
     # ------------------------------------------------------------------
@@ -265,7 +268,8 @@ class QuerySession:
             raise ValueError("no such result")
         with self.lock:
             g = self.groups[gi]
-            trees = g.doc.trees
+            doc = g.doc.document
+            trees = doc.trees
             mine = [x for x in self.groups if x.doc is g.doc]
 
             def describe(i: int) -> dict:
@@ -278,7 +282,7 @@ class QuerySession:
                     if x.start + x.count <= i:
                         number -= x.count - 1
                 return {"tree": number, "result": result, "split": split,
-                        "text": format_tree(trees[i], False, g.doc.layout.inline)}
+                        "text": format_tree(trees[i], False, doc.layout.inline)}
 
             def walk(indices: range) -> tuple[list[int], bool]:
                 out, words = [], 0
@@ -329,10 +333,10 @@ class QuerySession:
                 mine = [g for g in self.groups if g.doc is d]
                 if not mine or all([canon(t) for t in g.pending] == [canon(t) for t in g.saved()] for g in mine):
                     continue
-                file_trees = list(d.trees)
+                file_trees = list(d.document.trees)
                 for g in sorted(mine, key=lambda g: -g.start):
                     file_trees[g.start:g.start + g.count] = g.pending
-                changed_trees += d.write_trees(file_trees)
+                changed_trees += d.document.write_trees(file_trees)
                 written += 1
                 # where the groups are now
                 shift = 0
