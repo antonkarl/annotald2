@@ -50,6 +50,13 @@ with the corpus:</p>
   Add columns (author, dialect …) in a spreadsheet: queries can use them.</li>
 </ul>
 <p>It also builds the search index and reports what it noticed, such as trees without an ID.</p>
+<p><strong>Years come from the file names.</strong> If a file name starts with four digits, they are taken as the
+year of the text: <code>1250.thetubrot.nar-sag.psd</code> is from 1250. (<code>19xx</code> and <code>180x</code> count
+too.) Treebank Studio cannot know what the digits mean, so if your files are numbered (<code>0001_letter.psd</code>,
+<code>0002_letter.psd</code>), the numbers become the years 0001 and 0002. A year anywhere else in the name
+(<code>letter-1770.psd</code>) is not found. If the <code>year</code> column in <code>texts.tsv</code> is wrong, type in
+the right years or delete the column, and rebuild the index (see <a href="#rebuild">below</a>). Your changes are
+kept. The century is worked out from the year.</p>
 <p>The files may also end in <code>.txt</code>: if there are no <code>.psd</code> files, the <code>.txt</code> files with
 trees in them are the corpus. If the folder has no such files itself, its subfolders are read, but if a subfolder has treebank files (.psd or .txt),
 deeper subfolder within this corpus folder are by default not indexed
@@ -64,7 +71,7 @@ menu has the documentation: a tutorial, the reference, and pages on relations, l
 words and coming from CorpusSearch. The <strong>Corpora</strong> page lists your corpora and the state of each
 index.</p>
 
-<h2>Rebuild after changes</h2>
+<h2 id="rebuild">Rebuild after changes</h2>
 <p>When trees are corrected, files added or <code>texts.tsv</code> edited:</p>
 <pre><code>treebankstudio corpus reindex mycorpus
 treebankstudio corpus reindex all</code></pre>
