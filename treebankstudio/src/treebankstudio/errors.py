@@ -33,6 +33,13 @@ def os_message(e: OSError) -> str:
     return f"{text}: {e.filename}" if e.filename is not None else text
 
 
+def whole_number(text: str) -> int | None:
+    """The number that ``text`` is, or None. Not str.isdigit(), which is also
+    true of raised and circled digits (¹, ①) that int() refuses; and a number
+    of more than 18 digits does not fit in the index (64 bits)."""
+    return int(text) if text.isdecimal() and len(text) <= 18 else None
+
+
 BOM = "\ufeff"         # the byte order mark some Windows programs put first in a UTF-8 file
 
 

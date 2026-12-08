@@ -451,6 +451,28 @@ NP-OB1 !idoms CONJP</pre>
   <dt>CorpusSearch</dt><dd><code>iDomsFirst</code>, with the same skipping.</dd>
   <dt>Also written</dt><dd><code>iDomsFirst</code></dd>
 </dl>
+
+<p>This is useful to search for nodes whose first child is of a particular type. For example, this can be used to search for indirect object NPs that start with a quantifier:</p>
+
+<pre class="query">NP-OB2 idomsfirst Q.*</pre>
+
+<pre class="example output">(NP-OB2
+  (Q-D öllum)
+  (PRO-D þeim)
+  (CP-REL
+    (WNP-1 0)
+    (C er)
+    (IP-SUB
+      (NP-SBJ *T*-1)
+      (VB iðrast)
+      (MDDI vildu)
+      (NP-OB1
+        (NP-POS
+          (PRO-G sinna))
+        (NS-G annmarka)))))
+</pre>
+
+
 </section>
 
 <section class="rel" id="idomslast">
@@ -464,6 +486,23 @@ NP-OB1 !idoms CONJP</pre>
   <dt>CorpusSearch</dt><dd><code>iDomsLast</code>, with the same skipping.</dd>
   <dt>Also written</dt><dd><code>iDomsLast</code></dd>
 </dl>
+
+
+<p>This finds patterns where the last child of some node is of a particular type. For example, the following finds finite subordinate clauses <code>IP-SUB</code> whose last (rightmost) daughter is a prepositional phrase <code>PP</code>:</p>
+
+<pre class="query">IP-SUB idomslast PP</pre>
+
+<pre class="example output">(IP-SUB
+  (NP-SBJ *con*)
+  (VBPI lítur)
+  (PP
+    (P yfir)
+    (NP
+      (N-A dal$)
+      (D-A $inn)
+      (ADJ-A endilangan))))
+</pre>
+
 </section>
 
 <section class="rel" id="idomsonly">
@@ -477,6 +516,22 @@ NP-OB1 !idoms CONJP</pre>
   <dt>CorpusSearch</dt><dd><code>iDomsOnly</code>, with the same skipping.</dd>
   <dt>Also written</dt><dd><code>iDomsOnly</code></dd>
 </dl>
+
+<p>This finds patterns where a node of some type A has a daughter of type B and this is its only child. For example, to find finite subordinate clauses <code>IP-SUB</code> with direct objects <code>NP-OB1</code> that are pronouns in the accusative case <code>PRO-A</code>:</p>
+
+<pre class="query">IP-SUB idoms NP-OB1
+NP-OB1 idomsonly PRO-A</pre>
+
+<pre class="example output">(IP-SUB
+  (ADVP-TMP *T*-1)
+  (NP-SBJ
+    (NPR-N Eysteinn))
+  (VBDI vó)
+  (NP-OB1
+    (PRO-A hann)))
+</pre>
+
+
 </section>
 
 <section class="rel" id="idomsnumber">
@@ -492,6 +547,20 @@ NP-OB1 !idoms CONJP</pre>
     matches), except one PPCEME tree where CorpusSearch also skips the word <code>'</code>.</dd>
   <dt>Also written</dt><dd><code>iDomsNumber</code>, <code>iDomsNum</code>, <code>idomsnum</code></dd>
 </dl>
+
+
+<p>This finds structures where a node A has some daughters and B is daughter number n. For example, to find noun phrases <code>NP.*</code> whose third child is an adjective (or adjective phrase) <code>ADJ.*</code>:</p>
+
+<pre class="query">NP.* idomsnumber 3 ADJ.*</pre>
+
+<pre class="example output">(NP-PRD
+  (D-N hinn)
+  (NP-POS
+    (Q-G allra))
+  (ADJS-N helgasti))
+</pre>
+
+
 </section>
 
 <section class="rel" id="doms">
@@ -506,6 +575,33 @@ NP-OB1 !idoms CONJP</pre>
   <dt>CorpusSearch</dt><dd><code>Doms</code> (<code>dominates</code>).</dd>
   <dt>Also written</dt><dd><code>Dominates</code>, <code>dominates</code>, <code>Doms</code></dd>
 </dl>
+
+
+<p>This finds structures where one node dominates another one at any depth in the tree. For example to look for a purpose infinitive <code>IP-INF-PRP</code> that dominates a measure phrase <code>NP-MSR</code>, one can use the following query:</p>
+
+<pre class="query">IP-INF-PRP doms NP-MSR</pre>
+
+<pre class="example output">(IP-INF-PRP
+  (TO að)
+  (MD geta)
+  (VBN borið)
+  (NP-MSR
+    (CP-CMP
+      (WADVP-1 0)
+      (C sem)
+      (IP-SUB
+        (ADVP *T*-1)
+        (NP-MSR
+          (NP-POS
+            (Q-G allra))
+          (ADVS mest)))))
+  (PP
+    (P í)
+    (ADJP
+      (ONE-A einu))))
+</pre>
+
+
 </section>
 
 <section class="rel" id="domslowest">
@@ -529,6 +625,40 @@ above B.</p>
   <dt>Former name</dt><dd><code>domsclosest</code> (until 23 November 2026); still works for now, with a
     notice</dd>
 </dl>
+
+<p>This finds structures where a node of type A dominates a node of type B at any depth, but the query returns the lowest A that this is true of. For example, <code>IP-SUB domslowest NP-MSR</code> matches a finite subordinate clause <code>IP-SUB</code> like this one, that has a measure phrase <code>NP-MSR</code> somewhere within it, and this subordinate clause would be returned, even though it might be embedded within one or more other finite subordinate clauses (and these higher ones are not returned):</p>
+
+<pre class="query">IP-SUB domslowest NP-MSR</pre>
+
+<pre class="example output">(IP-SUB
+  (NP-SBJ *T*-1)
+  (NP-OB1
+    (N-A land)
+    (NP-PRN *ICH*-2))
+  (HVDI hafði)
+  (VBN numið)
+  (PP
+    (P að)
+    (NP
+      (N-D ráði)
+      (NP-POS
+        (NPR-G Ingólfs)
+        (NPR-G Arnarsonar)
+        (NP-PRN
+          (N-G landnámamanns)))))
+  (, ,)
+  (NP-PRN-2
+    (NPR-A Kjalarnes)
+    (PP
+      (NP-MSR
+        (Q-A allt))
+      (P millum)
+      (NP
+        (NPR-G Mógilsár)
+        (CONJ og)
+        (NPR-G Mýdalsár)))))
+</pre>
+
 </section>
 
 <section class="rel" id="domslocal">
@@ -554,14 +684,18 @@ matches <i>Z</i>.</p>
     subordinate clauses in a first run and searches its output.</dd>
   <dt>Also written</dt><dd><code>DomsLocal</code>, <code>domsLocal</code></dd>
 </dl>
-<p>IcePaHC 2024.03: <a class="count" data-query="IP-MAT doms NP-OB1">27,398</a> main clauses dominate
-an object, and <a class="count" data-query="IP-MAT domslocal IP-SUB.* NP-OB1">20,286</a> have one
-outside their subordinate clauses.</p>
+<p>This relation matches structures where node A dominates node B at any depth, but nodes that match a pattern, Z, act as a locality barrier of sorts, because there must be no Z between the two. Here Z is a pattern and not a name, in the sense of PaCQL, so in the special case when Z is written with the same regular expression as A, that does not mean that they are the same node.</p>
+
+<p>For IcePaHC 2024.03: <a class="count" data-query="IP-MAT doms NP-OB1">27,398</a> main clauses dominate
+a direct object (<code>IP-MAT doms NP-OB1</code>), and <a class="count" data-query="IP-MAT domslocal IP-SUB.* NP-OB1">20,286</a> have one
+outside their finite subordinate clauses.</p>
 <pre class="query">IP-MAT domslocal IP-SUB.* NP-OB1</pre>
-<p>Of <a class="count" data-query="IP-SUB.* labelexists">62,790</a> subordinate clauses,
-<a class="count" data-query="IP-SUB.* doms NEG">6,126</a> dominate a <code>NEG</code>, but only
-<a class="count" data-query="IP-SUB.* domslocal IP-SUB.* NEG">4,190</a> have one of their own; the
-others have it only in a clause inside them.</p>
+
+
+<p>In the same corpus, which has <a class="count" data-query="IP-SUB.* labelexists">62,790</a> finite subordinate clauses (<code>IP-SUB.* labelexists</code>),
+<a class="count" data-query="IP-SUB.* doms NEG">6,126</a> of these subordinate clauses dominate a negation <code>NEG</code>, but only
+<a class="count" data-query="IP-SUB.* domslocal IP-SUB.* NEG">4,190</a> of these have one of their own; the
+others have it only in another finite subordinate clause inside them.</p>
 <pre class="query">IP-SUB.* domslocal IP-SUB.* NEG</pre>
 </section>
 
@@ -579,6 +713,22 @@ matches <i>Z</i>.</p>
     apart from known YCOE annotation oddities.</dd>
   <dt>Also written</dt><dd><code>iDomsMod</code></dd>
 </dl>
+
+
+<p>The relation <code>idomsmod</code> can be used to match the structure where a node of type A dominates B and if there are any nodes between them, they are only ones that match pattern Z. The following finds subjects <code>NP-SBJ</code> that either are pronouns <code>PRO.*</code> or have a pronoun as one of their conjuncts, since an <code>NP</code> or a <code>CONJP</code> can come in between:</p>
+
+<pre class="query">NP-SBJ idomsmod NP|CONJP PRO.*</pre>
+
+<pre class="example output">(NP-SBJ
+  (NP
+    (PRO-N hann))
+  (CONJP
+    (CONJ og)
+    (NP
+      (Q-N allir))))
+</pre>
+
+
 </section>
 
 <section class="rel" id="sprec">
@@ -593,6 +743,28 @@ matches <i>Z</i>.</p>
   <dt>CorpusSearch</dt><dd><code>sPrecedes</code>.</dd>
   <dt>Also written</dt><dd><code>sPrecedes</code>, <code>sprecedes</code>, <code>sPrec</code></dd>
 </dl>
+
+
+<p>The relation <code>sprec</code> stands for sisterwise precedence, so it finds the pattern where A and B are sisters and A is to the left of B. This is especially useful when looking for word order patterns within clauses in corpora in the tradition of the Penn Parsed Corpora of Historical English, because the elements of interest are often sisters. Say that we want to find a finite subordinate clause <code>IP-SUB</code> with a measure phrase <code>NP-MSR</code> that comes before a direct object <code>NP-OB1</code> in the same clause:</p>
+
+<pre class="query">IP-SUB idoms NP-MSR
+NP-MSR sprec NP-OB1
+</pre>
+
+In the output example, <i>alla ævi</i> 'their whole life' indicates the amount of time serving God, the direct object of this clause that is to the right of that measure phrase.
+
+<pre class="example output">(IP-SUB
+  (NP-SBJ *T*-10)
+  (NP-MSR
+    (Q-A alla)
+    (N-A ævi))
+  (HVDI hafði)
+  (NP-OB1
+    (NPR-D Guði))
+  (VBN þjónað))
+</pre>
+
+
 </section>
 
 <section class="rel" id="isprec">
@@ -607,6 +779,35 @@ matches <i>Z</i>.</p>
   <dt>CorpusSearch</dt><dd>None; it combines <code>sPrecedes</code> and <code>iPrecedes</code>.</dd>
   <dt>Also written</dt><dd><code>isPrecedes</code>, <code>isprecedes</code>, <code>isPrec</code></dd>
 </dl>
+
+
+<p>The relation <code>isprec</code> stands for immediate sisterwise precedence, so it works like <code>sprec</code> in how it finds the pattern where A and B are sisters and A is to the left of B, but here, nothing else is linearly between A and B. So the following finds a finite main clause <code>IP-MAT</code> that immediately dominates a main verb in the infinitive <code>VB</code> and an indirect object <code>NP-OB2</code> in the same clause comes right after the main verb:</p>
+
+<pre class="query">IP-MAT idoms VB
+VB isprec NP-OB2
+</pre>
+
+In the output example, the main verb and the indirect object are right next to each other:
+
+<pre class="example output">(IP-MAT
+  (CONJ og)
+  (NP-SBJ
+    (Q-N enginn))
+  (MDDS mundi)
+  (VB fá)
+  (NP-OB2
+    (PRO-D sér))
+  (NP-OB1
+    (OTHER-A annað)
+    (ADVR eins))
+  (PP
+    (P til)
+    (NP
+      (N-G umtals)))
+  (. .))
+</pre>
+
+
 </section>
 
 <section class="rel" id="hassister">
@@ -618,6 +819,38 @@ matches <i>Z</i>.</p>
   <dt>CorpusSearch</dt><dd><code>HasSister</code>.</dd>
   <dt>Also written</dt><dd><code>HasSister</code>, <code>hasSister</code></dd>
 </dl>
+
+<p>In PaCQL, the relation <code>hassister</code> matches sisters A and B regardless of their linear order and how close they are. So here, we have a finite main clause <code>IP-MAT</code> with a daughter that is a direct object <code>NP-OB1</code>, and that object has a sister that is an indirect object <code>NP-OB2</code>. This returns examples where the two objects are just anywhere in that clause.</p>
+
+<pre class="query">IP-MAT idoms NP-OB1
+NP-OB1 hassister NP-OB2
+</pre>
+
+In the output example, there is both a verb and a subject between them:
+
+<pre class="example output">(IP-MAT
+  (NP-OB2
+    (NPR-D Þorgauti)
+    (, ,)
+    (NP-PRN
+      (N-D skipverja)
+      (NP-POS
+        (PRO-D sínum))))
+  (, ,)
+  (VBDI gaf)
+  (NP-SBJ
+    (NPR-N Hrosskell))
+  (NP-OB1
+    (N-A land))
+  (PP
+    (RP niður)
+    (P í)
+    (NP
+      (NPR-A Síðu)))
+  (. ,))
+</pre>
+
+
 </section>
 
 <section class="rel" id="precedes">
@@ -632,6 +865,46 @@ matches <i>Z</i>.</p>
   <dt>CorpusSearch</dt><dd><code>Precedes</code>.</dd>
   <dt>Also written</dt><dd><code>Precedes</code>, <code>Pres</code>, <code>pres</code>, <code>Prec</code>, <code>prec</code></dd>
 </dl>
+
+<p>This matches nodes A and B where A is to the left of B. For example, here the first lines of the queries establish that a finite subordinate clause immediately dominates a direct object <code>NP-OB1</code> and an indirect one <code>NP-OB2</code>, both of which are not empty categories (<code>domswords> 0</code>), and then <code>NP-OB1 precedes NP-OB2</code> and we want to exclude examples written before the year 1800.</p>
+
+
+<pre class="query">IP-SUB idoms NP-OB1
+NP-OB1 domswords> 0
+IP-SUB idoms NP-OB2
+NP-OB2 domswords> 0
+NP-OB1 precedes NP-OB2
+
+?!:
+text.year < 1800
+</pre>
+
+Here we get such a direct object before an indirect one:
+
+<pre class="example output">(IP-SUB
+  (NP-SBJ
+    (PRO-N hún))
+  (VBDI gaf)
+  (NP-OB1
+    (PRO-A þær))
+  (NP-OB2
+    (NPR-D Napóleoni)))
+</pre>
+
+The above can be thought of as a CorpusSearch style query because in PaCQL, <code>sprec</code> can be used to express sisterwise precedence in a more compact manner (this is an equivalent query that returns the same results):
+
+<pre class="query">IP-SUB idoms NP-OB1
+NP-OB1 domswords> 0
+NP-OB2 domswords> 0
+NP-OB1 sprec NP-OB2
+
+?!:
+text.year < 1800
+</pre>
+
+It should be noted here that <code>precedes</code> matches a relation between two nodes where one is to the left of the other regardless of how deep they are in the structure. In the example above, A and B are sisters, but they do not have to be sisters for <code>precedes</code> to apply.
+
+
 </section>
 
 <section class="rel" id="iprecedes">
@@ -660,6 +933,37 @@ matches <i>Z</i>.</p>
     <code>NEG-1</code> in PaCQL). CorpusSearch also finds a second node inside a skipped node.</dd>
   <dt>Also written</dt><dd><code>iPrecedes</code>, <code>iPres</code>, <code>ipres</code>, <code>iPrec</code>, <code>iprec</code></dd>
 </dl>
+
+<p>This matches nodes A and B where A is immediately to the left of B regardless of depth in the tree. This is different from <code>isprec</code> which is similar but only applies to cases where A and B are sisters (at the same level). For example, to illustrate this, we can look for a noun phrase <code>NP.*</code> that is immediately to the left of a prepositional phrase <code>PP</code> but they are not sisters <code>!hassister</code> and we want to exclude examples written before the year 1800.</p>
+
+
+<pre class="query">IP-MAT doms NP.*
+IP-MAT doms PP
+NP.* iprecedes PP
+NP.* !hassister PP
+
+?!:
+text.year < 1800
+</pre>
+
+Here we get a noun phrase immediately to the left of a PP, but they are not sisters because the NP is embedded within another PP:
+
+<pre class="example output">(IP-MAT
+  (NP-SBJ
+    (NPR-N Kalman))
+  (VBDI sat)
+  (PP
+    (P við)
+    (NP
+      (NPR-A Kalmansá)))
+  (PP
+    (P um)
+    (NP
+      (N-A vetur$)
+      (D-A $inn)))
+  (. .))
+</pre>
+
 </section>
 
 <section class="rel" id="ccommands">

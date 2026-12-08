@@ -1769,7 +1769,7 @@ def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit:
         """Why a pattern may match nothing: '[x]' read as part of it, or
         CorpusSearch's '*'."""
         m = re.match(r"\[([^\]]*)\](.+)$", pattern)
-        if m and not m.group(1).isdigit():
+        if m and not m.group(1).isdecimal():
             return (f" [{m.group(1)}] is read as part of the pattern (one of the characters between "
                     f"the brackets); a prefix that makes a second node is a number: [1]{m.group(2)}, "
                     f"[2]{m.group(2)}.")

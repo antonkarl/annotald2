@@ -23,6 +23,9 @@ from typing import Iterator
 from .errors import UserError, read_text
 
 TOKEN = re.compile(r"\(|\)|[^\s()]+")
+# brackets inside one another: far more than in any annotated sentence (and
+# less than Python's limit on calls inside calls, which the indexer would meet)
+MAX_DEPTH = 300
 # CorpusSearch's comments: /* ... */, and /~* ... *~/ (the sentence in its
 # output, and in tbs query's)
 COMMENT = re.compile(r"/\*.*?\*/|/~\*.*?\*~/", re.S)
@@ -46,6 +49,9 @@ def parse_trees(text: str, source: str = "<string>") -> Iterator[list]:
     for m in TOKEN.finditer(text):
         tok = m.group()
         if tok == "(":
+            if len(stack) == MAX_DEPTH:
+                raise PsdError(f"{source}: more than {MAX_DEPTH} brackets inside one another at offset {m.start()} "
+                               "(closing brackets missing?)")
             stack.append([""])
         elif tok == ")":
             if not stack:
@@ -105,13 +111,17 @@ def has_trees(path: str | Path) -> bool:
 def split_word_marker(files) -> str:
     """How the files mark a word split in two: "@" (tsu@ @m) or "$" (við$ $skila,
     also if there are none). A lemma or gloss may follow the marker (zu@=zu)."""
+    return marker_in(Path(f).read_text(encoding="utf-8-sig", errors="replace") for f in files)
+
+
+def marker_in(texts) -> str:
+    """The same for the texts of files."""
     n = {}
     for m in "$@":
         q = re.escape(m)
         pair = re.compile(rf"[^\s()]{q}(?:[-=^][^\s()]*)?\)[\s)]*(?:\([^\s()]+\s*)+{q}[^\s()]")
         n[m] = pair, 0
-    for f in files:
-        text = Path(f).read_text(encoding="utf-8-sig", errors="replace")
+    for text in texts:
         n = {m: (pair, k + sum(1 for _ in pair.finditer(text))) for m, (pair, k) in n.items()}
     return "@" if n["@"][1] > n["$"][1] else "$"
 
@@ -173,7 +183,7 @@ def split_leaf(leaf: str, separator: str | None) -> tuple[str, str | None]:
     if not separator or separator not in leaf:
         return leaf, None
     parts = leaf.split(separator)
-    if len(parts) == 2 and parts[0] and not parts[1].isdigit():
+    if len(parts) == 2 and parts[0] and not parts[1].isdecimal():
         return parts[0], parts[1]
     return leaf, None
 

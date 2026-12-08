@@ -60,6 +60,7 @@ import duckdb
 import pyarrow as pa
 
 from . import psd
+from .errors import whole_number
 from .manifest import Manifest
 from .metadata import MetadataSources
 
@@ -143,11 +144,13 @@ def plain_text(words, mask, marker: str = "$") -> str:
 
 
 def strip_index(label: str) -> tuple[str, int | None]:
-    """``NP-SBJ-1`` -> (``NP-SBJ``, 1). Only a trailing ``-digits`` counts."""
+    """``NP-SBJ-1`` -> (``NP-SBJ``, 1). Only a trailing ``-digits`` counts
+    (errors.whole_number: not ``-¹``, nor a number too long for an index)."""
     if "-" in label:
         head, _, tail = label.rpartition("-")
-        if tail.isdigit():
-            return head, int(tail)
+        n = whole_number(tail)
+        if n is not None:
+            return head, n
     return label, None
 
 
@@ -158,7 +161,7 @@ def cs_index(s: str) -> int | None:
     """CorpusSearch's index of a label (Node.getLabelDex): the digits after
     the last '-' or '='. ``NP-SBJ-1`` -> 1, ``IP-MAT=4`` (gapping) -> 4."""
     m = LABEL_DEX.search(s)
-    return int(m.group(1)) if m else None
+    return whole_number(m.group(1)) if m else None
 
 
 def trace_index(word: str) -> int | None:
@@ -204,7 +207,7 @@ def _text_stats(tree_words: list[list[str]]) -> dict[str, str]:
 class Checks:
     """Problems found while indexing (stored in the index, shown by tbs index/info)."""
     DESCRIPTIONS = {
-        "malformed_tree": "trees left out because their brackets do not balance",
+        "malformed_tree": "trees left out because their brackets do not balance, or are too deep",
         "no_id": "trees without an ID node (cannot be cited or compared by ID)",
         "duplicate_id": "ID used by more than one tree",
         "nested_id": "ID node inside a tree, not at its top level (misplaced bracket?)",
@@ -232,7 +235,11 @@ class Checks:
                     "examples": self.examples.get(k, [])} for k, n in self.counts.items()}
 
 
-def build_index(manifest: Manifest, out: Path, progress=True) -> dict:
+def build_index(manifest: Manifest, out: Path, progress=True, more_labels=()) -> dict:
+    """``more_labels``: labels that the index should know although its trees
+    may not have them: for an index of some of the trees of a text (check.py),
+    the labels of all of them, since what a pattern means can depend on that
+    (engine.Corpus.label_ids)."""
     t0 = time.perf_counter()
     labels, words_i, lemmas_i, tokens_i = _Interner(), _Interner(), _Interner(), _Interner()
     excluded = frozenset(manifest.punctuation_labels) | frozenset(manifest.code_labels)
@@ -432,6 +439,8 @@ def build_index(manifest: Manifest, out: Path, progress=True) -> dict:
     if sources.missing["tree_table"]:
         checks.add("tree_table_missing", n=sources.missing["tree_table"])
         checks.examples["tree_table_missing"] = sources.missing["tree_table_examples"]
+    for label in sorted(more_labels):
+        labels(strip_index(label)[0])
     attr_names = [k for k in texts[0] if k not in ("text_no", "file")]
     texts_tbl = pa.table({k: [t.get(k, "") for t in texts] for k in texts[0]})
     texts_legacy_tbl = pa.table({k: [t[k] for t in texts_legacy] for k in texts_legacy[0]})

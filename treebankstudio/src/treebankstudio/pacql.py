@@ -153,6 +153,7 @@ import re
 from dataclasses import dataclass, field
 from itertools import product
 
+from .errors import whole_number
 from .treeid import COLUMNS as TREE_COLUMNS, TreePattern
 
 BINARY = {"idoms", "idomsfirst", "idomslast", "idomsonly", "idomsnumber", "idomsmod", "doms",
@@ -1392,7 +1393,7 @@ def _near_splits(line: str):
     out = []
     for i in range(1, len(chunks) - 2):
         op = canonical(chunks[i])
-        if op.lstrip("!") in NEAR and chunks[i + 1].isdigit():
+        if op.lstrip("!") in NEAR and whole_number(chunks[i + 1]) is not None:
             out.append((" ".join(chunks[:i]), op, int(chunks[i + 1]), " ".join(chunks[i + 2:])))
     return out
 
@@ -1494,7 +1495,7 @@ def _read_expr(line: str, n: int) -> Expr:
         raise PacqlError(f"{chunks[1]} takes one pattern, before it: 'IP-INF {chunks[1]}', got {line!r}", n)
     num = None
     if len(chunks) in (3, 4) and chunks[1].lstrip("!") in NUMBERED:
-        if len(chunks) == 3 or not chunks[2].isdigit() or int(chunks[2]) < 1:
+        if len(chunks) == 3 or not whole_number(chunks[2]):
             raise PacqlError(f"{chunks[1]} needs a position (1, 2, ...) before the second node: "
                              f"'A {chunks[1]} 2 B', got {line!r}", n)
         num = int(chunks.pop(2))

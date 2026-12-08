@@ -31,7 +31,7 @@ import math
 import re
 from pathlib import Path
 
-from .errors import os_message
+from .errors import BOM, os_message
 from .manifest import ManifestError
 
 MISSING = {"", "x", "xx", "xxx", "xxxx", "_", "n/a"}
@@ -116,7 +116,8 @@ def _clean(s: str) -> str:
 
 def read_info_page(path: Path) -> dict[str, str]:
     """Key/value pairs of one info page (lower-case keys)."""
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    # a byte order mark can also be in the middle, where something was pasted
+    text = path.read_text(encoding="utf-8", errors="replace").replace(BOM, "")
     pairs = re.findall(r"<th[^>]*>(.*?)</th>\s*<td[^>]*>(.*?)</td>", text, re.S | re.I)
     if pairs:
         return {_clean(k).lower(): _clean(v) for k, v in pairs}

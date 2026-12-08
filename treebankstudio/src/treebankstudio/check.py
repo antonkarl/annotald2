@@ -7,6 +7,11 @@ module indexes them in a temporary index (a file of a few hundred trees
 takes 0.1-0.4 s) and runs every check on it (about 10 ms each), so a check
 means exactly what the same query means in a search.
 
+One query on a whole corpus (Annotald's query mode) comes here too. Then
+prefilter.py first leaves out the trees that cannot match, and only the rest
+is indexed: for most queries a few hundred trees instead of all of them. The
+hits are the same.
+
 A hit is reported as the tree's position among the trees given (0-based)
 and the path to the anchor node (the query's node 1) in that tree as
 written, wrapper included: child indices from the outermost bracket, as in
@@ -20,6 +25,7 @@ check-server`` (JSON lines on stdin/stdout, for Annotald).
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from dataclasses import replace
@@ -28,10 +34,21 @@ from pathlib import Path
 from . import cleanup
 from .engine import Corpus
 from .errors import read_text
-from .indexer import build_index
+from .indexer import _text_stats, build_index
 from .manifest import Manifest
-from .pacql import local_definitions
-from .psd import parse_trees
+from .pacql import DEFAULT, PacqlError, local_definitions, parse
+from .prefilter import Filter, NoFilter
+from .psd import marker_in, parse_trees
+
+# the filter is used for at most this many queries on a text of at least this
+# many characters (about 1,000 trees): a filter takes about as long per query
+# as indexing 5% of the trees, so it does not pay for a folder of checks, and
+# a small text is indexed at once
+FILTER_QUERIES = 3
+FILTER_FROM = 500_000
+# trees that are always indexed with those the filter keeps: so that there is
+# something to run the query on, and words and lemmas of the usual kind
+SAMPLE = 50
 
 
 def load_checks(folder: str | Path) -> list[tuple[str, str, str]]:
@@ -74,6 +91,69 @@ def _raw_path(raw: list, pos: str, id_label: str) -> list[int]:
     return [kept[steps[0]]] + steps[1:]
 
 
+def _folder(check: tuple, base) -> str | Path:
+    """Where 'define: FILE' in a check is read from."""
+    return check[2] if len(check) > 2 and check[2] else (base or Path.cwd())
+
+
+def _filtered(psd_text: str, checks: list[tuple], manifest: Manifest | None, timeout: float, base) -> dict | None:
+    """check_text for a few queries on many trees: the same result, from an
+    index of the trees that can match. None: all the trees are needed."""
+    m = manifest or _format_manifest(None, Path())
+    keep: dict[int, tuple[int, int]] = {}
+    found, bad = None, set()
+    for check in checks:
+        try:
+            # as the engine parses it: these trees have no text attributes
+            # but the counts every index has
+            q = parse(check[1], DEFAULT, list(_text_stats([])), None, local_definitions(_folder(check, base)))
+        except PacqlError:
+            bad.add(check[0])                # wrong in any corpus: reported by _run
+            continue
+        try:
+            found = Filter(q, m.ignore_labels, m.lemma_separator, m.id_label).run(psd_text)
+        except NoFilter:
+            return None
+        keep.update((n, (a, b)) for n, a, b in found.trees)
+    if found is None:
+        # nothing but errors in the queries: no need to index a corpus to say
+        # so, but the brackets are read all the same
+        try:
+            found = Filter(parse("(?!) labelexists"), m.ignore_labels).run(psd_text)
+        except NoFilter:
+            return None
+    text = found.text
+    # the first trees of the text
+    for n, raw in zip(range(SAMPLE), _spans(text)):
+        keep.setdefault(n, raw)
+    numbers = sorted(keep)
+    marker = m.split_word_marker or ("@" if "@" in text and marker_in([text]) == "@" else "$")
+    res = _run("\n\n".join(text[slice(*keep[n])] for n in numbers), checks, replace(m, split_word_marker=marker),
+               timeout, base, more_labels=found.labels - {"", m.id_label})
+    if set(res["errors"]) - bad:
+        # "this corpus has no lemmas", "no empty category '*T*'": perhaps
+        # only not in these trees, so all of them have to answer
+        return None
+    for h in res["hits"]:
+        h["tree"] = numbers[h["tree"]]
+    res["trees"] = found.total
+    return res
+
+
+def _spans(text: str):
+    """Where each tree of a text whose brackets balance starts and ends."""
+    depth = start = 0
+    for x in re.finditer(r"[()]", text):
+        if x.group() == "(":
+            if not depth:
+                start = x.start()
+            depth += 1
+        else:
+            depth -= 1
+            if not depth:
+                yield start, x.end()
+
+
 def check_text(psd_text: str, checks: list[tuple], manifest: Manifest | None = None,
                timeout: float = 10.0, base: str | Path | None = None) -> dict:
     """Run ``checks`` ((name, query) pairs, or (name, query, folder)) on the
@@ -83,25 +163,36 @@ def check_text(psd_text: str, checks: list[tuple], manifest: Manifest | None = N
     Returns {"hits": [{"check", "tree", "path"}], "errors": {name: message},
     "trees": n, "seconds": s}."""
     t0 = time.perf_counter()
+    out = None
+    if 0 < len(checks) <= FILTER_QUERIES and len(psd_text) >= FILTER_FROM:
+        out = _filtered(psd_text, checks, manifest, timeout, base)
+    if out is None:
+        out = _run(psd_text, checks, manifest, timeout, base)
+    out["seconds"] = round(time.perf_counter() - t0, 3)
+    return out
+
+
+def _run(psd_text: str, checks: list[tuple], manifest: Manifest | None, timeout: float, base,
+         more_labels=()) -> dict:
+    """check_text with an index of all the trees given."""
     raws = list(parse_trees(psd_text))
     out: dict = {"hits": [], "errors": {}, "trees": len(raws)}
     if not raws or not checks:
-        out["seconds"] = round(time.perf_counter() - t0, 3)
         return out
     with cleanup.scratch_dir() as tmp:
         folder = Path(tmp)
         (folder / "trees.psd").write_text(psd_text, encoding="utf-8")
         m = _format_manifest(manifest, folder)
-        build_index(m, folder / "check.duckdb", progress=False)
+        build_index(m, folder / "check.duckdb", progress=False, more_labels=more_labels)
         with Corpus(folder / "check.duckdb", threads=2) as corpus:
             # a pattern that matches no label among these few trees is no
             # error here: the check just finds nothing
             corpus.HINTS = False
             found: list[tuple[str, int, int]] = []
-            for name, query, *where in checks:
-                folder = where[0] if where and where[0] else (base or Path.cwd())
+            for check in checks:
+                name, query = check[:2]
                 try:
-                    rs = corpus.run(query, timeout=timeout, define_files=local_definitions(folder))
+                    rs = corpus.run(query, timeout=timeout, define_files=local_definitions(_folder(check, base)))
                 except Exception as e:                  # a bad query: report, go on
                     out["errors"][name] = str(e)
                     continue
@@ -117,7 +208,6 @@ def check_text(psd_text: str, checks: list[tuple], manifest: Manifest | None = N
                 for name, t, a in found:
                     out["hits"].append({"check": name, "tree": t - 1,
                                         "path": _raw_path(raws[t - 1], pos[(t, a)], m.id_label)})
-    out["seconds"] = round(time.perf_counter() - t0, 3)
     return out
 
 
