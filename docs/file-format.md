@@ -43,8 +43,11 @@ most of the files with lemmas do counts for all of them. `--lemma-separator`
 or `lemma_separator` in a config file overrides this.
 
 A word split in two is marked with `@` or `$` on both parts: `zu@ @m`, or with
-lemmas `zu@=zu @m=der`. Annotald reads both marks, and writes `@` when you
-split a word.
+lemmas `zu@=zu @m=der`. When you split a word, Annotald writes the mark that
+the file's other split words have. In the dialog you always type `@` to show
+where to split. In a file without split words it writes `@`; in query mode, the
+mark that most of the files searched have. `split_word_marker = "$"` in a
+config file, or `--split-word-marker`, overrides this.
 
 ## Tree IDs
 

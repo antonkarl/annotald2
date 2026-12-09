@@ -49,6 +49,12 @@ checks = "checks"
         cfg, _ = config.load(self.psd, ucfg)
         self.assertIs(cfg["lemmas"], True)
 
+    def test_split_word_marker_is_not_a_path(self):
+        self.write("corpus/annotald.toml", 'split_word_marker = "$"\n')
+        psd = self.write("corpus/a.psd", "")
+        cfg, _ = config.load(psd, self.root / "none.toml")
+        self.assertEqual(cfg["split_word_marker"], "$")
+
     def test_nothing(self):
         cfg, _ = config.load(self.psd, self.root / "none.toml")
         self.assertEqual(cfg, {})

@@ -57,18 +57,33 @@ const enter = (el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Ente
 """
 
 
-def main():
+# words split with $: what is typed in the dialog is still @
+DOLLAR = """( (IP-MAT (NP-SBJ (PRO-N hann-hann)) (VBDI sá-sjá) (NP-OB1 (N-A mál$-mál) (D-A $ið-hinn)) (NP-OB2 (N-A húsið-hús)))
+  (ID X,.1))
+"""
+DOLLAR_TEST = TEST[:TEST.index("        const msgs")] + r"""
+        select(byText("húsið-hús")); splitWord();
+        const box = document.getElementById("dialogBack");
+        const [word, a, b] = box.querySelectorAll("input");
+        word.value = "hús@ið"; b.value = "hinn";
+        box.querySelector(".dialogButtons button").click();
+        ok(byText("hús$-hús") && byText("$ið-hinn"), "split with the symbol of the file", Model.toBrackets(A2.tokens[0]));
+        ok(sentenceText(A2.tokens[0]) === "hann sá málið húsið", "both split words are joined in the sentence", sentenceText(A2.tokens[0]));
+        await save();
+""" + TEST[TEST.index("    } catch (e)"):]
+
+
+def run(src, test, name, port, good):
     tmp = Path(tempfile.mkdtemp())
-    f = tmp / "1300_x.ver0_8.txt"
-    f.write_text(SRC, encoding="utf-8")
-    (tmp / "test.js").write_text(TEST, encoding="utf-8")
-    port = "8521"
+    f = tmp / name
+    f.write_text(src, encoding="utf-8")
+    (tmp / "test.js").write_text(test, encoding="utf-8")
     srv = subprocess.Popen([sys.executable, str(ROOT / "annotald2"), "--no-browser", "-p", port, "--inject-js",
                             str(tmp / "test.js"), str(f)], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:
         time.sleep(1.5)
         b = browser()
-        profile = "C:\\Windows\\Temp\\annotald2-ltest" if b.endswith(".exe") else str(tmp / "profile")
+        profile = "C:\\Windows\\Temp\\annotald2-ltest" + port if b.endswith(".exe") else str(tmp / "profile")
         out = subprocess.run([b, "--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + profile,
                               "--virtual-time-budget=10000", "--dump-dom", f"http://127.0.0.1:{port}/"],
                              capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
@@ -77,8 +92,14 @@ def main():
     found = re.findall(r'<pre id="results">(.*?)</pre>', out, re.S)
     lines = html.unescape(found[-1]).split("\n") if found else ["FAIL no results (page error?)"]
     saved = f.read_text(encoding="utf-8")
-    good = "(IP-SUB-o " in saved and "(VBPI^3^SG gat=gên)" in saved and "(P zu@=ze) (P @m=der)" in re.sub(r"\s+", " ", saved)
-    lines.append("PASS the .txt file is saved" if good else "FAIL saved: " + saved)
+    flat = re.sub(r"\s+", " ", saved)
+    lines.append("PASS the file is saved" if all(x in flat for x in good) else "FAIL saved: " + saved)
+    return lines
+
+
+def main():
+    lines = run(SRC, TEST, "1300_x.ver0_8.txt", "8521", ["(IP-SUB-o ", "(VBPI^3^SG gat=gên)", "(P zu@=ze) (P @m=der)"])
+    lines += run(DOLLAR, DOLLAR_TEST, "x.psd", "8522", ["(N-A hús$-hús) (N-A $ið-hinn)"])
     print("\n".join(lines))
     fails = sum(x.startswith("FAIL") for x in lines)
     print(f"\n{len(lines) - fails} passed, {fails} failed")

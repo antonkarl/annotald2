@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 
 from . import ids, server
-from .psd import Tree, canon, is_word_leaf, lemma_kind, parse
+from .psd import MARKERS, Tree, canon, ends_with_marker, is_word_leaf, lemma_kind, marker_kind, parse
 from .server import Document, disk_sig
 
 MAX_DEPTH = 200  # levels; files with deeper trees are read in full
@@ -77,6 +77,7 @@ def read_trees(src: str) -> list[str] | None:
 # psd.lemma_separator, psd.split_marker, ids.text_name and Document.id_mode
 
 _LEAF = re.compile(r"\([^\s()]+ [^\s()]+\)")
+_DOLLAR_FIRST = re.compile(r"\([^\s()]+ \$[^\s()]*\)")  # $inu
 _FIRST_HALF = re.compile(r"\([^\s()]+ [^\s()]*[$@](?:[-=][^\s()]*)?\)")  # mál$, zu@=zu
 
 
@@ -108,23 +109,28 @@ class Words:
         return lemma_kind(n, dash, equals)
 
     def split_marker(self, text: str) -> str:
-        pairs = {"@": 0, "$": 0}
+        pairs = dict.fromkeys(MARKERS, 0)
+        dollars = 0
         for m in _FIRST_HALF.finditer(text):
             first = self.word(m.group())
             if not first:
                 continue
+            dollars += ends_with_marker(first, "$")
             # the next word of the same tree (line)
             pos = m.end()
             while (leaf := _LEAF.search(text, pos)) and "\n" not in text[pos:leaf.start()]:
                 second = self.word(leaf.group())
                 if second:
                     mark = second[0]
-                    if mark in pairs and re.search(re.escape(mark) + r"(?:[-=].*)?$", first):
+                    if mark in pairs and ends_with_marker(first, mark):
                         pairs[mark] += 1
                     break
                 pos = leaf.end()
-        best = max(pairs, key=pairs.get)
-        return best if pairs[best] else ""
+        # the words that start with $: " $" is at least as frequent, and quick to
+        # count, so they are looked at only if that leaves it open
+        if pairs["$"] and pairs["$"] * 4 <= dollars + text.count(" $"):
+            dollars += sum(1 for leaf in _DOLLAR_FIRST.findall(text) if self.word(leaf))
+        return marker_kind(pairs, dollars)
 
 
 _LAST_ID = re.compile(r" (\(ID [^\s()]+\))\)$")

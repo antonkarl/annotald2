@@ -281,6 +281,11 @@ function idMode(t) {
     return t.group !== undefined ? A2.sources[t.group].idMode : A2.useIds;
 }
 
+// What marks the parts of a word split in this tree: zu@ @m or mál$ $inu.
+function splitMarker(t) {
+    return t.group !== undefined ? A2.sources[t.group].splitMarker : A2.splitMarker;
+}
+
 function renderToken(t) {
     const el = document.createElement("div");
     el.className = "token";
@@ -1202,9 +1207,10 @@ function splitWord() {
                 return false;
             }
             let first = null;
+            const mark = splitMarker(Model.tokenOf(n)); // the @ typed only says where
             change([n], () => {
-                first = Model.node(n.label, [], lem ? Model.joinLemma(left + "@", a) : left + "@");
-                const second = Model.node(n.label, [], lem ? Model.joinLemma("@" + right, b) : "@" + right);
+                first = Model.node(n.label, [], lem ? Model.joinLemma(left + mark, a) : left + mark);
+                const second = Model.node(n.label, [], lem ? Model.joinLemma(mark + right, b) : mark + right);
                 Model.insertBefore(n, first);
                 Model.insertBefore(n, second);
                 Model.detach(n);
@@ -2653,6 +2659,7 @@ function loadPage(data) {
     hideContextMenu();
     clearSearch();
     A2.tokens = Model.tokensFromJSON(data.trees);
+    A2.splitMarker = data.splitMarker;
     A2.useIds = data.ids; // "positional", "kept" or null
     A2.idProblems.clear();
     A2.matchSet.clear();

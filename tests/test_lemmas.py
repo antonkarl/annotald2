@@ -43,6 +43,25 @@ class WordsTest(Base):
         for text, sep, marker in ((EQUALS, "=", "@"), (DASH, "-", "$"), (PLAIN, "", ""), ("", "", "")):
             self.assertEqual((lemma_separator(parse(text)), split_marker(parse(text))), (sep, marker))
 
+    def test_dollar_as_a_letter(self):
+        # a transliteration: two of its words meet, the others don't
+        letters = "( (IP-MAT (ADV Aaz$) (VB $vyndl) (N $tub) (D dos) (N $ul) (V i$)))\n"
+        self.assertEqual(split_marker(parse(letters)), "")
+        self.assertEqual(split_marker(parse(DASH + "( (NP (N 5$)))")), "$")
+        # @ is no letter, and may stand next to punctuation
+        self.assertEqual(split_marker(parse("( (PP (P zu@) (D @m) (N a@) (PUNC @.) (N b@) (PUNC @.) (N c@) (PUNC @.)))")), "@")
+
+    def test_marker_for_new_splits(self):
+        for text, given, want in ((EQUALS, None, "@"), (DASH, None, "$"), (PLAIN, None, "@"), (PLAIN, "$", "$"),
+                                  (DASH, "@", "@")):
+            d = Document(self.write("a.psd", text), None)
+            d.marker_given = given
+            self.assertEqual(d.page_data(0)["splitMarker"], want)
+        self.assertEqual([cli.marker_option(x) for x in (None, "@", "$")], [None, "@", "$"])
+        for bad in ("", "><", "#"):
+            with self.assertRaisesRegex(InputError, "split_word_marker"):
+                cli.marker_option(bad)
+
     def test_word_count(self):
         # er gat zum boum-gart
         self.assertEqual(word_count(parse(EQUALS)), 4)
@@ -117,6 +136,17 @@ class QueryTest(Base):
         q = QuerySession("q", "A idoms B", [self.dir / "c"], None, w, progress=lambda text: None)
         self.assertEqual(q.page_data(0)["lemmaSep"], "=")
         self.assertEqual(w.word_format, {"lemma_separator": "=", "split_word_marker": "@"})
+
+    def test_each_tree_has_the_marker_of_its_file(self):
+        for name, text in (("a", EQUALS), ("b", DASH), ("c", PLAIN), ("d", DASH)):
+            self.write(f"c/{name}.psd", text)
+
+        def markers(**options):
+            q = QuerySession("q", "x", [self.dir / "c"], None, Answers(), progress=lambda text: None, **options)
+            return {s["file"]: s["splitMarker"] for s in q.page_data(0)["sources"].values()}
+        # c.psd has no split words: as in most of the files
+        self.assertEqual(markers(), {"a.psd": "@", "b.psd": "$", "c.psd": "$", "d.psd": "$"})
+        self.assertEqual(set(markers(marker_given="@").values()), {"@"})
 
     def test_unreadable_file_is_in_the_page(self):
         self.write("c/a.txt", EQUALS)

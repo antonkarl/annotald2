@@ -320,20 +320,41 @@ def lemma_separator(trees: list[Tree]) -> str:
     return lemma_kind(n, dash, equals)
 
 
+MARKERS = ("@", "$")  # how a word split in two may be marked: zu@ @m, mál$ $inu
+
+
+def ends_with_marker(word: str, mark: str) -> bool:
+    """Is it the first part of a split word, with or without a lemma?"""
+    return re.search(re.escape(mark) + r"(?:[-=].*)?$", word) is not None
+
+
+def marker_kind(pairs: dict[str, int], dollars: int) -> str:
+    """The marker of a file with so many pairs (zu@ @m), and so many words
+    that start or end with $ (one that does both counts twice). If most of
+    those are in no pair, $ is a letter, as in some transliterations, where
+    two such words meet now and then."""
+    if pairs["$"] * 4 <= dollars:
+        pairs = {**pairs, "$": 0}
+    best = max(MARKERS, key=lambda m: pairs[m])
+    return best if pairs[best] else ""
+
+
 def split_marker(trees: list[Tree]) -> str:
     """How words split in two are marked: "@" (zu@ @m), "$" (mál$ $inu), or ""
     if there are none."""
-    pairs = {"@": 0, "$": 0}
+    pairs = dict.fromkeys(MARKERS, 0)
+    dollars = 0
     for t in trees:
         prev = ""
         for leaf in _walk(t):
             if is_word_leaf(leaf):
-                mark = leaf.text[0]
-                if mark in pairs and re.search(re.escape(mark) + r"(?:[-=].*)?$", prev):
-                    pairs[mark] += 1
-                prev = leaf.text
-    best = max(pairs, key=pairs.get)
-    return best if pairs[best] else ""
+                word = leaf.text
+                if word[0] in pairs and ends_with_marker(prev, word[0]):
+                    pairs[word[0]] += 1
+                if "$" in word:
+                    dollars += word.startswith("$") + ends_with_marker(word, "$")
+                prev = word
+    return marker_kind(pairs, dollars)
 
 
 def word_count(trees: list[Tree]) -> int:

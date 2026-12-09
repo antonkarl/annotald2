@@ -114,7 +114,7 @@ def word_format(doc) -> dict[str, str]:
     out = {}
     if doc.lemma_sep == "=" or doc.lemma_given:
         out["lemma_separator"] = doc.lemma_sep
-    if doc.marker == "@":
+    if (doc.marker or doc.marker_given) == "@":
         out["split_word_marker"] = "@"
     return out
 
@@ -122,7 +122,7 @@ def word_format(doc) -> dict[str, str]:
 class QuerySession:
     def __init__(self, name: str, query: str, paths: list[Path], settings_path: Path | None,
                  worker: TbsWorker, renumber: bool = True, progress=print, base: Path | None = None,
-                 lemma_given: str | None = None, show_lemmas: bool = False):
+                 lemma_given: str | None = None, show_lemmas: bool = False, marker_given: str | None = None):
         self.name = name
         self.query = query
         self.base = base or Path.cwd()  # where 'define: FILE' is read from
@@ -133,6 +133,7 @@ class QuerySession:
         self.tipper = None  # tips.Tipper, set by the command line
         self.show_lemmas = show_lemmas
         self.lemma_given = lemma_given
+        self.marker_given = marker_given
         self.lock = threading.Lock()
         files = psd_files(paths, progress)
         if not files:
@@ -239,7 +240,10 @@ class QuerySession:
             "trees": [tree_json(t) for _, t in toks],
             "groups": [gi for gi, _ in toks],
             "sources": {str(gi): {"file": self.groups[gi].doc.path.name, "tree": self.groups[gi].first_position,
-                                  "idMode": self.groups[gi].doc.id_mode} for gi in range(lo, hi)},
+                                  "idMode": self.groups[gi].doc.id_mode,
+                                  # its file's; if that has no split words, what most of the files have
+                                  "splitMarker": (self.marker_given or self.groups[gi].doc.marker
+                                                  or self.marker or "@")} for gi in range(lo, hi)},
             # the matched nodes are in the first tree of each result
             "matches": [self.groups[gi].matches if k == 0 or toks[k - 1][0] != gi else []
                         for k, (gi, _) in enumerate(toks)],

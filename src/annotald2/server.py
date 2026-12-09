@@ -129,6 +129,7 @@ class Document:
         self.show_lemmas = False  # the Lemmas checkbox (config: lemmas = true)
         self.settings_path = settings_path
         self.lemma_given: str | None = None  # the separator as configured; None: as found in the file
+        self.marker_given: str | None = None  # for words split in two, as configured; None: as in the file
         self.to_reload = "Reload the page to edit the new version."
         self.on_written = None  # called with the path after each write
         self.lock = threading.Lock()
@@ -360,6 +361,7 @@ class Document:
             "unsaved": self.staged,
             "lemmaToggle": self.show_lemmas,
             "lemmaSep": self.lemma_sep,
+            "splitMarker": self.marker_given or self.marker or "@",
             "wordNote": self.word_note,
             "checks": self.checker is not None and self.checker.status is None,
             "tips": [c for c in self.tipper.corpora] if self.tipper else None,

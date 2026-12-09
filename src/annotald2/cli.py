@@ -15,7 +15,7 @@ import webbrowser
 from pathlib import Path
 
 from . import __version__
-from .psd import PsdError
+from .psd import MARKERS, PsdError
 from . import config, errors
 from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manifest_problem, tbs_command,
                      tbs_env)
@@ -179,6 +179,12 @@ def lemma_option(given: str | None, manifest: str | None) -> str | None:
     return None
 
 
+def marker_option(given: str | None) -> str | None:
+    if given is not None and given not in MARKERS:
+        raise InputError(f"split_word_marker is {given!r}: give '@' (zu@ @m) or '$' (mál$ $inu)")
+    return given
+
+
 def port_number(text: str) -> int:
     try:
         n = int(text)
@@ -239,6 +245,7 @@ def run(argv: list[str] | None = None) -> int:
     ap.add_argument("--manifest", help="the corpus's Treebank Studio manifest, for its format settings (punctuation, CODE, lemmas)")
     ap.add_argument("--lemmas", action="store_true", default=None, help="show the Lemmas checkbox (or lemmas = true in a config file)")
     ap.add_argument("--lemma-separator", metavar="SEP", help="how lemmas are written: '=' for word=lemma, '-' for word-lemma, '' for none (default: as the manifest says, or as found in the file)")
+    ap.add_argument("--split-word-marker", metavar="MARK", help="what marks the parts of a word you split: '@' (zu@ @m) or '$' (default: as in the file, or '@')")
     ap.add_argument("--debug", action="store_true", help="show the Python traceback of an unexpected error (it is always in the log file)")
     # corpus tips are experimental: off unless asked for, and not in --help
     ap.add_argument("--tips", action="append", metavar="CORPUS", help=argparse.SUPPRESS)
@@ -285,11 +292,12 @@ def run(argv: list[str] | None = None) -> int:
     if args.checks and "checks" not in origin and (problem := checks_problem(checks_dir)):
         raise InputError(f"--checks: {problem}")
     lemma_given = lemma_option(args.lemma_separator, args.manifest)
+    marker_given = marker_option(args.split_word_marker)
     worker = TbsWorker(tbs_command(args.tbs), args.manifest)
     if args.query:
         try:
             doc = QuerySession(name, text, paths, settings, worker, renumber=not args.no_renumber, base=base,
-                               lemma_given=lemma_given, show_lemmas=bool(args.lemmas))
+                               lemma_given=lemma_given, show_lemmas=bool(args.lemmas), marker_given=marker_given)
         except QueryError as e:
             worker.close()
             raise InputError(str(e)) from None
@@ -316,6 +324,7 @@ def run(argv: list[str] | None = None) -> int:
     if not args.query:
         doc.show_lemmas = bool(args.lemmas)
         doc.lemma_given = lemma_given
+        doc.marker_given = marker_given
         worker.word_format = word_format(doc)
     if args.inject_js:
         doc.inject_js = Path(args.inject_js).read_text(encoding="utf-8")
