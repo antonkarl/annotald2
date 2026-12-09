@@ -96,6 +96,31 @@
         const ctx = () => blocks().filter((b) => b.classList.contains("after")).map((b) => b.textContent).join();
         await until(() => ctx().includes("TEST,.5"));
         ok(ctx().includes("TEST,.5"), "after saving, the context shows the files as they are now");
+        // a tree split and merged again, the part with the ID into the other one
+        const ids = () => A2.tokens.map((t) => { const l = t.children.find(Model.isIdNode); return l ? l.text : null; });
+        const last = A2.tokens.length - 1;
+        const s1 = state(), id = ids()[last];
+        clearSelection();
+        click(A2.tokens[last].children[0].children[0]);
+        rclick(null);
+        ok(A2.tokens.length === last + 2 && ids()[last] === null && ids()[last + 1] === id, "the first daughter split off: the rest keeps the ID");
+        ok(document.querySelector(".tokid.idpending").textContent === "new tree: gets an ID when saved", "the new tree's note is that of its file");
+        clearSelection();
+        click(A2.tokens[last + 1].children[0]);
+        rclick(A2.tokens[last].children[0]);
+        ok(A2.tokens.length === last + 1 && ids()[last] === id, "merged into the part without an ID: it gets the ID (" + ids()[last] + ")");
+        undo(); undo();
+        ok(state() === s1, "undo both");
+        // a save that some of the files refused
+        const fetched = window.fetch, alerted = window.alert, alerts = [];
+        window.alert = (m) => alerts.push(m);
+        window.fetch = async () => new Response(JSON.stringify({ message: "Saved 1 file", ids: ids(), idProblems: {}, notSaved: ["b.psd changed on disk"] }));
+        await save();
+        window.fetch = fetched;
+        window.alert = alerted;
+        ok(A2.dirty && alerts.length === 1 && alerts[0].includes("Saved 1 file") && alerts[0].includes("b.psd changed on disk"), "files that were not saved: said, and still marked as unsaved");
+        await save();
+        ok(!A2.dirty, "saved again");
     } catch (e) {
         R.push("FAIL threw " + e + " " + e.stack);
     }

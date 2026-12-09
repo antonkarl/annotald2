@@ -1,7 +1,9 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from annotald2.psd import PsdError, canon, parse
 from annotald2.query import QuerySession
@@ -169,6 +171,72 @@ class QueryTest(unittest.TestCase):
 def canon_layout(src, i):
     t = parse(src)[i]
     return src[t.span[0]:t.span[1]]
+
+
+class SavingSeveralFilesTest(unittest.TestCase):
+    """One file that cannot be saved does not hold up the others."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        for n in "abc":
+            (self.dir / f"{n}.psd").write_text(A.replace("(ID A,", f"(ID {n.upper()},"), encoding="utf-8")
+        self.s = QuerySession("q", "x", [self.dir], None, FakeWorker(), progress=lambda *_: None)
+        self.old = self.files()
+
+    def files(self):
+        return {n: (self.dir / f"{n}.psd").read_text(encoding="utf-8") for n in "abc"}
+
+    def save(self, split=True):
+        """Split every result after its subject, as the browser sends it."""
+        trees, groups = [], []
+        for gi, g in enumerate(self.s.groups):
+            t = g.doc.saved(g.start, g.count)[0] if not split else g.pending[0]
+            top = t.children[0]
+            if split and len(g.pending) == 1:
+                trees.append("( (IP-MAT " + " ".join(canon(c) for c in top.children[:-1]) + f") {canon(t.children[1])})")
+                trees.append(f"( (IP-SUB {canon(top.children[-1])}))")
+                groups += [gi, gi]
+            else:
+                trees += [canon(x) for x in g.pending]
+                groups += [gi] * len(g.pending)
+        return self.s.save("\n\n".join(trees), {"groups": [json.dumps(groups)]})
+
+    def test_one_changed_on_disk(self):
+        (self.dir / "b.psd").write_text(B, encoding="utf-8")
+        r = self.save()
+        self.assertTrue(r["message"].startswith("Saved 2 files"), r["message"])
+        self.assertEqual(len(r["notSaved"]), 1)
+        self.assertIn("b.psd changed on disk", r["notSaved"][0])
+        self.assertNotIn("Reload the page", r["notSaved"][0])  # that does not read it again here
+        new = self.files()
+        self.assertEqual(new["b"], B)
+        for n in "ac":
+            self.assertEqual(len(parse(new[n])), 6)
+        self.assertTrue(self.s.staged)
+        # nothing else to save: the same reason again
+        with self.assertRaisesRegex(PsdError, "b.psd changed on disk"):
+            self.save()
+        self.assertEqual(self.files(), new)
+
+    def test_one_cannot_be_written_for_a_while(self):
+        replace = os.replace
+
+        def locked(a, b):
+            if Path(b).name == "b.psd":
+                raise PermissionError(13, "Permission denied")
+            return replace(a, b)
+
+        with mock.patch("annotald2.server.os.replace", locked):
+            r = self.save()
+        self.assertIn("b.psd cannot be written: Permission denied", r["notSaved"][0])
+        self.assertEqual(self.files()["b"], self.old["b"])
+        # its trees still have the IDs that are in the file
+        self.assertEqual([x for x in r["ids"][4:8]], ["B,.1", None, "B,.4", None])
+        r = self.save()
+        self.assertEqual((r["message"][:12], r["notSaved"]), ("Saved 1 file", []))
+        self.assertEqual(self.files()["b"].replace("(ID B,", "(ID A,"), self.files()["a"])
+        self.assertFalse(self.s.staged)
+        self.assertEqual(sorted(p.suffix for p in self.dir.iterdir()), [".bak"] * 3 + [".psd"] * 3)
 
 
 if __name__ == "__main__":

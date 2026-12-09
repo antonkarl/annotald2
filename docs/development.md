@@ -15,6 +15,8 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
 - `src/annotald2/psd.py`: the parser and the CorpusSearch-style printer
 - `src/annotald2/server.py`: the local HTTP server, documents and saving
 - `src/annotald2/ids.py`: tree IDs
+- `src/annotald2/align.py`: which tree is which after editing, so that saving
+  puts texts and comments back in their place
 - `src/annotald2/checks.py`: runs a project's checks through Treebank
   Studio's `check-server`
 - `src/annotald2/query.py`: editing the trees a query finds, across files

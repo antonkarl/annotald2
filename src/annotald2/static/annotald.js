@@ -272,8 +272,13 @@ function renderWord(n) {
 // Trees get IDs (in files that use them) unless all they hold is a
 // word-level node such as (CODE ...); same rule as the server (ids.py).
 function wantsId(t) {
-    const mode = t.group !== undefined ? A2.sources[t.group].idMode : A2.useIds;
-    return !!mode && t.children.some((c) => !Model.isLeaf(c));
+    return !!idMode(t) && t.children.some((c) => !Model.isLeaf(c));
+}
+
+// What saving does with the IDs of this tree's file: "positional" (renumbered),
+// "kept", or null (it has none).
+function idMode(t) {
+    return t.group !== undefined ? A2.sources[t.group].idMode : A2.useIds;
 }
 
 function renderToken(t) {
@@ -311,7 +316,7 @@ function renderToken(t) {
     if (!hasId && wantsId(t)) {
         const id = document.createElement("div");
         id.className = "tokid idpending";
-        id.textContent = A2.useIds === "positional"
+        id.textContent = idMode(t) === "positional"
             ? "new tree: gets an ID when saved"
             : "no ID (this file's IDs are kept as they are, not renumbered)";
         el.appendChild(id);
@@ -900,9 +905,17 @@ function moveTarget(node, target) {
     if (forward) Model.insertAt(target, 0, node);
     else Model.appendChild(target, node);
     if (toToken !== fromToken && !Model.contentChildren(fromToken).length) {
-        const lostId = fromToken.children.find(Model.isIdNode);
+        const id = fromToken.children.find(Model.isIdNode);
         A2.tokens.splice(tokenIndex(fromToken), 1);
-        if (lostId) message("Trees merged; IDs are renumbered when you save.");
+        if (id && !toToken.children.some(Model.isIdNode)) {
+            // into a tree without an ID, such as one that was split off
+            Model.detach(id);
+            Model.appendChild(toToken, id);
+        } else if (id && idMode(toToken) === "positional") {
+            message("Trees merged; IDs are renumbered when you save.");
+        } else if (id) {
+            message("Trees merged; the ID " + id.text + " is gone, the other tree's is kept.");
+        }
     }
     return null;
 }
@@ -2128,9 +2141,16 @@ async function save() {
     }
     const result = await resp.json();
     updateIds(result.ids, result.idProblems);
+    const notSaved = result.notSaved || []; // query mode: files that could not be saved
+    // what the server has now is this page: only the files are behind
     setDirty(false);
+    if (notSaved.length) setDirty(true);
     message(result.message, "ok");
+    for (const why of notSaved) message("Not saved: " + why, "error");
     updateContexts();
+    if (notSaved.length) {
+        alert(result.message + ".\n\nNOT SAVED:\n\n" + notSaved.join("\n\n"));
+    }
 }
 
 // Take over the IDs the server assigned (positional, like reid).  This is

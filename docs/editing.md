@@ -31,7 +31,8 @@ the node and keeps its daughters.
 - Deleting a tree's top node (`d`), such as an `IP-MAT` over two conjoined
   clauses, splits the tree into one tree per daughter.
 - **Merge:** move one tree's top node into the tree next to it. Clashing
-  coindices are shifted. The ID stays with the original tree. To move
+  coindices are shifted. The tree you move into keeps its ID; if it has
+  none, such as one you just split off, it takes the other tree's. To move
   several trees into another at once, select the top nodes of the first and
   last, then right-click a node in the tree before or after them.
 

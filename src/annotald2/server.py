@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import __version__
 from . import errors, ids
+from .align import match_trees, place_comments
 from .errors import InputError
 from .psd import (Layout, PsdError, Tree, canon, format_tree, id_on_last_line, lemma_separator, parse,
                   renumber_indices, split_marker, word_count)
@@ -128,6 +129,7 @@ class Document:
         self.show_lemmas = False  # the Lemmas checkbox (config: lemmas = true)
         self.settings_path = settings_path
         self.lemma_given: str | None = None  # the separator as configured; None: as found in the file
+        self.to_reload = "Reload the page to edit the new version."
         self.on_written = None  # called with the path after each write
         self.lock = threading.Lock()
         self._read(read)
@@ -195,31 +197,37 @@ class Document:
             self.sep = self.newline * 2
         # text between two trees other than white space (CorpusSearch
         # comments): kept in front of the tree that followed it
-        self.gaps: list[tuple[int, str, str]] = []  # (tree index, tree key, the text before it)
+        self.gaps: dict[int, str] = {}  # tree index: the text before it
         for i in range(1, len(self.trees)):
             gap = src[self.trees[i - 1].span[1]:self.trees[i].span[0]]
             if gap.strip():
-                self.gaps.append((i, canon(self.trees[i], skip_id=True), gap))
-        self.verbatim: dict[str, collections.deque] = collections.defaultdict(collections.deque)
-        for t in self.trees:
-            leaf = ids.id_leaf(t)
-            self.verbatim[canon(t, skip_id=True)].append((src[t.span[0]:t.span[1]], leaf.text if leaf else None))
+                self.gaps[i] = gap
+        # each tree's content, its ID and its text
+        self.disk = [(canon(t, skip_id=True), ids.id_text(t), src[t.span[0]:t.span[1]]) for t in self.trees]
 
     def settings_js(self) -> str:
         return settings_js(self.settings_path)
 
-    def render(self, trees: list[Tree]) -> tuple[str, int]:
-        """The file text for `trees`, and how many trees were reformatted."""
-        pool = {k: collections.deque(v) for k, v in self.verbatim.items()}
+    def render(self, trees: list[Tree], had: list[str | None] | None = None) -> tuple[str, int]:
+        """The file text for `trees`, and how many trees were reformatted.
+        ``had``: their IDs before they were renumbered, which tell trees with
+        the same content apart."""
+        keys = [canon(t, skip_id=True) for t in trees]
+        had = had if had is not None else [ids.id_text(t) for t in trees]
+        same = match_trees([(key, i) for key, i, _ in self.disk], list(zip(keys, had)))
+        # trees in another order than they were: any with the same content
+        pool = collections.defaultdict(collections.deque)
+        used = set(same.values())
+        for i, (key, _, _) in enumerate(self.disk):
+            if i not in used:
+                pool[key].append(i)
         out = []
         changed = 0
-        for t in trees:
-            key = canon(t, skip_id=True)
-            leaf = ids.id_leaf(t)
-            new_id = leaf.text if leaf else None
-            q = pool.get(key)
-            if q:
-                text, old_id = q.popleft()
+        for k, t in enumerate(trees):
+            new_id = ids.id_text(t)
+            i = same[k] if k in same else pool[keys[k]].popleft() if pool.get(keys[k]) else None
+            if i is not None:
+                _, old_id, text = self.disk[i]
                 if old_id == new_id:
                     out.append(text)
                     continue
@@ -238,17 +246,14 @@ class Document:
         # comments between trees go back in front of the same tree; if it was
         # edited, in front of the tree now at its place: never dropped
         before: dict[int, str] = {}
-        keys = [canon(t, skip_id=True) for t in trees]
-        used: set[int] = set()
-        for i, key, gap in self.gaps:
-            j = next((k for k, kk in enumerate(keys) if kk == key and k not in used and k > 0), None)
-            if j is None:
-                j = min(max(i, 1), len(out) - 1) if len(out) > 1 else len(out)
-            used.add(j)
-            before[j] = before.get(j, "") + gap
+        for i, j in place_comments(list(self.gaps), [x for _, x, _ in self.disk], had, same).items():
+            before[j] = before.get(j, "") + self.gaps[i]
         if not out:
             return self.head + "".join(before.values()) + self.tail, changed
-        text = out[0]
+        text = before.get(0, "")  # its tree is the first one now
+        if not self.head or self.head.endswith(("\n", "\r")):
+            text = text.lstrip()
+        text += out[0]
         for k in range(1, len(out)):
             text += before.get(k, self.sep) + out[k]
         extra = "".join(g for j, g in before.items() if j >= len(out))
@@ -265,15 +270,24 @@ class Document:
         file's scheme is reid's); unchanged trees keep their text. Returns how
         many trees were reformatted. Refuses (PsdError) if the file changed
         on disk since it was read, e.g. by a git pull: nothing is
-        overwritten. Does not touch the file if nothing changed."""
+        overwritten. Does not touch the file if nothing changed. If the file
+        cannot be written, the trees keep the IDs they had."""
+        had = [ids.id_text(t) for t in trees]
         if self.id_mode == "positional":
             ids.reid(trees, self.id_name)
+        try:
+            return self._write(trees, had)
+        except BaseException:
+            ids.assign(trees, had)
+            raise
+
+    def _write(self, trees: list[Tree], had: list[str | None]) -> int:
         with self.lock:
             if self.path.exists() and self._disk_sig() != self.sig:
                 raise PsdError(f"{self.path.name} changed on disk since Annotald read it "
                                "(another program, or a git pull?); not saved, so as not to "
-                               "overwrite that. Reload the page to edit the new version.")
-            text, changed = self.render(trees)
+                               f"overwrite that. {self.to_reload}")
+            text, changed = self.render(trees, had)
             if self.path.exists() and read_text(self.path) == text:
                 return 0
             fd, tmp = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)

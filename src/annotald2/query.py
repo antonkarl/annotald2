@@ -329,6 +329,7 @@ class QuerySession:
         self.stage(payload, form)
         with self.lock:
             written, changed_trees = 0, 0
+            failed: list[str] = []  # a file that cannot be saved does not hold up the others
             for d in self.docs:
                 mine = [g for g in self.groups if g.doc is d]
                 if not mine or all([canon(t) for t in g.pending] == [canon(t) for t in g.saved()] for g in mine):
@@ -336,7 +337,15 @@ class QuerySession:
                 file_trees = list(d.document.trees)
                 for g in sorted(mine, key=lambda g: -g.start):
                     file_trees[g.start:g.start + g.count] = g.pending
-                changed_trees += d.document.write_trees(file_trees)
+                try:
+                    changed_trees += d.document.write_trees(file_trees)
+                except PsdError as e:
+                    failed.append(str(e))
+                    continue
+                except OSError as e:
+                    failed.append(f"{d.path.name} cannot be written: {reason(e)}. Your edits to it are still "
+                                  "in Annotald: save again when the file can be written.")
+                    continue
                 written += 1
                 # where the groups are now
                 shift = 0
@@ -346,8 +355,11 @@ class QuerySession:
                     g.count = len(g.pending)
                 for g in mine:
                     g.pending = list(g.saved())
+        if failed and not written:
+            raise PsdError("\n\n".join(failed))
         toks = self._tokens(k)
         return {
+            "notSaved": failed,
             "message": (f"Saved {written} file{'s' if written != 1 else ''} ({changed_trees} trees changed) "
                         f"at {time.strftime('%H:%M:%S')}" if written else "Nothing to save"),
             "ids": [(ids.id_leaf(t).text if ids.id_leaf(t) else None) for _, t in toks],

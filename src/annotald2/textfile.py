@@ -186,6 +186,7 @@ class SearchedFile:
         """The whole file, as it was when it was searched."""
         if self._document is None:
             d = Document(self.path, *self._options, read=(self._src, self._sig))
+            d.to_reload = "Your edits to the trees of this file are not in it; start Annotald again to edit the new version."
             # the trees found are in the browser already: the same objects
             for i, t in self._found.items():
                 d.trees[i] = t

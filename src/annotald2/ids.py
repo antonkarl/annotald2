@@ -40,6 +40,11 @@ def id_leaf(t: Tree) -> Tree | None:
     return None
 
 
+def id_text(t: Tree) -> str | None:
+    leaf = id_leaf(t)
+    return leaf.text if leaf else None
+
+
 def wants_id(t: Tree) -> bool:
     return any(not c.is_leaf for c in t.children)
 
@@ -90,7 +95,12 @@ def expected_ids(trees: list[Tree], name: str) -> list[str | None]:
 
 def reid(trees: list[Tree], name: str) -> None:
     """Give every tree its positional ID (in place)."""
-    for t, new in zip(trees, expected_ids(trees, name)):
+    assign(trees, expected_ids(trees, name))
+
+
+def assign(trees: list[Tree], new_ids: list[str | None]) -> None:
+    """Give each tree its ID, or none (in place)."""
+    for t, new in zip(trees, new_ids):
         leaf = id_leaf(t)
         if new is None:
             if leaf:

@@ -73,7 +73,10 @@ itself, with `\n` between lines.
   key `k` shows and hides the context of the tree you are on (in a settings
   file of your own: `addCommand({ keycode: 75 }, toggleContext)`).
 - Saving writes each tree back into its own file. Files you did not edit
-  are not touched.
+  are not touched. If one of the files cannot be saved, because it changed
+  on disk or is locked by another program, the others are, and Annotald says
+  which one was not. A locked file can be saved again later; to edit a file
+  that changed on disk, start Annotald again.
 - A tree can be split (the new tree stays next to it in its file), but not
   merged with a tree from another place.
 - The list is made when Annotald starts. To see what is left after a round
