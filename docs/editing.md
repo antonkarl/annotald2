@@ -22,6 +22,23 @@ A move that would reorder the words is refused, with a message at the side.
 Only empty categories and comments can be deleted; deleting a phrase removes
 the node and keeps its daughters.
 
+## Splitting and joining words
+
+- **Split:** select a word and press `@`. Type an `@` where it should be
+  split; in a file with lemmas, give each part its lemma. The parts are marked
+  as in the rest of the file, `mál$ $inu` or `zu@ @m` (see
+  [file format](file-format.md)).
+- **Join:** select the two parts of a split word and press `@` again. The
+  word gets the place and the label of the first part. In a file with lemmas,
+  the first part's lemma is suggested, and you can change it.
+
+Joining is refused if the parts are not marked as the file marks split words,
+if something stands between them (also an empty category or a comment), if the
+second part has an index, or if it is the only daughter of its phrase, which
+would be left empty.
+
+To change a label or a lemma, select the word and press `l`.
+
 ## Splitting and merging trees
 
 - **Split:** select a tree's first or last daughter, then right-click the

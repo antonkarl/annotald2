@@ -57,9 +57,18 @@ const enter = (el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Ente
 """
 
 
-# words split with $: what is typed in the dialog is still @
+# words split with $: what is typed in the dialog is still @; and joining
 DOLLAR = """( (IP-MAT (NP-SBJ (PRO-N hann-hann)) (VBDI sá-sjá) (NP-OB1 (N-A mál$-mál) (D-A $ið-hinn)) (NP-OB2 (N-A húsið-hús)))
   (ID X,.1))
+
+( (IP-MAT (VBPI kveð$-kveða) (NP-SBJ (PRO-N $k-ég)) (ADVP (ADV þar$-þar)) (CP-REL (WADVP-5 0) (C $s-er) (N-A x$-x) (D-A-3 $i-hinn)) (NP-3 (N-N orð-orð)) (, ,$-,) (N-N $q-q) (N-A y@-y) (D-A @i-hinn))
+  (ID X,.2))
+
+( (IP-MAT (PP (P inn$-inn) (NP (ADV $an$-an) (N-D $húss-hús))) (N-N endir$-endir))
+  (ID X,.3))
+
+( (IP-MAT (D-N $inn-hinn) (VBDI kom-koma) (N-N bók$) (D-N $in))
+  (ID X,.4))
 """
 DOLLAR_TEST = TEST[:TEST.index("        const msgs")] + r"""
         select(byText("húsið-hús")); splitWord();
@@ -69,6 +78,60 @@ DOLLAR_TEST = TEST[:TEST.index("        const msgs")] + r"""
         box.querySelector(".dialogButtons button").click();
         ok(byText("hús$-hús") && byText("$ið-hinn"), "split with the symbol of the file", Model.toBrackets(A2.tokens[0]));
         ok(sentenceText(A2.tokens[0]) === "hann sá málið húsið", "both split words are joined in the sentence", sentenceText(A2.tokens[0]));
+
+        // the same key with the two parts selected joins them
+        const all = () => A2.tokens.map(Model.toBrackets).join("\\n");
+        const leaf = (i, t) => Model.leaves(A2.tokens[i]).find((n) => n.text === t);
+        const press = (...nodes) => {
+            clearSelection();
+            nodes.forEach(selectNode);
+            document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, keyCode: 50, shiftKey: true }));
+        };
+        const answer = (lemma, button) => {
+            const d = document.getElementById("dialogBack");
+            const i = d.querySelector("input"), was = i.value;
+            if (lemma !== undefined) i.value = lemma;
+            d.querySelectorAll(".dialogButtons button")[button || 0].click();
+            return was;
+        };
+        const s0 = all();
+        press(leaf(0, "mál$-mál"), leaf(0, "$ið-hinn"));
+        ok(A2.dialogOpen && all() === s0, "joining asks for the lemma first", all());
+        answer(undefined, 1);
+        ok(all() === s0 && !A2.dialogOpen, "cancelled: nothing changed", all());
+        press(leaf(0, "$ið-hinn"), leaf(0, "mál$-mál")); // in the other order
+        const was = answer("a b");
+        ok(all() === s0 && A2.dialogOpen, "a lemma with a space is refused", all());
+        answer("máll");
+        ok(was === "mál" && leaf(0, "málið-máll").label === "N-A" && Model.words(A2.tokens[0]).join(" ") === "hann-hann sá-sjá málið-máll hús$-hús $ið-hinn", "joined: the first part's label, its lemma suggested, the lemma typed", was + all());
+        ok(sentenceText(A2.tokens[0]) === "hann sá málið húsið", "the sentence is the same", sentenceText(A2.tokens[0]));
+        ok(A2.start === leaf(0, "málið-máll") && !A2.end, "the joined word is selected", "no");
+        const s1 = all();
+        undo();
+        ok(all() === s0, "undo", all());
+        redo();
+        ok(all() === s1, "redo", all());
+        const refused = (i, x, j, y, why) => {
+            const before = all(), steps = A2.undoStack.length;
+            document.getElementById("messages").textContent = "";
+            press(leaf(i, x), leaf(j, y));
+            const said = document.getElementById("messages").textContent;
+            ok(all() === before && A2.undoStack.length === steps && !A2.dialogOpen && said.includes(why), "refused: " + why, said.slice(0, 300));
+        };
+        refused(1, "kveð$-kveða", 1, "$k-ég", "would leave NP-SBJ empty");
+        refused(1, "þar$-þar", 1, "$s-er", "something between");
+        refused(1, "x$-x", 1, "$i-hinn", "has an index");
+        refused(1, ",$-,", 1, "$q-q", "punctuation label");
+        refused(1, "y@-y", 1, "@i-hinn", "not the two parts");
+        refused(1, "orð-orð", 1, "$q-q", "not the two parts");
+        refused(2, "endir$-endir", 3, "$inn-hinn", "different trees");
+        // in three parts, from another phrase
+        press(leaf(2, "inn$-inn"), leaf(2, "$an$-an"));
+        answer();
+        ok(leaf(2, "innan$-inn") && sentenceText(A2.tokens[2]).startsWith("innanhúss"), "the first two of three parts", all());
+        refused(2, "innan$-inn", 2, "$húss-hús", "would leave NP empty");
+        press(leaf(3, "bók$"), leaf(3, "$in"));
+        ok(leaf(3, "bókin") && !A2.dialogOpen, "words without lemmas are joined at once", all());
         await save();
 """ + TEST[TEST.index("    } catch (e)"):]
 
@@ -99,7 +162,7 @@ def run(src, test, name, port, good):
 
 def main():
     lines = run(SRC, TEST, "1300_x.ver0_8.txt", "8521", ["(IP-SUB-o ", "(VBPI^3^SG gat=gên)", "(P zu@=ze) (P @m=der)"])
-    lines += run(DOLLAR, DOLLAR_TEST, "x.psd", "8522", ["(N-A hús$-hús) (N-A $ið-hinn)"])
+    lines += run(DOLLAR, DOLLAR_TEST, "x.psd", "8522", ["(N-A hús$-hús) (N-A $ið-hinn)", "(N-A málið-máll)", "(P innan$-inn) (NP (N-D $húss-hús))", "(N-N bókin)"])
     print("\n".join(lines))
     fails = sum(x.startswith("FAIL") for x in lines)
     print(f"\n{len(lines) - fails} passed, {fails} failed")

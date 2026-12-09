@@ -1169,9 +1169,17 @@ function editComment(n, c) {
     setTimeout(() => ta.focus(), 0);
 }
 
+// A lemma as typed in a dialog: not empty, and not such that it would be
+// read as part of the word.
+function validLemma(x) {
+    return !!x && !/[\s()]/.test(x) && Model.splitLemma(Model.joinLemma("w", x)).word === "w";
+}
+
+// With one word selected, split it; with the two parts of a split word, join them.
 function splitWord() {
     const n = A2.start;
-    if (!n || A2.end || !Model.isTextLeaf(n)) return refuse("Select one word to split.");
+    if (n && A2.end) return joinWord();
+    if (!n || !Model.isTextLeaf(n)) return refuse("Select one word to split, or the two parts of a split word to join.");
     const lem = Model.splitLemma(n.text);
     const word = lem ? lem.word : n.text;
     const field = (value) => {
@@ -1202,7 +1210,7 @@ function splitWord() {
                 return false;
             }
             const [a, b] = lemmas.map((i) => i.value.trim());
-            if (lem && [a, b].some((x) => !x || /[\s()]/.test(x) || Model.splitLemma(Model.joinLemma("w", x)).word !== "w")) {
+            if (lem && ![a, b].every(validLemma)) {
                 refuse("Give each part a lemma, without spaces or parentheses.");
                 return false;
             }
@@ -1224,6 +1232,71 @@ function splitWord() {
         input.focus();
         input.setSelectionRange(1, 1);
     }, 0);
+}
+
+// The two selected parts of a split word, mál$ $inu, become one word again:
+// where the first part is, with its label. Nothing else may change.
+function joinWord() {
+    const [a, b] = Model.precedes(A2.start, A2.end, tokenIndex) ? [A2.start, A2.end] : [A2.end, A2.start];
+    const tok = Model.tokenOf(a);
+    if (!Model.isTextLeaf(a) || !Model.isTextLeaf(b)) return refuse("Select the two parts of a split word to join them.");
+    if (Model.tokenOf(b) !== tok) return refuse("The two parts are in different trees; merge the trees first.");
+    const mark = splitMarker(tok);
+    const [la, lb] = [a, b].map((n) => Model.splitLemma(n.text));
+    const wa = la ? la.word : a.text;
+    const wb = lb ? lb.word : b.text;
+    if (wa.length < 2 || wb.length < 2 || !wa.endsWith(mark) || !wb.startsWith(mark)) {
+        return refuse("These are not the two parts of a split word, marked as in this file: one" + mark + " " + mark + "two.");
+    }
+    const leaves = Model.leaves(tok);
+    if (leaves.indexOf(b) !== leaves.indexOf(a) + 1) return refuse("There is something between the two parts; they cannot be joined.");
+    if (Model.contentChildren(b.parent).length === 1) {
+        return refuse("The second part is an only daughter: joining would leave " + (b.parent.label || "the tree") + " empty.");
+    }
+    if (Model.getIndex(b)) return refuse("The second part has an index, which would be lost; remove it first.");
+    // the joined word has the first part's label: it must stay a word (or not)
+    const punct = (n) => n.label === "PUNC" || n.label === "LB" || !/\p{L}/u.test(n.label);
+    if (punct(a) && !punct(b)) return refuse("The first part has a punctuation label, which a word cannot have.");
+    const word = wa.slice(0, -1) + wb.slice(1);
+
+    const join = (lemma) => change([a], () => {
+        const sentence = sentenceText(tok);
+        const words = Model.words(tok);
+        const text = lemma === null ? word : Model.joinLemma(word, lemma);
+        words.splice(leaves.filter(Model.isTextLeaf).indexOf(a), 2, text);
+        a.text = text;
+        Model.detach(b);
+        const lem = Model.splitLemma(text);
+        if (Model.words(tok).join(" ") !== words.join(" ") || sentenceText(tok) !== sentence ||
+            (lem ? lem.word : text) !== word) {
+            return refuse("Not done: that would change the text.");
+        }
+    }, { checkText: false }) && select(a);
+
+    if (!la && !lb) return join(null);
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = (la || lb).lemma;
+    input.size = Math.max(20, input.value.length + 4);
+    input.dir = "auto";
+    input.className = "split-lemma";
+    const shown = document.createElement("bdi");
+    shown.textContent = word;
+    const body = document.createElement("div");
+    body.append("The joined word: ", shown, document.createElement("br"), "Its lemma: ", input);
+    dialog("Join split word", body, [
+        ["Join", () => {
+            const lemma = input.value.trim();
+            if (!validLemma(lemma)) {
+                refuse("Give the word a lemma, without spaces or parentheses.");
+                return false;
+            }
+            join(lemma);
+            return true;
+        }],
+        ["Cancel", () => true],
+    ]);
+    setTimeout(() => input.select(), 0);
 }
 
 // --- case ---------------------------------------------------------------
