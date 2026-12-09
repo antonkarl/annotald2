@@ -31,6 +31,7 @@ import time
 import tomllib
 from pathlib import Path
 
+from .files import file_order
 from .psd import Tree, format_tree, is_word_leaf, parse
 
 INDEX = re.compile(r"(?<=[^-=])[-=]\d+$")  # NP-1, NP-OB1-1, IP-MAT=2
@@ -71,7 +72,7 @@ def corpus_files(config: Path) -> list[Path]:
     found = matches(c.get("files", "*.psd"))
     for ex in c.get("exclude", []):
         found -= matches(ex)
-    return sorted(found)
+    return sorted(found, key=file_order)
 
 
 def registered_corpora() -> dict[str, list[Path]]:

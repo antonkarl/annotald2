@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import os
 import platform
 import shutil
@@ -20,6 +21,7 @@ from . import config, errors
 from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manifest_problem, tbs_command,
                      tbs_env)
 from .errors import InputError, read_input, reason, similar
+from .files import expand
 from .query import QueryError, QuerySession, folder_files, has_trees, word_format
 from .server import Document, serve, settings_js
 
@@ -90,11 +92,18 @@ def is_file(p: Path) -> bool:
         return False
 
 
+def there(p: Path) -> bool:
+    try:
+        return p.exists()
+    except OSError:  # Windows: *.psd is no file name
+        return False
+
+
 def with_suffix(p: Path, *suffixes: str) -> Path:
     """The file, or if there is none, the one with a suffix added
     ('sample' for sample.psd)."""
     longer = [Path(str(p) + s) for s in suffixes]
-    return next((x for x in longer if is_file(x)), p) if not p.exists() else p
+    return next((x for x in longer if is_file(x)), p) if not there(p) else p
 
 
 def quoted(query: str) -> str:
@@ -122,11 +131,12 @@ def read_query(arg: str, paths: list[str] | None = None) -> tuple[str, str, Path
             raise InputError(f"{arg} is a folder, not a query: give --query a .pacql file, or the query itself in quotes")
         words = [arg]
         for x in paths or []:
-            if Path(x).expanduser().exists():
+            if there(Path(x).expanduser()):
                 break
             words.append(x)
         if len(words) > 1 and p.suffix.lower() not in QUERY_FILES:
-            rest = " ".join((paths or [])[len(words) - 1:]) or "FILES"
+            files = (paths or [])[len(words) - 1:]
+            rest = " ".join(files) if 0 < len(files) <= 3 else "FILES"
             query = " ".join(words).strip("'\"")
             raise InputError(f"put quotes around the query: --query {quoted(query)} {rest}")
         raise InputError(f"no such query file: {arg}{similar(p, QUERY_FILES)}")
@@ -139,13 +149,15 @@ def find_file(arg: str, query: bool) -> Path:
     """The .psd file an argument names (with --query, also a folder)."""
     given = Path(arg).expanduser()
     p = with_suffix(given, ".psd", ".txt").resolve()
-    if not p.exists():
+    if not there(p):
+        if glob.has_magic(arg):
+            raise InputError(f"no files match {arg}")
         raise InputError(f"no such file{' or folder' if query else ''}: {p}{similar(p, ('.psd', '.txt'))}")
     if query:
         return p
     if p.is_dir():
         try:
-            inside = sorted(p.iterdir())
+            inside = list(p.iterdir())
         except OSError as e:
             raise InputError(f"cannot read the folder {p}: {reason(e)}") from None
         files = [x.name for x in folder_files(inside)]
@@ -261,6 +273,7 @@ def run(argv: list[str] | None = None) -> int:
         except (AttributeError, ValueError):
             pass
 
+    args.paths = expand(args.paths)
     if args.query is not None and not args.query.strip():
         raise InputError("the query is empty (give --query a .pacql file, or the query itself in quotes)")
     if not args.query and len(args.paths) != 1:

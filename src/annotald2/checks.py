@@ -22,6 +22,7 @@ import tomllib
 from pathlib import Path
 
 from .errors import InputError, read_input
+from .files import file_order
 
 
 def find_checks_dir(given: str | None, psd: Path, settings=None) -> Path | None:
@@ -87,7 +88,7 @@ def load_checks(folder: Path, errors: dict[str, str] | None = None) -> list[dict
     """The folder's checks; one that cannot be read is left out, and why goes
     into ``errors`` under its name."""
     out = []
-    for p in sorted(folder.glob("*.pacql")):
+    for p in sorted(folder.glob("*.pacql"), key=file_order):
         try:
             text = read_input(p, "the check")
         except InputError as e:

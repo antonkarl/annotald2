@@ -24,6 +24,7 @@ annotald2 --query QUERY [options] FILES-OR-FOLDERS ...
 
 `.psd` or `.txt` may be left out (`annotald2 mytext`), and so may a query
 file's `.pacql`. A query given on the command line needs quotes around it.
+`*.psd` works on Windows too, where Annotald finds the files itself.
 
 Without `--tbs`, Annotald runs the command in `$ANNOTALD_TBS`, or else
 `tbs` (installed with Treebank Studio). Without Treebank Studio, Annotald works,

@@ -14,6 +14,8 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
 
 - `src/annotald2/psd.py`: the parser and the CorpusSearch-style printer
 - `src/annotald2/server.py`: the local HTTP server, documents and saving
+- `src/annotald2/files.py`: the order of files, the same on every system (sort
+  files with `file_order`, not as paths), and `*.psd` on Windows
 - `src/annotald2/ids.py`: tree IDs
 - `src/annotald2/align.py`: which tree is which after editing, so that saving
   puts texts and comments back in their place

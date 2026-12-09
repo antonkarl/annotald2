@@ -25,6 +25,7 @@ from pathlib import Path
 from . import ids
 from .checks import TbsError, TbsWorker
 from .errors import reason
+from .files import file_order
 from .psd import PsdError, Tree, canon, format_tree, word_count
 from .server import (node_count, page_number, page_starts, render_page, settings_js,
                      tree_json, trees_from_client, word_note)
@@ -70,7 +71,7 @@ def folder_files(files, note=lambda text: None) -> list[Path]:
     """Which of a folder's files are the corpus: the .psd files, or, if there
     are none, the .txt files that hold trees. What is left out that may have
     been meant goes to ``note``."""
-    files = sorted(q for q in files if q.suffix.lower() in (".psd", ".txt") and q.is_file())
+    files = sorted((q for q in files if q.suffix.lower() in (".psd", ".txt") and q.is_file()), key=file_order)
     psd = [q for q in files if q.suffix.lower() == ".psd"]
     txt = [q for q in files if q.suffix.lower() == ".txt"]
     trees = [q for q in txt if has_trees(q)]
@@ -90,6 +91,8 @@ def _names(files: list[Path]) -> str:
 
 
 def psd_files(paths: list[Path], note=lambda text: None) -> list[Path]:
+    """The files to search, in `file_order` however they were given: whether
+    they were typed one by one or come from *.psd cannot be seen."""
     out: list[Path] = []
     for p in paths:
         if p.is_dir():
@@ -98,13 +101,7 @@ def psd_files(paths: list[Path], note=lambda text: None) -> list[Path]:
             out.append(p)
         else:
             raise QueryError(f"no such file or folder: {p}")
-    seen, unique = set(), []
-    for p in out:
-        r = p.resolve()
-        if r not in seen:
-            seen.add(r)
-            unique.append(r)
-    return unique
+    return sorted({p.resolve() for p in out}, key=file_order)
 
 
 def word_format(doc) -> dict[str, str]:

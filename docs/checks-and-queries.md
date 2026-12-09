@@ -72,6 +72,11 @@ itself, with `\n` between lines.
   is also a result says so, and is edited in its own place in the list. The
   key `k` shows and hides the context of the tree you are on (in a settings
   file of your own: `addCommand({ keycode: 75 }, toggleContext)`).
+- The results are in the order of the files, which is the same on every
+  computer, whether you give a folder, `*.psd` or a list of files: folder by
+  folder, then by name, character by character, with capitals before small
+  letters (`Beta`, `Zeta`, `alpha`). The system, its language settings and the
+  order in which you type the files make no difference.
 - Saving writes each tree back into its own file. Files you did not edit
   are not touched. If one of the files cannot be saved, because it changed
   on disk or is locked by another program, the others are, and Annotald says
