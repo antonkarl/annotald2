@@ -49,6 +49,11 @@ class ManualTest(unittest.TestCase):
                    "styleDashTag", "addStyle", "basesAndDashes"):
             self.has(fn)
 
+    def test_key_finder(self):
+        # the box in the settings section that tells a key's code
+        for part in ('id="keybox"', 'id="keyline"', "e.keyCode", "addCommand({ "):
+            self.has(part)
+
     def test_links_inside(self):
         ids = set(re.findall(r'id="([^"]+)"', MANUAL))
         for target in re.findall(r'href="#([^"]+)"', MANUAL):

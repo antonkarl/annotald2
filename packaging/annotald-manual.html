@@ -34,6 +34,11 @@
   table.options td:first-child { width: 30%; }
   .note { color: var(--muted); font-size: 14.5px; }
   .tip { background: var(--surface); border-left: 4px solid var(--accent); padding: 8px 12px; margin: 10px 0; }
+  .keyfinder { background: var(--surface); border: 1px solid var(--edit-border); border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+  .keyfinder input { width: 100%; font: 15px var(--mono); padding: 6px 8px; border: 1px solid var(--edit-border); border-radius: 4px; background: #fff; color: var(--ink); }
+  .keyfinder input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .keyresult { min-height: 1.55em; margin: 8px 0; }
+  .keyresult .warn { color: #8b0000; }
   nav.toc ol { columns: 2; column-gap: 28px; margin: 6px 0 0; }
   nav.toc li { break-inside: avoid; }
   @media (max-width: 640px) {
@@ -314,7 +319,7 @@ you are on, and stays after saving: a save can be taken back by undoing and savi
 <h2 id="keys">5. Keys and the mouse</h2>
 
 <p>The built-in keys, those of the IcePaHC project. A project's settings file can change any of them
-(<a href="#settings-files">section 10.4</a>); <code>example-settings.js</code> in the download is a copy of the
+(<a href="#settings-files">section 10.4</a>, which also <a href="#keycode">finds the code of a key</a>); <code>example-settings.js</code> in the download is a copy of the
 built-in settings to start from.</p>
 
 <h3 id="keys-settings">5.1 Keys from the settings</h3>
@@ -660,14 +665,30 @@ project's.</p>
 
 <h4>Keys</h4>
 <p>Keys are bound in a function <code>customCommands</code>, with the key's code from the browser (65 is <kbd>a</kbd>, 50
-is <kbd>2</kbd>, 191 is <kbd>/</kbd>):</p>
+is <kbd>2</kbd>, 191 is <kbd>/</kbd>; <a href="#keycode">the box below</a> finds any key's code):</p>
 <pre><code>function customCommands() {
     addCommand({ keycode: 87 }, setLabel, ["NP-SBJ", "NP-OB1", "NP-OB2"]); // w
     addCommand({ keycode: 87, shift: true }, setLabel, ["NP-PRD"]);       // W
     addCommand({ keycode: 69, ctrl: true }, toggleExtension, "LFD");      // Ctrl-e
     addCommand({ keycode: 77 }, nextQueryMatch);                          // m
 }</code></pre>
-<p><code>shift</code>, <code>ctrl</code> and <code>alt</code> may be combined. What a key can do:</p>
+<p><code>shift</code>, <code>ctrl</code> and <code>alt</code> may be combined; <code>ctrl</code> is also
+<kbd>Cmd</kbd> on a Mac.</p>
+
+<div class="keyfinder" id="keycode">
+  <p><strong>Find a key's code.</strong> Click in the box and press the key, with <kbd>Shift</kbd>, <kbd>Ctrl</kbd> or
+  <kbd>Alt</kbd> if you like. The line under it is ready to go into <code>customCommands</code>: replace
+  <code>COMMAND</code> with what the key should do (the table below).</p>
+  <input id="keybox" type="text" readonly placeholder="Click here, then press a key" aria-label="Press a key here">
+  <p id="keyresult" class="keyresult" aria-live="polite"></p>
+  <input id="keyline" type="text" readonly aria-label="The addCommand line for this key" hidden>
+</div>
+<p class="note">The code comes from your browser and keyboard layout, so it is what Annotald sees on this computer.
+Letters <kbd>a</kbd>–<kbd>z</kbd> are 65–90 and the digits 48–57 everywhere, but keys such as <kbd>ð</kbd>,
+<kbd>æ</kbd> or <kbd>-</kbd> can have other codes on other layouts and in other browsers: if a project's settings
+are shared, check its keys on each layout used.</p>
+
+<p>What a key can do:</p>
 <table>
 <tr><th>Command</th><th>What it does</th></tr>
 <tr><td><code>setLabel, [labels]</code></td><td>cycle through a list of labels (<a href="#labels">4.4</a>)</td></tr>
@@ -799,5 +820,50 @@ runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else 
 <p class="note">Annotald 2 is free software under the GNU General Public License, version 3 or later. Source code:
 <a href="https://github.com/antonkarl/annotald2">github.com/antonkarl/annotald2</a>.</p>
 </main>
+<script>
+// the key finder of section 10.4: what Annotald's addCommand needs for a key
+// (Annotald matches the browser's keyCode, with Ctrl or Cmd, Shift and Alt)
+(function () {
+  const box = document.getElementById("keybox");
+  const result = document.getElementById("keyresult");
+  const line = document.getElementById("keyline");
+  const MODIFIERS = { 16: "Shift", 17: "Ctrl", 18: "Alt", 91: "Cmd", 92: "Cmd", 93: "Cmd", 224: "Cmd" };
+  const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) return; // Tab leaves the box
+    e.preventDefault();
+    if (MODIFIERS[e.keyCode]) {
+      result.textContent = "Now press a key together with " + MODIFIERS[e.keyCode] + ".";
+      line.hidden = true;
+      return;
+    }
+    const ctrl = e.ctrlKey || e.metaKey;
+    const names = [];
+    if (ctrl) names.push(e.metaKey && !e.ctrlKey ? "Cmd" : "Ctrl");
+    if (e.altKey) names.push("Alt");
+    if (e.shiftKey) names.push("Shift");
+    const name = e.key === " " ? "space" : e.key;
+    const keyName = [...names, name].join("-");
+    box.value = keyName;
+    const spec = ["keycode: " + e.keyCode];
+    if (e.shiftKey) spec.push("shift: true");
+    if (ctrl) spec.push("ctrl: true");
+    if (e.altKey) spec.push("alt: true");
+    let html = esc(keyName) + ": key code <strong>" + e.keyCode + "</strong>";
+    const taken = (ctrl && e.keyCode === 83) || e.keyCode === 27;
+    if (ctrl && e.keyCode === 83) {
+      html += ' <span class="warn">(Annotald saves with this key; it cannot be given another command)</span>';
+    } else if (e.keyCode === 27) {
+      html += ' <span class="warn">(Annotald uses Esc to close menus and boxes; it cannot be given a command)</span>';
+    } else if (ctrl || e.altKey) {
+      html += " (the browser or the system may use this key itself; test it on the page)";
+    }
+    result.innerHTML = html;
+    line.value = "addCommand({ " + spec.join(", ") + " }, COMMAND);  // " + keyName;
+    line.hidden = taken;
+  });
+  line.addEventListener("focus", () => line.select());
+})();
+</script>
 </body>
 </html>
