@@ -1,3 +1,4 @@
 Treebank Studio 1.0.0b1
 exported from commit 4adf6d2bd6612f43dda45888d627bfd7250df3e5 (tag v1.0.0b1) of the Treebank Studio repository,
 by tools/export_core.py there. Change these files there, not here.
+packaging/ from commit 5d3852694371b05cdbfda3f57bddd38c9b5993c3 (the guide and the manual, corrected after the tag).
