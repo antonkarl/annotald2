@@ -141,42 +141,102 @@ def _print_checks(checks, out, examples=2):
 
 
 def _check(args):
-    """Run a folder of checks (PaCQL queries) on .psd files; one line per hit."""
-    from .check import check_text, load_checks
-    from .files import expand, file_order
-    from .manifest import Manifest
+    """Run a folder of checks (PaCQL queries) on files and folders; one line
+    per problem. What can be said of a check from its query alone comes
+    first, once (check.form_hints); what a check's patterns match nothing of
+    in all the files, at the end, on a few thousand trees or more."""
+    from . import filesearch
+    from .check import check_text, form_hints, load_checks
+    from .files import file_order
 
     checks = load_checks(args.checks)
     if not checks:
         sys.exit(f"no .pacql files in {args.checks}")
-    manifest = Manifest.load(args.manifest) if args.manifest else None
-    total, unread = 0, 0
-    # in one order however they were given: whether they were typed one by one
-    # or come from *.psd cannot be seen. Each file once, named as it was given
-    given = {Path(f).resolve(): f for f in reversed(expand(args.files))}
-    files = [given[p] for p in sorted(given, key=file_order)]
+    if args.manifest:
+        from .manifest import Manifest
+        Manifest.load(args.manifest)           # a settings file that cannot be read: say so first
+    # each argument on its own: one that is not there is reported and the
+    # others are checked. Files in one order however they were given
+    found: dict[Path, Path] = {}
+    folders: list[Path] = []
+    not_read: list[Path] = []
+    unread = 0
+    for arg in args.files:
+        try:
+            paths, dirs = filesearch.gather([arg], args.recursive, not_read)
+        except filesearch.FileSearchError as e:
+            print(f"{arg}: not checked: {e}", file=sys.stderr)
+            unread += 1
+            continue
+        if not paths:
+            print(f"{arg}: not checked: no files with trees", file=sys.stderr)
+            unread += 1
+        for f in paths:
+            found.setdefault(f.resolve(), f)
+        folders += dirs
+    files = [found[k] for k in sorted(found, key=file_order)]
+    if not files:
+        sys.exit("no files to check")
+    if not_read and not args.quiet:
+        print(f"note: {filesearch.not_read_note(not_read)}", file=sys.stderr)
+    settings = _files_settings(args, files, folders)
+    manifest = filesearch.manifest_of(settings)
+
+    broken, notes = form_hints([(n, q) for n, _, q in checks], args.checks)
+    for name, err in broken.items():
+        print(f"check {name} failed: {err}", file=sys.stderr)
+    if not args.quiet:
+        for name, said in notes.items():
+            for note in said:
+                print(f"note: check {name}: {note}", file=sys.stderr)
+    run = [(n, q) for n, _, q in checks if n not in broken]
+    desc = {n: d for n, d, _ in checks}
+
+    total = trees = bad_files = 0
+    failed: dict[tuple[str, str], int] = {}
+    nothing: dict[str, list[str]] = {}            # check -> what matches nothing in every file so far
     for f in files:
         try:
-            if glob.has_magic(f) and not os.path.exists(f):
-                raise UserError("no files match")
             text = read_text(f)
-            res = check_text(text, [(n, q) for n, _, q in checks], manifest, base=args.checks)
+            res = check_text(text, run, manifest, base=args.checks, content=True) if run else None
         except UserError as e:                 # the other files are checked all the same
             print(f"{f}: not checked: {str(e).removeprefix('<string>: ')}", file=sys.stderr)
             unread += 1
+            bad_files += 1
             continue
+        if res is None:
+            continue
+        trees += res["trees"]
         for name, err in res["errors"].items():
-            print(f"{f}: check {name} failed: {err}", file=sys.stderr)
-        desc = {n: d for n, d, _ in checks}
-        ids = _tree_ids(text, manifest.id_label if manifest else "ID") if res["hits"] else []
+            if (name, err) not in failed:
+                print(f"{f}: check {name} failed: {err}", file=sys.stderr)
+            failed[(name, err)] = failed.get((name, err), 0) + 1
+        for name, said in res["content"].items():
+            nothing[name] = [n for n in nothing.get(name, said) if n in said]
+        ids = _tree_ids(text, manifest.id_label) if res["hits"] else []
         for h in res["hits"]:
             # always five columns, the ID's empty for a tree without one
             tid = ids[h["tree"]] if h["tree"] < len(ids) else ""
             print(f"{f}\ttree {h['tree'] + 1}\t{tid}\t{h['check']}\t{desc[h['check']]}")
         total += len(res["hits"])
-    print(f"{total} problems in {len(files) - unread} files"
-          + (f"; {unread} not checked (see above)" if unread else ""), file=sys.stderr)
-    sys.exit(1 if total or unread else 0)
+    for (name, _), n in failed.items():
+        if n > 1:
+            print(f"check {name} failed the same way in {n - 1} more files", file=sys.stderr)
+    if not args.quiet and trees >= CONTENT_FROM:
+        # on a few files, a label they lack is no mistake in a check
+        for name, said in nothing.items():
+            for note in said:
+                print(f"note: check {name}: {note}", file=sys.stderr)
+    print(f"{total} problems in {len(files) - bad_files} files"
+          + (f"; {unread} not checked (see above)" if unread else "")
+          + (f"; {len(broken) + len({n for n, _ in failed})} checks failed (see above)" if broken or failed else ""),
+          file=sys.stderr)
+    sys.exit(1 if total or unread or broken or failed else 0)
+
+
+# the notes about patterns that match nothing in the files checked come from
+# this many trees: about one longer text
+CONTENT_FROM = 1000
 
 
 def _tree_ids(text: str, id_label: str) -> list[str]:
@@ -243,10 +303,13 @@ def _query(args):
 
 def _search_files(args):
     """The files after the query, and the folders among them."""
-    from .filesearch import gather
-    paths, folders = gather(args.files, args.recursive)
+    from .filesearch import gather, not_read_note
+    not_read: list[Path] = []
+    paths, folders = gather(args.files, args.recursive, not_read)
     if not paths:
         raise UserError("no files to search")
+    if not_read and not args.quiet:
+        print(f"note: {not_read_note(not_read)}", file=sys.stderr)
     _check_out(args, paths, folders)
     return paths, folders
 
@@ -267,11 +330,11 @@ def _check_out(args, paths, folders=()):
               file=sys.stderr)
 
 
-def _query_files(args, text, paths, folders, dialect, define_files):
-    """tbs query QUERY FILE ...: a search of files that have no index."""
+def _files_settings(args, paths, folders):
+    """How to read files that have no index (tbs query FILES, tbs check):
+    as -m or --like says, else the folder's treebankstudio.toml, else a
+    file's header, else as the files look. Says which unless -q."""
     from . import filesearch
-    from .pacql import PacqlError
-    started = time.perf_counter()        # the time reported is the whole search's
     how = None
     if args.manifest:
         from .manifest import Manifest
@@ -301,6 +364,15 @@ def _query_files(args, text, paths, folders, dialect, define_files):
             how = "guessed from the files; to set it, give --like CORPUS or -m CORPUS.toml"
     if how and not args.quiet:
         print(f"note: reading the files with {filesearch.describe(settings)} ({how})", file=sys.stderr)
+    return settings
+
+
+def _query_files(args, text, paths, folders, dialect, define_files):
+    """tbs query QUERY FILE ...: a search of files that have no index."""
+    from . import filesearch
+    from .pacql import PacqlError
+    started = time.perf_counter()        # the time reported is the whole search's
+    settings = _files_settings(args, paths, folders)
     try:
         search = filesearch.Search(paths, settings, text, dialect, define_files, threads=args.threads,
                                    memory_limit=args.memory_limit, quiet=args.quiet)
@@ -944,10 +1016,22 @@ def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
                    help="no note and no 'N results in T s' on stderr")
     s.set_defaults(func=_query)
 
-    s = sub.add_parser("check", help="run checks (a folder of .pacql files) on .psd files, list the problems")
-    s.add_argument("files", nargs="+", help=".psd files, or patterns such as *.psd")
+    s = sub.add_parser("check", help="run checks (a folder of .pacql files) on files, list the problems",
+                       usage="%(prog)s [options] --checks FOLDER FILE|FOLDER|PATTERN ...")
+    s.add_argument("files", nargs="+", metavar="FILE",
+                   help="files, folders or patterns (somefolder/*.psd) to check: a folder is read as "
+                        "'corpus add' reads one")
     s.add_argument("--checks", required=True, help="folder of .pacql files, one check each")
-    s.add_argument("-m", "--manifest", help="the corpus manifest, for its format settings (punctuation, CODE, lemmas)")
+    s.add_argument("--recursive", action="store_true",
+                   help="read the files in all subfolders of a folder, however deep")
+    s.add_argument("--like", metavar="CORPUS",
+                   help="read the files as this indexed corpus is read (punctuation, CODE, lemmas); "
+                        "default: as the folder's treebankstudio.toml or the header of a file written by "
+                        "tbs query says, else as the files look")
+    s.add_argument("-m", "--manifest", help="read the files as this corpus description (.toml) says "
+                                            "(tbs info CORPUS shows its settings file)")
+    s.add_argument("-q", "--quiet", action="store_true",
+                   help="leave out the notes (how the files are read, what the checks' patterns match)")
     s.set_defaults(func=_check)
 
     s = sub.add_parser("check-server", help="answer check requests from an annotation tool (JSON lines on stdin/stdout)")

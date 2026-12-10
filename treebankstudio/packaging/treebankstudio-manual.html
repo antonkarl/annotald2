@@ -542,8 +542,9 @@ tbs query objects.pacql 'corpora/icepahc/1[0-4]*.psd'
 tbs query objects.pacql found.psd</code></pre>
 <pre><code><span class="out">note: reading the files with lemmas: word-lemma; punctuation: " , - . : ; LB; ID label: ID (as ~/corpora/icepahc/treebankstudio.toml says)
 7496 results in 4.64 s</span></code></pre>
-<p>A folder is read as <code>corpus add</code> reads one (<a href="#add-which">2.1</a>); <code>--recursive</code>
-reads all its subfolders. The output is the same as for a corpus you added, except that the header lists the
+<p>A folder is read as <code>corpus add</code> reads one (<a href="#add-which">2.1</a>), and a note names the
+subfolders with trees that are left out because they are below a folder that has trees itself, such as older
+versions. <code>--recursive</code> reads all subfolders. The output is the same as for a corpus you added, except that the header lists the
 files.</p>
 <p><strong>How the files are read</strong> matters as much as for an added corpus (punctuation, lemmas), so
 Treebank Studio takes the first of these that it finds, and the note on the first line says which:</p>
@@ -636,13 +637,17 @@ IP.* idoms [2]NP-SBJ.*
 <code>@</code> marks the node that Annotald frames.) A query that works in a search works as a check. Only the
 checks directly in the folder run, not those in subfolders.</p>
 <p>The checks run over files from the terminal:</p>
-<pre><code>tbs check --checks my-checks/ -m treebankstudio.toml psd/*.psd</code></pre>
+<pre><code>tbs check --checks my-checks/ -m treebankstudio.toml psd/</code></pre>
 <ul>
   <li><code>--checks my-checks/</code>: the folder of checks;</li>
   <li><code>-m treebankstudio.toml</code>: the corpus's settings, so that the files are read as when searching.
   <code>tbs info ID</code> says where a corpus's settings file is (its <code>settings</code> line,
-  <a href="#list">section 5</a>). That is also the file for a copy of the corpus you are editing;</li>
-  <li>then the files to check.</li>
+  <a href="#list">section 5</a>). That is also the file for a copy of the corpus you are editing. Without
+  <code>-m</code>, the files are read as for <code>tbs query</code> on files: <code>--like ID</code>, the folder's
+  <code>treebankstudio.toml</code>, or as the files look (<a href="#query-files">7.2</a>), and a note says which;</li>
+  <li>then what to check: files, folders or patterns (<code>'psd/1[0-4]*.psd'</code>), as for <code>tbs
+  query</code>. A folder is read as <code>corpus add</code> reads one, and <code>--recursive</code> reads all its
+  subfolders.</li>
 </ul>
 <p>It prints one line per problem, with five columns separated by tabs: the file, the tree's number in the file,
 the tree's ID (empty for a tree without one), the check's name and what it says (its <code>#</code> line). Then it
@@ -650,7 +655,21 @@ prints how many problems it found:</p>
 <pre><code><span class="out">sample.psd	tree 5	SAMPLE,1.5	missing-subject	Clause with a finite verb but no subject
 sample.psd	tree 3	SAMPLE,1.3	two-subjects	Two subjects in one clause
 2 problems in 1 files</span></code></pre>
-<p>The lines can be pasted into a spreadsheet as they are.</p>
+<p>The lines can be pasted into a spreadsheet as they are. The exit status is 1 if there are problems, files
+that could not be checked, or checks that failed.</p>
+<p><strong>What it says about the checks themselves</strong> (on the screen only, not with the problems):</p>
+<ul>
+  <li><strong>A check that can never find anything</strong> as written fails, once: a trace written as a node,
+  as in CorpusSearch (<code>NP-OB1.* idoms \*T\*.*</code>). Empty categories are found from the node above
+  them, with <code>idomsempty</code>: <code>NP-OB1.* idomsempty *T*</code>.</li>
+  <li><strong>Notes about the query</strong>, before the problems: CorpusSearch's <code>*</code>, which in a
+  pattern repeats the character before it (<code>NP-SBJ*</code> is <code>NP-SBJ</code>, <code>NP-SBJJ</code>,
+  …; CorpusSearch's meaning is <code>NP-SBJ.*</code>).</li>
+  <li><strong>Notes about the files</strong>, after the problems: a pattern that matches nothing in any of the
+  files checked ("'CP-QUE.*' matches no label in these files"). Only from about a thousand trees up, since a
+  few files may simply lack a label.</li>
+</ul>
+<p><code>-q</code> leaves out the notes.</p>
 <p>These are the same checks Annotald runs while you annotate (the <code>checks</code> folder named in a project's
 <code>annotald.toml</code>).</p>
 
@@ -786,11 +805,14 @@ sample.psd	tree 3	SAMPLE,1.3	two-subjects	Two subjects in one clause
 <tr><td><code>-q, --quiet</code></td><td>no note and no &#x27;N results in T s&#x27; on stderr</td></tr>
 </table>
 <h3 id="opt-check"><code>tbs check</code></h3>
-<p>Run checks (a folder of .pacql files) on .psd files, list the problems.</p>
+<p>Run checks (a folder of .pacql files) on files, list the problems.</p>
 <table class="options">
-<tr><td><code>FILES</code></td><td>.psd files, or patterns such as *.psd</td></tr>
+<tr><td><code>FILE</code></td><td>files, folders or patterns (somefolder/*.psd) to check: a folder is read as &#x27;corpus add&#x27; reads one</td></tr>
 <tr><td><code>--checks CHECKS</code></td><td>folder of .pacql files, one check each</td></tr>
-<tr><td><code>-m, --manifest MANIFEST</code></td><td>the corpus manifest, for its format settings (punctuation, CODE, lemmas)</td></tr>
+<tr><td><code>--recursive</code></td><td>read the files in all subfolders of a folder, however deep</td></tr>
+<tr><td><code>--like CORPUS</code></td><td>read the files as this indexed corpus is read (punctuation, CODE, lemmas); default: as the folder&#x27;s treebankstudio.toml or the header of a file written by tbs query says, else as the files look</td></tr>
+<tr><td><code>-m, --manifest MANIFEST</code></td><td>read the files as this corpus description (.toml) says (tbs info CORPUS shows its settings file)</td></tr>
+<tr><td><code>-q, --quiet</code></td><td>leave out the notes (how the files are read, what the checks&#x27; patterns match)</td></tr>
 </table>
 <h3 id="opt-clean"><code>tbs clean</code></h3>
 <p>Delete temporary files left by killed or interrupted runs.</p>

@@ -31,33 +31,18 @@
 <body>
 <main>
 <h1>Treebank Studio on your computer</h1>
-<p class="sub">Treebank Studio {TBS_VERSION}<span class="with-annotald">, installed with Annotald {ANNOTALD_VERSION}</span></p>
+<p class="sub">Treebank Studio {TBS_VERSION}, installed with Annotald {ANNOTALD_VERSION}</p>
 
 <p>Treebank Studio searches Penn-style parsed corpora (<code>.psd</code> files) with PaCQL, the query language of
 <a href="https://treebankstudio.org">treebankstudio.org</a>. This version runs on your own computer: it reads your
-corpora where they are, and works without a network.<span class="with-annotald"> Annotald uses it for checks and
+corpora where they are, and works without a network. Annotald uses it for checks and
 queries; you can also search whole corpora with it, as below. The installer of this download installs it (see
-<code>annotald-guide.html</code>).</span> It has two commands, <code>treebankstudio</code> and the short
-<code>tbs</code>.</p>
+<code>annotald-guide.html</code>). It has two commands, <code>treebankstudio</code> and the short
+<code>tbs</code>, typed in a terminal: Terminal on macOS, a terminal window on Linux, PowerShell on Windows
+(the commands below are the same in all three).</p>
 <p>This guide gets you started. <a href="treebankstudio-manual.html">The manual</a>
 (<code>treebankstudio-manual.html</code>, next to this file) explains every command, the settings files and
 searching from the terminal.</p>
-
-<div class="standalone">
-<h2>Install</h2>
-<p>In a terminal, in the folder with this guide, <code>install.sh</code> and the <code>.whl</code> file:</p>
-<pre><code>sh install.sh</code></pre>
-<p>This installs uv (a small installer for Python programs) if you do not have it yet, then Treebank Studio with
-its own copy of Python. Open a new terminal afterwards; <code>treebankstudio --help</code> lists the commands.</p>
-<p><strong>Update:</strong> run <code>sh install.sh</code> with the new <code>.whl</code> file; your corpora stay.
-If the new version needs your indexes rebuilt, it asks when you start it or run a query.
-<strong>Uninstall:</strong> <code>uv tool uninstall treebankstudio</code>, and delete Treebank Studio's folder
-(<a href="#where">below</a>) to delete the indexes too.</p>
-<p><strong>IcePaHC is included</strong>, ready to add: <code>icepahc-2024.03.zip</code> holds the Icelandic Parsed
-Historical Corpus (version 2024.03, CC BY 4.0) with its settings.</p>
-<pre><code>unzip icepahc-2024.03.zip
-treebankstudio corpus add icepahc-2024.03</code></pre>
-</div>
 
 <h2>Add a corpus</h2>
 <p>A corpus is a folder of <code>.psd</code> files:</p>
@@ -104,8 +89,8 @@ the number; <code>-o results.psd</code> writes them to a file, which you can sea
 <p>When trees are corrected, files added, or <code>texts.tsv</code> or <code>treebankstudio.toml</code> edited:</p>
 <pre><code>treebankstudio corpus reindex mycorpus
 treebankstudio corpus reindex all</code></pre>
-<p>A running Treebank Studio picks up the rebuilt index by itself.<span class="with-annotald"> (Annotald's checks and
-query mode read the files directly, so they never need this.)</span></p>
+<p>A running Treebank Studio picks up the rebuilt index by itself. (Annotald's checks and
+query mode read the files directly, so they never need this.)</p>
 
 <h2>Your corpora</h2>
 <pre><code>treebankstudio corpus list                      # your corpora

@@ -1670,6 +1670,43 @@ def _empty_hint(pattern: str) -> str:
             f"'NP.* idomsempty {kind}'{short}")
 
 
+def check_form(q: Query, dialect: Dialect = DEFAULT):
+    """Mistakes seen in the query itself, whatever the trees: a node whose
+    pattern is an empty category ('NP-OB1.* idoms \\*T\\*.*', as one writes
+    a trace in CorpusSearch). No label has a '*' in it (none in any corpus
+    on the site, 10 December 2026), so the line could never hold; in a
+    check on a few trees that would go unnoticed. In a search,
+    _check_words_as_labels usually says it first, with an example."""
+    exprs = q.main + [e for es in q.blocks.values() for e in es] + [e for b in q.none for e in b]
+    for e in exprs:
+        if e.op in EXISTS and not e.marked:
+            continue
+        names = [e.a, e.b] if e.op in BINARY else [e.a]
+        for name in names:
+            if name in q.kinds and name not in q.implicit and not e.marked:
+                continue
+            pattern = label_pattern(name, dialect)
+            pattern = pattern[1:] if dialect.label_negation and pattern.startswith("!") else pattern
+            kind = _typed_kind(pattern)
+            if not kind or kind == "0":
+                continue
+            other = e.a if name == e.b and e.op in BINARY else "NP.*"
+            short = f" (or without the stars: '{other} idomsempty {kind[1:-1]}')" if len(kind) > 2 else ""
+            raise PacqlError(f"'{name}' is written as an empty category ({kind}), which is not a node: "
+                             f"nodes are found by their labels. Name the node above it and use idomsempty, "
+                             f"e.g. '{other} idomsempty {kind}'{short}", e.line)
+
+
+def form_notes(q: Query, dialect: Dialect = DEFAULT) -> list[str]:
+    """The notes of query_notes that hold whatever the trees: former
+    relation names, definitions, CorpusSearch's '*' (without what it
+    matches), logic values that can never hold."""
+    if dialect.legacy:
+        return []
+    return (list(q.rename_notes) + list(q.define_notes) + unmatched_notes(None, q, dialect, limit=None)
+            + define_notes(q) + list(q.logic_notes))
+
+
 def _check_words_as_labels(corpus: Corpus, q: Query, dialect: Dialect):
     """A node in a relation is found by its label. A pattern that matches no
     label but does match words, such as '\\*T\\*.*' (a trace, as one writes
@@ -1678,11 +1715,11 @@ def _check_words_as_labels(corpus: Corpus, q: Query, dialect: Dialect):
     an empty category is matched on the node right above it."""
     exprs = q.main + [e for es in q.blocks.values() for e in es] + [e for b in q.none for e in b]
     for e in exprs:
-        if e.op in EXISTS:
+        if e.op in EXISTS and not e.marked:
             continue
         names = [e.a, e.b] if e.op in BINARY else [e.a]
         for name in names:
-            if name in q.kinds and name not in q.implicit:
+            if name in q.kinds and name not in q.implicit and not e.marked:
                 continue
             pattern = label_pattern(name, dialect)
             if corpus.label_ids(pattern, dialect):
@@ -1714,13 +1751,21 @@ def _check_words_as_labels(corpus: Corpus, q: Query, dialect: Dialect):
                              e.line)
 
 
-def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit: int | None = 3) -> list[str]:
+def unmatched_notes(corpus: Corpus | None, q: Query, dialect: Dialect = DEFAULT, limit: int | None = 3,
+                    where_found: str = "in this corpus", stars: bool = True,
+                    starred_out: list | None = None) -> list[str]:
     """Sentences about patterns that match nothing in this corpus (a typo,
     or a label another corpus has), for a notice under the query box. A
     positive line with one never holds, which shows as few or no results;
     a negated line, a '!' pattern or a none: block with one holds for
     everything, which does not show at all, so a typo there would go
-    unnoticed. Not in the 2015 dialect."""
+    unnoticed. Not in the 2015 dialect.
+
+    Last, one note about patterns with CorpusSearch's '*' that match
+    something (``stars``: False leaves it out). ``corpus`` None: only that
+    note, judged by the query alone (form_notes). ``where_found``: how
+    the notes name what was searched. ``starred_out``: a list that gets
+    (pattern, what it matches or None, kind, pattern meant) for that note."""
     if dialect.legacy:
         return []
     lines = q.text.splitlines()
@@ -1728,7 +1773,9 @@ def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit:
     def written(e):
         return lines[e.line - 1].strip() if e.line and e.line <= len(lines) else ""
 
-    stars: list[str] = []          # patterns with CorpusSearch's '*' that do match something
+    # patterns with CorpusSearch's '*' that do match something: (pattern,
+    # what it matches, "label"/"word"/"lemma", the pattern meant)
+    starred: list[tuple[str, list[str] | None, str, str]] = []
     star_seen = set()
 
     def star_note(pattern, ids, names, what, word=False):
@@ -1736,18 +1783,17 @@ def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit:
         if suggestion is None or pattern in star_seen:
             return
         star_seen.add(pattern)
-        shown = sorted(names[i] or "(none: the tree's outer bracket)" for i in ids)
-        some = ", ".join(shown[:5]) + (", ..." if len(shown) > 5 else "")
-        stars.append(f"'{pattern}' is a regular expression, where * repeats the character before it, "
-                     f"so here it matches the {what}{'s' if len(shown) > 1 else ''} {some}. "
-                     f"For CorpusSearch's {pattern}, write "
-                     f"{suggestion}.")
+        shown = None if ids is None else sorted(names[i] or "(none: the tree's outer bracket)" for i in ids)
+        starred.append((pattern, shown, what, suggestion))
 
     def label_none(name):
         """(the positive pattern, whether written with '!') if it matches no label."""
         pattern = label_pattern(name, dialect)
         neg = dialect.label_negation and pattern.startswith("!")
         pattern = pattern[1:] if neg else pattern
+        if corpus is None:
+            star_note(pattern, None, None, "label")
+            return None
         try:
             ids = corpus.label_ids(pattern, dialect)
         except PacqlError:
@@ -1759,6 +1805,9 @@ def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit:
 
     def word_none(pattern, lemma=False, nocase=False, tokens=False):
         neg, rest = negated_word(pattern, dialect)
+        if corpus is None:
+            star_note(rest, None, None, "lemma" if lemma else "word", word=True)
+            return None
         vocab = corpus.lemma_ids if lemma else corpus.token_ids if tokens else corpus.word_ids
         try:
             ids = vocab(rest, dialect, nocase)
@@ -1795,16 +1844,16 @@ def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit:
         line = f"line {e.line} ({written(e)})" if e.line else "a line"
         before = len(notes)
         if neg:
-            notes.append(f"'{pattern}' matches no {what} in this corpus, so '!{pattern}' on {line} "
+            notes.append(f"'{pattern}' matches no {what} {where_found}, so '!{pattern}' on {line} "
                          f"matches every {what}.")
         elif where[0] == "none":
-            notes.append(f"'{pattern}' matches no {what} in this corpus, so {line} never holds, and "
+            notes.append(f"'{pattern}' matches no {what} {where_found}, so {line} never holds, and "
                          "its none: block rules out nothing.")
         elif e.negated:
-            notes.append(f"'{pattern}' matches no {what} in this corpus, so {line} holds every time "
+            notes.append(f"'{pattern}' matches no {what} {where_found}, so {line} holds every time "
                          "it is tested.")
         else:
-            notes.append(f"'{pattern}' matches no {what} in this corpus, so {line} never holds.")
+            notes.append(f"'{pattern}' matches no {what} {where_found}, so {line} never holds.")
         if len(notes) > before:
             notes[-1] += hint(pattern, what)
 
@@ -1859,7 +1908,7 @@ def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit:
                     if found:
                         note(e, found, "lemma" if "lemma" in e.op else "word", where)
         for name in names:
-            if name in q.kinds and name not in q.implicit:
+            if name in q.kinds and name not in q.implicit and e.op != "labelexists":
                 continue                    # its exists line is checked
             found = label_none(name)
             if not found:
@@ -1889,7 +1938,35 @@ def unmatched_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit:
                 check(e, bound, ("main",))      # a negated line in a block: as anywhere
             else:
                 check(e, bound, ("none",))
-    return (notes + stars)[:limit]
+    # in the order written (a node marked with '@' has its labelexists line first)
+    starred.sort(key=lambda x: (q.text.find(x[0]) % (len(q.text) + 1)))
+    if starred_out is not None:
+        starred_out.extend(starred)
+    return (notes + ([star_sentence(starred)] if stars and starred else []))[:limit]
+
+
+def star_sentence(starred: list[tuple[str, list[str] | None, str, str]]) -> str:
+    """One note about the patterns written with CorpusSearch's '*' (see
+    unmatched_notes): what they match here, if known, and what to write."""
+    if len(starred) == 1:
+        pattern, shown, what, suggestion = starred[0]
+        if shown is None:
+            return (f"'{pattern}' is a regular expression, where * repeats the character before it. "
+                    f"For CorpusSearch's {pattern}, write {suggestion}.")
+        some = ", ".join(shown[:5]) + (", ..." if len(shown) > 5 else "")
+        return (f"'{pattern}' is a regular expression, where * repeats the character before it, "
+                f"so here it matches the {what}{'s' if len(shown) > 1 else ''} {some}. "
+                f"For CorpusSearch's {pattern}, write {suggestion}.")
+    names = _names_list([p for p, *_ in starred])
+    known = [x for _, shown, _, _ in starred if shown is not None for x in shown]
+    here = ""
+    if known:
+        known = list(dict.fromkeys(known))
+        listed = (", ".join(known[:8]) + ", ...") if len(known) > 8 else \
+            ", ".join(known[:-1]) + " and " + known[-1] if len(known) > 1 else known[0]
+        here = ", so here they match only " + listed
+    return (f"{names} are regular expressions, where * repeats the character before it{here}. "
+            f"For CorpusSearch's meaning, write {', '.join(s for *_, s in starred)}.")
 
 
 def _names_list(names: list[str]) -> str:
@@ -2008,6 +2085,8 @@ def compile_query(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = Fal
     if not dialect.legacy and corpus.HINTS:
         _check_star_names(corpus, q, dialect)
         _check_words_as_labels(corpus, q, dialect)
+    if not dialect.legacy:
+        check_form(q, dialect)
     output_nodes = {n for names in q.node_meta.values() for n in names}
     where_trees = corpus.where_sql(q.where, "n0.tree_id") if q.where else None
     plans = [compile_subquery(corpus, sq, dialect, output_nodes, ranged=ranged, where_trees=where_trees)

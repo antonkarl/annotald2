@@ -278,6 +278,17 @@ CANONICAL = {alias: name for name, aliases in ALIASES.items() for alias in alias
 # find, and "closest" was too near domslocal, which means something else).
 # They still work, with a notice under the query box; not listed among the
 # aliases. Could later become an error that names the new one.
+def _nearest_relation(op: str) -> str:
+    """': did you mean 'idoms'?' for a misspelled relation ('idom', 'iDom',
+    'prcedes'), or ''. Aliases count, but the name suggested is the
+    canonical one."""
+    import difflib
+    names = {r: r for r in BINARY | UNARY}
+    names.update({alias.lower(): r for r, aliases in ALIASES.items() for alias in aliases})
+    close = difflib.get_close_matches(op.lower(), list(names), n=1, cutoff=0.75)
+    return f": did you mean '{names[close[0]]}'?" if close else ""
+
+
 RENAMED = {old: new for new, olds in {
     "domslowest": ["domsclosest", "DomsClosest", "domsClosest"],
     "domsstringlowest": ["domsstringclosest", "DomsStringClosest", "domsStringClosest"],
@@ -513,6 +524,9 @@ class Expr:
     # the words; no node is bound (so none has to differ from the others).
     # Also every inid line
     tree_only: bool = False
+    # the labelexists line added for a node marked with '@' (_anchor_first),
+    # not written: the node's pattern is judged as in the line it came from
+    marked: bool = field(default=False, compare=False)
 
 
 def string_text(e: Expr) -> str:
@@ -1279,7 +1293,7 @@ def _anchor_first(main: list[Expr], name: str, line: int) -> list[Expr]:
                 and e.a == name), None)
     if own is not None:
         return [own] + [e for e in main if e is not own]
-    return [Expr("labelexists", name, name, False, line)] + main
+    return [Expr("labelexists", name, name, False, line, marked=True)] + main
 
 
 def _expr_no_anchor(line: str, n: int, where: str, dialect: Dialect) -> Expr:
@@ -1521,16 +1535,20 @@ def _read_expr(line: str, n: int) -> Expr:
         string = "domslemmastring" if "lemma" in chunks[1] else "domsstring"
         raise PacqlError(f"{chunks[1]} takes one word; for several in a row use {string}: "
                          f"'{chunks[0]} {string} {' '.join(chunks[2:])}'", n)
+    if len(chunks) == 1:
+        node = chunks[0]
+        raise PacqlError(f"expected 'A relation B', got {line!r}: a node on its own is written "
+                         f"'{node} labelexists'", n)
     if len(chunks) != 3:
         raise PacqlError(f"expected 'A relation B', got {line!r}", n)
     a, op, b = chunks
     negated = op.startswith("!")
     if negated:
         op = op[1:]
-        if op not in NEGATABLE:
-            raise PacqlError(f"{op!r} cannot be negated", n)
     if op not in BINARY | UNARY:
-        raise PacqlError(f"unknown relation {op!r}", n)
+        raise PacqlError(f"unknown relation {op!r}{_nearest_relation(op)}", n)
+    if negated and op not in NEGATABLE:
+        raise PacqlError(f"{op!r} cannot be negated", n)
     for x in (a, b):
         plain = re.sub(r"\\.", "", x)          # '\(' is a literal parenthesis
         if plain.count("(") != plain.count(")"):

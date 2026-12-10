@@ -55,10 +55,14 @@ class FileSearchError(UserError):
 
 # --- Which files --------------------------------------------------------------
 
-def gather(args: list[str], recursive: bool = False) -> tuple[list[Path], list[Path]]:
+def gather(args: list[str], recursive: bool = False,
+           not_read: list[Path] | None = None) -> tuple[list[Path], list[Path]]:
     """(the files, in file_order and each once; the folders given). A folder
     gives its files with trees as `corpus add` finds them; a file is taken
-    as it is, whatever its name (CorpusSearch's .out files too)."""
+    as it is, whatever its name (CorpusSearch's .out files too).
+    ``not_read`` gets the folders with trees that are left out: below a
+    folder that has trees itself (older versions, drafts), as `corpus add`
+    leaves them; --recursive reads them."""
     from .local import LocalError, find_files
     found: dict[Path, Path] = {}
     folders = []
@@ -68,6 +72,9 @@ def gather(args: list[str], recursive: bool = False) -> tuple[list[Path], list[P
             folders.append(p.resolve())
             try:
                 per_folder = find_files(p, recursive)[0]
+                if not recursive and not_read is not None:
+                    every = find_files(p, True)[0]
+                    not_read.extend(d for d in sorted(every, key=file_order) if d not in per_folder)
             except LocalError as e:
                 raise FileSearchError(str(e)) from None
             for files in per_folder.values():
@@ -80,6 +87,25 @@ def gather(args: list[str], recursive: bool = False) -> tuple[list[Path], list[P
         else:
             raise FileSearchError(f"no such file or folder: {arg}")
     return [found[k] for k in sorted(found, key=file_order)], folders
+
+
+def not_read_note(folders: list[Path]) -> str:
+    """The note about the folders gather left out."""
+    shown = ", ".join(str(f) for f in folders[:5]) + (f" and {len(folders) - 5} more" if len(folders) > 5 else "")
+    one = len(folders) == 1
+    return (f"not read: {shown} ({'a folder' if one else 'folders'} with trees below one that has trees "
+            f"itself, such as older versions; --recursive reads {'it' if one else 'them'})")
+
+
+def manifest_of(settings: dict):
+    """A Manifest that reads files as ``settings`` say (for check.py)."""
+    from .manifest import Manifest
+    s = settings
+    return Manifest(path=Path("files.toml"), id="files", name="files", version="", license="", files_glob="",
+                    lemma_separator=s["lemma_separator"], split_word_marker=s["split_word_marker"],
+                    id_label=s["id_label"], skip_root_labels=s["skip_root_labels"],
+                    punctuation_labels=s["punctuation_labels"], code_labels=s["code_labels"],
+                    ignore_labels=s["ignore_labels"])
 
 
 def file_names(paths: list[Path]) -> list[str]:
