@@ -99,8 +99,10 @@ class FilesTest(Base):
         self.write("c/sub/b.TXT", PLAIN)
         self.write("c/readme.txt", "Notes (with brackets)\n")
         notes = []
-        self.assertEqual([p.name for p in psd_files([self.dir / "c"], notes.append)], ["a.txt", "b.TXT"])
-        self.assertIn("readme.txt", notes[0])
+        self.assertEqual([p.name for p in psd_files([self.dir / "c"], notes.append)], ["a.txt"])
+        self.assertIn("sub", notes[0])  # below a folder with trees
+        self.assertIn("readme.txt", notes[1])
+        self.assertEqual([p.name for p in psd_files([self.dir / "c"], recursive=True)], ["a.txt", "b.TXT"])
 
     def test_psd_files_go_first(self):
         self.write("c/a.txt", EQUALS)

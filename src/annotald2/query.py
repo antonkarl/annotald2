@@ -67,36 +67,87 @@ def has_trees(path: Path) -> bool:
     return bool(_WRAPPED.search(text) or _BARE.match(text))
 
 
-def folder_files(files, note=lambda text: None) -> list[Path]:
-    """Which of a folder's files are the corpus: the .psd files, or, if there
-    are none, the .txt files that hold trees. What is left out that may have
-    been meant goes to ``note``."""
-    files = sorted((q for q in files if q.suffix.lower() in (".psd", ".txt") and q.is_file()), key=file_order)
-    psd = [q for q in files if q.suffix.lower() == ".psd"]
-    txt = [q for q in files if q.suffix.lower() == ".txt"]
-    trees = [q for q in txt if has_trees(q)]
-    if psd:
+def tree_files(folder: Path, suffix: str) -> list[Path]:
+    """The files with trees directly in a folder: every .psd file, or the .txt
+    files that hold trees (capitals in the ending count too)."""
+    try:
+        found = sorted((p for p in folder.iterdir() if p.suffix.lower() == suffix and p.is_file()), key=file_order)
+    except OSError:
+        return []
+    return found if suffix == ".psd" else [p for p in found if has_trees(p)]
+
+
+def own_files(folder: Path) -> list[Path]:
+    """The files with trees directly in a folder: its .psd files, or, if it has
+    none, its .txt files with trees."""
+    return tree_files(folder, ".psd") or tree_files(folder, ".txt")
+
+
+def _tree_folders(folder: Path, suffix: str, nested: bool = False, seen: set | None = None):
+    """(folder, its files with trees, whether a folder above it has trees
+    too), for the folder and every folder below it. Hidden folders are left
+    out, and a link back up is followed once."""
+    seen = set() if seen is None else seen
+    real = folder.resolve()
+    if real in seen:
+        return
+    seen.add(real)
+    files = tree_files(folder, suffix)
+    if files:
+        yield folder, files, nested
+    try:
+        below = sorted((d for d in folder.iterdir() if d.is_dir() and not d.name.startswith(".")), key=file_order)
+    except OSError:
+        return
+    for d in below:
+        yield from _tree_folders(d, suffix, nested or bool(files), seen)
+
+
+def folder_files(folder: Path, note=lambda text: None, recursive: bool = False) -> list[Path]:
+    """Which files of a folder are searched, by Treebank Studio's rule: the
+    files with trees in the folder itself; if it has none, those in its
+    subfolders, down to the first folder with trees in each branch and not
+    below it (older versions, drafts). `recursive`: in every folder below.
+    .psd files, or, if there are none, .txt files with trees. What is left out
+    that may have been meant goes to ``note``."""
+    suffix = next((x for x in (".psd", ".txt") if tree_files(folder, x)), None)
+    found = []
+    for x in [suffix] if suffix else [".psd", ".txt"]:
+        found = list(_tree_folders(folder, x))
+        if found:
+            suffix = x
+            break
+    used = [(d, files) for d, files, nested in found if recursive or not nested]
+    below = [d for d, files, nested in found if nested and not recursive]
+    if below:
+        note(f"Left out, since they are below folders with trees ({len(below)}; --recursive searches them too): "
+             + _names(below, folder))
+    out = [p for d, files in used for p in files]
+    if suffix == ".psd":
+        trees = [p for d, files in used for p in tree_files(d, ".txt")]
         if trees:
-            note(f"Using the {len(psd)} .psd files; {len(trees)} .txt files with trees are left out "
+            note(f"Using the {len(out)} .psd files; {len(trees)} .txt files with trees are left out "
                  f"(name them to use them too): {_names(trees)}")
-        return psd
-    other = [q for q in txt if q not in trees]
-    if trees and other:
-        note(f"Left out, since there are no trees in them: {_names(other)}")
-    return trees
+    elif suffix == ".txt":
+        other = [p for d, files in used for p in sorted(d.iterdir(), key=file_order)
+                 if p.suffix.lower() == ".txt" and p.is_file() and p not in files]
+        if other:
+            note(f"Left out, since there are no trees in them: {_names(other)}")
+    return out
 
 
-def _names(files: list[Path]) -> str:
-    return ", ".join(q.name for q in files[:5]) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
+def _names(files: list[Path], root: Path | None = None) -> str:
+    shown = [(q.relative_to(root).as_posix() if root else q.name) for q in files[:5]]
+    return ", ".join(shown) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
 
 
-def psd_files(paths: list[Path], note=lambda text: None) -> list[Path]:
+def psd_files(paths: list[Path], note=lambda text: None, recursive: bool = False) -> list[Path]:
     """The files to search, in `file_order` however they were given: whether
     they were typed one by one or come from *.psd cannot be seen."""
     out: list[Path] = []
     for p in paths:
         if p.is_dir():
-            out.extend(folder_files(p.rglob("*"), note))
+            out.extend(folder_files(p, note, recursive))
         elif p.is_file():
             out.append(p)
         else:
@@ -119,7 +170,8 @@ def word_format(doc) -> dict[str, str]:
 class QuerySession:
     def __init__(self, name: str, query: str, paths: list[Path], settings_path: Path | None,
                  worker: TbsWorker, renumber: bool = True, progress=print, base: Path | None = None,
-                 lemma_given: str | None = None, show_lemmas: bool = False, marker_given: str | None = None):
+                 lemma_given: str | None = None, show_lemmas: bool = False, marker_given: str | None = None,
+                 recursive: bool = False):
         self.name = name
         self.query = query
         self.base = base or Path.cwd()  # where 'define: FILE' is read from
@@ -132,7 +184,7 @@ class QuerySession:
         self.lemma_given = lemma_given
         self.marker_given = marker_given
         self.lock = threading.Lock()
-        files = psd_files(paths, progress)
+        files = psd_files(paths, progress, recursive)
         if not files:
             raise QueryError("no .psd files, or .txt files with trees, in " + ", ".join(map(str, paths)))
         self.docs: list[SearchedFile] = []

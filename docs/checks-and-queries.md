@@ -58,8 +58,11 @@ annotald2 --query checks/missing-subject.pacql texts/
 annotald2 --query 'IP-SUB idoms @NP-SBJ\nNP-SBJ idoms PRO' texts/ more-texts/
 ```
 
-Annotald searches all `.psd` files in the folders (or files) you give and
-opens only the trees with a match. The query is a `.pacql` file or the query
+Annotald searches the files you give, and the folders as Treebank Studio
+reads a corpus's folder: the `.psd` files in the folder itself or, if it has
+none, in its subfolders, down to the first folder with trees in each branch
+and not below it (`--recursive` goes all the way down). It opens only the
+trees with a match. The query is a `.pacql` file or the query
 itself, with `\n` between lines.
 
 - Each tree has its file and tree number above it, and the node the query

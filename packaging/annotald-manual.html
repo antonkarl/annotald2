@@ -482,8 +482,14 @@ work through one kind of error.</p>
 
 <h3 id="query-files">8.1 Which files are searched</h3>
 <ul>
-  <li>A <strong>folder</strong> is searched with all its subfolders: its <code>.psd</code> files, or, if it has none,
-  its <code>.txt</code> files that hold trees. Annotald says what it leaves out.</li>
+  <li>A <strong>folder</strong> is searched as Treebank Studio reads a corpus's folder: the files with trees in the
+  folder itself; if it has none, those in its subfolders, down to the first folder with trees in each branch, and not
+  below it. A folder below one with trees usually holds older versions or drafts, so <code>texts/</code> with
+  <code>texts/old/</code> searches only <code>texts/</code>. <code>--recursive</code> searches every folder below,
+  however deep. Hidden folders, such as <code>.git</code>, are left out.</li>
+  <li>The files are the <code>.psd</code> files, or, if there are none, the <code>.txt</code> files that hold trees.
+  Annotald says what it leaves out: folders below folders with trees, <code>.txt</code> files next to
+  <code>.psd</code> files, and <code>.txt</code> files without trees.</li>
   <li><strong>Files</strong> may be named one by one, or with patterns such as <code>*.psd</code>. On Windows, where the
   terminal leaves patterns to the program, Annotald finds the files itself.</li>
   <li>A file that cannot be read is left out, and the page says which and why. A file named on the command line must
@@ -783,6 +789,7 @@ runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else 
 <tr><td><code>--lemmas</code></td><td>show the Lemmas checkbox (or lemmas = true in a config file)</td></tr>
 <tr><td><code>--lemma-separator SEP</code></td><td>how lemmas are written: &#x27;=&#x27; for word=lemma, &#x27;-&#x27; for word-lemma, &#x27;&#x27; for none (default: as the manifest says, or as found in the file)</td></tr>
 <tr><td><code>--split-word-marker MARK</code></td><td>what marks the parts of a word you split: &#x27;@&#x27; (zu@ @m) or &#x27;$&#x27; (default: as in the file, or &#x27;@&#x27;)</td></tr>
+<tr><td><code>--recursive</code></td><td>with --query: search every subfolder of a folder, however deep (by default not below a folder with trees)</td></tr>
 <tr><td><code>--debug</code></td><td>show the Python traceback of an unexpected error (it is always in the log file)</td></tr>
 <tr><td><code>--version</code></td><td>show the versions of Annotald and Treebank Studio</td></tr>
 </table>

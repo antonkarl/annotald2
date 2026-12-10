@@ -22,7 +22,7 @@ from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manife
                      tbs_env)
 from .errors import InputError, read_input, reason, similar
 from .files import expand
-from .query import QueryError, QuerySession, folder_files, has_trees, word_format
+from .query import QueryError, QuerySession, has_trees, own_files, word_format
 from .server import Document, serve, settings_js
 
 
@@ -160,7 +160,7 @@ def find_file(arg: str, query: bool) -> Path:
             inside = list(p.iterdir())
         except OSError as e:
             raise InputError(f"cannot read the folder {p}: {reason(e)}") from None
-        files = [x.name for x in folder_files(inside)]
+        files = [x.name for x in own_files(p)]
         lines = [f"{p} is a folder: give one of its files, or search it with --query"]
         if files:
             lines += ["  " + str(given / x) for x in files[:10]]
@@ -260,6 +260,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--lemmas", action="store_true", default=None, help="show the Lemmas checkbox (or lemmas = true in a config file)")
     ap.add_argument("--lemma-separator", metavar="SEP", help="how lemmas are written: '=' for word=lemma, '-' for word-lemma, '' for none (default: as the manifest says, or as found in the file)")
     ap.add_argument("--split-word-marker", metavar="MARK", help="what marks the parts of a word you split: '@' (zu@ @m) or '$' (default: as in the file, or '@')")
+    ap.add_argument("--recursive", action="store_true", help="with --query: search every subfolder of a folder, however deep (by default not below a folder with trees)")
     ap.add_argument("--debug", action="store_true", help="show the Python traceback of an unexpected error (it is always in the log file)")
     # corpus tips are experimental: off unless asked for, and not in --help
     ap.add_argument("--tips", action="append", metavar="CORPUS", help=argparse.SUPPRESS)
@@ -283,6 +284,8 @@ def run(argv: list[str] | None = None) -> int:
     args.paths = expand(args.paths)
     if args.query is not None and not args.query.strip():
         raise InputError("the query is empty (give --query a .pacql file, or the query itself in quotes)")
+    if args.recursive and not args.query:
+        raise InputError("--recursive is for searching folders with --query")
     if not args.query and len(args.paths) != 1:
         raise InputError("give one .psd file (or use --query to search several files)")
     if args.query:
@@ -317,7 +320,8 @@ def run(argv: list[str] | None = None) -> int:
     if args.query:
         try:
             doc = QuerySession(name, text, paths, settings, worker, renumber=not args.no_renumber, base=base,
-                               lemma_given=lemma_given, show_lemmas=bool(args.lemmas), marker_given=marker_given)
+                               lemma_given=lemma_given, show_lemmas=bool(args.lemmas), marker_given=marker_given,
+                               recursive=args.recursive)
         except QueryError as e:
             worker.close()
             raise InputError(str(e)) from None

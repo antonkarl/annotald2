@@ -84,3 +84,42 @@ class FilesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FolderRuleTest(unittest.TestCase):
+    """Which files of a folder query mode searches: Treebank Studio's rule."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+
+    def write(self, *names):
+        for name in names:
+            (self.dir / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.dir / name).write_text(TREE, encoding="utf-8")
+
+    def found(self, recursive=False, notes=None):
+        return [p.relative_to(self.dir).as_posix()
+                for p in psd_files([self.dir], (notes if notes is not None else []).append, recursive)]
+
+    def test_not_below_a_folder_with_trees(self):
+        self.write("a.psd", "old/a.psd", "old/older/a.psd")
+        notes = []
+        self.assertEqual(self.found(notes=notes), ["a.psd"])
+        self.assertIn("old, old/older", notes[0])
+        self.assertIn("--recursive", notes[0])
+        self.assertEqual(self.found(recursive=True), ["a.psd", "old/a.psd", "old/older/a.psd"])
+
+    def test_down_to_the_first_folder_with_trees(self):
+        self.write("x/a.psd", "x/drafts/a.psd", "y/z/b.psd", "y/z/old/b.psd")
+        self.assertEqual(self.found(), ["x/a.psd", "y/z/b.psd"])
+        self.assertEqual(len(self.found(recursive=True)), 4)
+
+    def test_psd_anywhere_goes_before_txt(self):
+        self.write("x/a.txt", "y/b.psd")
+        self.assertEqual(self.found(), ["y/b.psd"])
+
+    def test_hidden_folders_are_left_out(self):
+        self.write(".git/a.psd", "texts/b.psd")
+        self.assertEqual(self.found(recursive=True), ["texts/b.psd"])
