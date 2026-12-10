@@ -551,7 +551,8 @@ that works in a Treebank Studio search works as a check.</p>
 <ul>
   <li>Definitions shared by several checks go in a <code>.def</code> file, used with <code>define: myproject.def</code>
   at the top of a check; the file is looked for next to the check.</li>
-  <li>Checks in a subfolder <code>inactive/</code> are not run: a place for checks being worked on.</li>
+  <li>Only the checks directly in the folder are run, not those in subfolders: a subfolder such as
+  <code>inactive/</code> is a place for checks being worked on.</li>
   <li>Checks written for CorpusSearch are translated to PaCQL by hand, one by one.</li>
 </ul>
 

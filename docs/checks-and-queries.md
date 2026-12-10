@@ -31,7 +31,8 @@ such as a clause with two subjects or a relative clause without a gap.
   The problem you are on has its note in dark red and bold, with ▶, and
   **Current** brings it back into view.
 - The checkbox in front of "Checks" turns them off and on.
-- Checks in a subfolder `inactive/` are not run.
+- Only the checks directly in the folder are run, not those in subfolders:
+  a subfolder such as `inactive/` is a place for checks being worked on.
 
 Definitions shared by several checks go in a `.def` file, used with
 `define: myproject.def` at the top of a check.
