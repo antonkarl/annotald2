@@ -218,8 +218,8 @@ an empty category moves only inside a phrase: wrap it in an <code>XP</code> firs
   <li>A <strong>label key</strong> (<kbd>w</kbd>, <kbd>2</kbd>, <kbd>s</kbd> …) gives the selected node the first label
   of its list; pressed again, the next one. On a label that is not in its list, it starts at the list's first label
   and keeps only the coindex: with the built-in keys, <code>NP-SBJ</code> with <kbd>2</kbd> gives <code>NP</code>,
-  and <code>NP-SBJ-3</code> gives <code>NP-3</code>. Dash tags such as <code>-SPE</code> that the settings switch on
-  and off are kept.</li>
+  and <code>NP-SBJ-3</code> gives <code>NP-3</code>. Other dash tags go too: <code>IP-SUB-SPE</code> with <kbd>w</kbd>
+  gives <code>NP-SBJ</code>; switch <code>-SPE</code> on again with <kbd>5</kbd>.</li>
   <li><kbd>l</kbd> edits the label by hand; <kbd>Enter</kbd> keeps the change, <kbd>Esc</kbd> gives it up. A label is
   written in capitals, except for parts that the file's trees write in small letters (as in IPCHG:
   <code>IP-MAT-o</code>). In a file with lemmas, the same box also edits the word's lemma, but not the word itself;
@@ -713,7 +713,7 @@ are shared, check its keys on each layout used.</p>
 <p>A settings file sets these with <code>var</code>:</p>
 <table>
 <tr><th>Variable</th><th>What it sets</th></tr>
-<tr><td><code>extensions</code></td><td>dash tags that are switched on and off, in the order they are written after the category; label keys keep them. Also <code>clause_extensions</code> and <code>leaf_extensions</code> for clauses and words; the menu offers them.</td></tr>
+<tr><td><code>extensions</code></td><td>dash tags that are switched on and off, in the order they are written after the category. Also <code>clause_extensions</code> and <code>leaf_extensions</code> for clauses and words; the menu offers them.</td></tr>
 <tr><td><code>ipnodes</code></td><td>the clause labels shown with a background of their own</td></tr>
 <tr><td><code>commentTypes</code></td><td>the types a comment can have: <code>["COM", "TODO", "MAN"]</code></td></tr>
 <tr><td><code>defaultLeafLabel</code>, <code>defaultLeafText</code></td><td>what <kbd>a</kbd> and <kbd>b</kbd> insert with one node selected</td></tr>
