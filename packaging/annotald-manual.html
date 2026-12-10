@@ -438,15 +438,16 @@ move to an identical tree elsewhere.</p>
 <!-- ======================================================================= -->
 <h2 id="detected">7. What Annotald finds out from the files</h2>
 
-<p>Annotald needs no settings to read a file: it finds out from the file itself. Each can be set when the guess is
-wrong.</p>
+<p>Annotald needs no settings to read a file: it finds out from the file itself. How lemmas and split words are
+written can be set, for when the guess is wrong. The rest always follows the file and cannot be set: a save leaves
+unchanged trees as they are, so writing the edited ones any other way would leave the file in two styles.</p>
 <table>
-<tr><th>What</th><th>How it is found</th><th>To set it</th></tr>
+<tr><th>What</th><th>How it is found</th><th>Setting</th></tr>
 <tr><td>Lemmas</td><td>whether most words are <code>word-lemma</code> or <code>word=lemma</code></td><td><code>lemma_separator</code>; <code>lemmas = true</code> for the checkbox</td></tr>
 <tr><td>Split words</td><td>the mark on the pairs: <code>mál$ $inu</code> or <code>zu@ @m</code></td><td><code>split_word_marker</code></td></tr>
-<tr><td>Tree IDs</td><td>by position, another scheme, or none (<a href="#ids">6.4</a>)</td><td>(not set)</td></tr>
-<tr><td>Layout</td><td>CorpusSearch or expanded, indentation, ID line, line endings (<a href="#layout">6.3</a>)</td><td>(not set)</td></tr>
-<tr><td>Small letters in labels</td><td>parts of labels the trees write in small letters (<code>IP-MAT-o</code>)</td><td>(not set)</td></tr>
+<tr><td>Tree IDs</td><td>by position, another scheme, or none (<a href="#ids">6.4</a>)</td><td>follows the file</td></tr>
+<tr><td>Layout</td><td>CorpusSearch or expanded, indentation, ID line, line endings (<a href="#layout">6.3</a>)</td><td>follows the file</td></tr>
+<tr><td>Small letters in labels</td><td>parts of labels the trees write in small letters (<code>IP-MAT-o</code>)</td><td>follows the file</td></tr>
 </table>
 
 <h3 id="lemmas">7.1 Lemmas</h3>
