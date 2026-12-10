@@ -159,7 +159,8 @@ def _check(args):
         try:
             if glob.has_magic(f) and not os.path.exists(f):
                 raise UserError("no files match")
-            res = check_text(read_text(f), [(n, q) for n, _, q in checks], manifest, base=args.checks)
+            text = read_text(f)
+            res = check_text(text, [(n, q) for n, _, q in checks], manifest, base=args.checks)
         except UserError as e:                 # the other files are checked all the same
             print(f"{f}: not checked: {str(e).removeprefix('<string>: ')}", file=sys.stderr)
             unread += 1
@@ -167,12 +168,28 @@ def _check(args):
         for name, err in res["errors"].items():
             print(f"{f}: check {name} failed: {err}", file=sys.stderr)
         desc = {n: d for n, d, _ in checks}
+        ids = _tree_ids(text, manifest.id_label if manifest else "ID") if res["hits"] else []
         for h in res["hits"]:
-            print(f"{f}\ttree {h['tree'] + 1}\t{h['check']}\t{desc[h['check']]}")
+            # always five columns, the ID's empty for a tree without one
+            tid = ids[h["tree"]] if h["tree"] < len(ids) else ""
+            print(f"{f}\ttree {h['tree'] + 1}\t{tid}\t{h['check']}\t{desc[h['check']]}")
         total += len(res["hits"])
     print(f"{total} problems in {len(files) - unread} files"
           + (f"; {unread} not checked (see above)" if unread else ""), file=sys.stderr)
     sys.exit(1 if total or unread else 0)
+
+
+def _tree_ids(text: str, id_label: str) -> list[str]:
+    """The ID of each tree of a text ("" for one without), as in the tree
+    numbers of check_text."""
+    from .psd import parse_trees
+
+    def tree_id(raw):
+        for child in raw[1:]:
+            if isinstance(child, list) and child[0] == id_label and len(child) == 2 and isinstance(child[1], str):
+                return child[1]
+        return ""
+    return [tree_id(raw) for raw in parse_trees(text)]
 
 
 def _check_server(args):
@@ -385,7 +402,23 @@ def _info(args):
               f"text attributes: {', '.join(a for a in c.text_attributes if a not in c.tree_attributes)}")
         if c.tree_attributes:
             print(f"tree attributes: {', '.join(c.tree_attributes)}")
+        if settings := _settings_file(args.corpus):
+            print(f"settings: {settings}")
         _print_checks(c.checks, sys.stdout, examples=5)
+
+
+def _settings_file(name: str) -> str:
+    """Where the settings file of one of the user's corpora is (to give with
+    -m or to Annotald), with the home folder as ~; "" for an index file."""
+    from . import local
+    entry = local.registry().get(name)
+    if not entry or not entry.get("config"):
+        return ""
+    path = Path(entry["config"])
+    try:
+        return "~/" + path.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def _serve_local(args):
