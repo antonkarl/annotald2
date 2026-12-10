@@ -1,14 +1,26 @@
-"""Results as trees, for `tbs query -f anchors` (the default) and `-f trees`.
+"""Results as trees, for `tbs query -f anchors` (the default), `-f trees`
+and `-f treematches`.
 
 The output is a .psd file: everything but the trees is in /* */ comments
 (and the sentence in CorpusSearch's /~* *~/), so Annotald opens it and
-Treebank Studio can index it. There is one entry per result, in the order
-of the rows of `-f tsv`, so the two outputs line up: entry n is row n.
+Treebank Studio can index it.
 
-    /* header: version, format, time, corpus, index, query file, results */
+- anchors: one entry per result, the anchor's subtree;
+- treematches: one entry per result, the whole tree (a tree with two
+  results is written twice);
+- trees: one entry per tree with results, the whole tree once, its
+  results listed in the comment above it, as CorpusSearch writes them. A
+  search of this output sees each tree once.
+
+Results are numbered as the rows of `-f tsv`: in anchors and treematches,
+entry n is row n.
+
+    /* header: version, format, time, corpus and index (or the files
+       searched), how the trees are read, query file, results */
     /* QUERY: the query as written */
     /~* the tree's text *~/
-    /* result n; file, tree; anchor and its path; the other columns */
+    /* result n; file, tree; anchor and its path; the other columns
+       (trees: file, tree; then a line per result) */
     ( (the anchor's subtree, or the whole tree)
       (ID ...))
     ...
@@ -22,7 +34,7 @@ from pathlib import Path
 from . import __version__, psd
 from .pacql import FIXED_COLUMNS
 
-FORMATS = ("anchors", "trees")
+FORMATS = ("anchors", "trees", "treematches")
 CHUNK = 2_000       # results at a time: their trees are parsed, so smaller than ResultSet.CHUNK
 
 
@@ -66,37 +78,53 @@ def _comment(text: str) -> str:
     return text.replace("*/", "* /")
 
 
-def header(rs, fmt: str, query_text: str, query_file: str | None, legacy: bool) -> str:
+def header(rs, fmt: str, query_text: str, query_file: str | None, legacy: bool, source: dict | None = None) -> str:
+    """``source``: for a search of files without an index (filesearch.py):
+    {"files": n, "trees": n, "format": settings}."""
+    from .filesearch import format_line, of_index
     info = rs.corpus.info
-    name = info.get("name") or info.get("corpus_id") or "?"
-    version = info.get("version")
-    corpus = f"{name}{' ' + version if version and version not in name else ''} ({info.get('corpus_id')})"
-    built = (info.get("built") or "?").replace("T", " ")
     now = datetime.datetime.now().astimezone()
     offset = now.strftime("%z")
     lines = [
         f"Treebank Studio {__version__}, tbs query -f {fmt}" + (" --legacy (the 2015 dialect)" if legacy else ""),
         f"run:     {now:%Y-%m-%d %H:%M:%S} {offset[:3]}:{offset[3:]}",
-        f"corpus:  {corpus}",
-        f"index:   built {built}, {info.get('files', '?'):,} files, {info.get('trees', '?'):,} trees",
-        f"query:   {query_file or '(standard input)'}",
     ]
+    if source:
+        lines.append(f"files:   {source['files']:,} files, {source['trees']:,} trees (no index; the files "
+                     "are listed at the end)")
+    else:
+        name = info.get("name") or info.get("corpus_id") or "?"
+        version = info.get("version")
+        corpus = f"{name}{' ' + version if version and version not in name else ''} ({info.get('corpus_id')})"
+        built = (info.get("built") or "?").replace("T", " ")
+        lines += [f"corpus:  {corpus}",
+                  f"index:   built {built}, {info.get('files', '?'):,} files, {info.get('trees', '?'):,} trees"]
+    # how the trees are read: a search of this output reads them the same way
+    lines.append(f"format:  {format_line(source['format'] if source else of_index(info))}")
+    lines.append(f"query:   {query_file or '(standard input)'}")
     for f in rs.query.define_files:
         lines.append(f"define:  {f}")
-    lines.append(f"results: {len(rs):,} (one entry per result, in the same order as the rows of -f tsv)")
+    if fmt == "trees":
+        n_trees = len(set(rs.results.t)) if len(rs) else 0
+        lines.append(f"results: {len(rs):,} in {n_trees:,} trees (one entry per tree; results numbered as "
+                     "the rows of -f tsv)")
+    else:
+        lines.append(f"results: {len(rs):,} (one entry per result, in the same order as the rows of -f tsv)")
     out = "/*\n" + _comment("\n".join(lines)) + "\n*/\n\n"
     out += "/*\nQUERY:\n" + _comment(query_text.strip("\n")) + "\n*/\n"
     return out
 
 
-def _columns(names: list[str], values: list[str], width: int = 78) -> list[str]:
-    """'name: value' pairs, three spaces apart, wrapped at ``width``."""
-    lines, line = [], ""
+def _columns(names: list[str], values: list[str], width: int = 78, first: str = "",
+             indent: str = "") -> list[str]:
+    """'name: value' pairs, three spaces apart, wrapped at ``width``, after
+    ``first`` if given; lines after the first start with ``indent``."""
+    lines, line = [], first
     for n, v in zip(names, values):
         item = f"{n}: {v}"
         if line and len(line) + 3 + len(item) > width:
             lines.append(line)
-            line = item
+            line = indent + item
         else:
             line = f"{line}   {item}" if line else item
     if line:
@@ -104,14 +132,21 @@ def _columns(names: list[str], values: list[str], width: int = 78) -> list[str]:
     return lines
 
 
-def entries(rs, fmt: str):
+def entries(rs, fmt: str, source: dict | None = None):
     """The entries, piece by piece (a chunk of results at a time), and at
-    the end the footer."""
+    the end the footer. Results come in tree order, so in `trees` those of
+    one tree are next to each other (perhaps across two chunks)."""
     head = rs.header()
     keep = [i for i, h in enumerate(head) if h not in FIXED_COLUMNS]
     text_at = len(head) - len(FIXED_COLUMNS) + list(FIXED_COLUMNS).index("text")
     per_file: dict[str, list] = {}           # file -> [results, set of trees]
     n = 0
+    tree = None                              # trees: [tree_id, text, comment lines, root, ref]
+
+    def entry(text, lines, node, ref):
+        return (f"\n/~* {_comment(text)} *~/\n/*\n" + _comment("\n".join(lines)) + "\n*/\n\n"
+                + entry_tree(node, ref) + "\n")
+
     for chunk_start in range(0, len(rs), CHUNK):
         chunk = rs.results[chunk_start:chunk_start + CHUNK]
         rows = rs.rows(chunk)
@@ -125,18 +160,28 @@ def entries(rs, fmt: str):
             seen[0] += 1
             seen[1].add(position)
             root = trees[r.tree_id]
-            node = root
-            for k in path:
-                node = node[1 + k]
             where = ".".join(map(str, path)) if path else "the top node"
+            columns = [head[i] for i in keep], [row[i] for i in keep]
+            if fmt == "trees":
+                if tree is None or tree[0] != r.tree_id:
+                    if tree is not None:
+                        pieces.append(entry(*tree[1:]))
+                    tree = [r.tree_id, row[text_at], [f"file:   {file}, tree {position}"], root, ref]
+                tree[2] += _columns(*columns, first=f"result {n:,}: {label} at {where}", indent="  ")
+                continue
+            node = root
+            if fmt == "anchors":
+                for k in path:
+                    node = node[1 + k]
             lines = [f"result {n:,}",
                      f"file:   {file}, tree {position}",
                      f"anchor: {label} at {where}"]
-            lines += _columns([head[i] for i in keep], [row[i] for i in keep])
-            pieces.append(f"\n/~* {_comment(row[text_at])} *~/\n/*\n" + _comment("\n".join(lines)) + "\n*/\n\n"
-                          + entry_tree(node if fmt == "anchors" else root, ref) + "\n")
+            lines += _columns(*columns)
+            pieces.append(entry(row[text_at], lines, node, ref))
         yield "".join(pieces)
-    yield footer(rs, per_file)
+    if tree is not None:
+        yield entry(*tree[1:])
+    yield footer(rs, per_file, (source or {}).get("totals"))
 
 
 def _trees(rs, chunk) -> dict:
@@ -155,16 +200,18 @@ def _trees(rs, chunk) -> dict:
         cur.close()
 
 
-def footer(rs, per_file: dict) -> str:
+def footer(rs, per_file: dict, file_totals: dict | None = None) -> str:
     """Per file of the corpus (those without results too): results, trees
-    with results, trees; then the totals."""
+    with results, trees; then the totals. ``file_totals``: trees per file
+    name, if the index has only some of them (filesearch.py)."""
     corpus = rs.corpus
     totals = dict(corpus.con.execute("SELECT text_no, count(*) FROM trees GROUP BY text_no").fetchall())
     rows = []
     for text_no in sorted(corpus.texts):
         file = corpus.texts[text_no]["file"]
         got = per_file.get(file, [0, set()])
-        rows.append([file, got[0], len(got[1]), totals.get(text_no, 0)])
+        rows.append([file, got[0], len(got[1]),
+                     file_totals[file] if file_totals and file in file_totals else totals.get(text_no, 0)])
     rows.append(["total", sum(r[1] for r in rows), sum(r[2] for r in rows), sum(r[3] for r in rows)])
     names = ["results", "trees", "total"]
     width = max(len("file"), *(len(r[0]) for r in rows))
@@ -172,7 +219,7 @@ def footer(rs, per_file: dict) -> str:
     def line(cells):
         return (cells[0].ljust(width) + "".join("   " + str(c).rjust(w) for c, w in zip(cells[1:], nums))).rstrip()
     out = ["FOOTER",
-           "results: results in the file (the entries above)",
+           "results: results in the file",
            "trees:   trees in the file with at least one result",
            "total:   trees in the file",
            "",
@@ -181,10 +228,18 @@ def footer(rs, per_file: dict) -> str:
     return "\n/*\n" + _comment("\n".join(out)) + "\n*/\n"
 
 
-def write(rs, out, fmt: str, query_text: str, query_file: str | None = None, legacy: bool = False):
-    out.write(header(rs, fmt, query_text, query_file, legacy))
-    for piece in entries(rs, fmt):
+def write(rs, out, fmt: str, query_text: str, query_file: str | None = None, legacy: bool = False,
+          source: dict | None = None):
+    out.write(header(rs, fmt, query_text, query_file, legacy, source))
+    for piece in entries(rs, fmt, source):
         out.write(piece)
+
+
+def _has_trees(p: Path) -> bool:
+    try:
+        return psd.has_trees(p)
+    except (OSError, ValueError):
+        return False
 
 
 def resolve_corpus(name: str) -> Path:
@@ -208,11 +263,12 @@ def resolve_corpus(name: str) -> Path:
     if here.exists():
         return here
     # ids come first: a folder beside the user may have the corpus's name
-    if p.is_file():
+    if p.is_file() and not _has_trees(p):
         return p
-    if p.is_dir():
-        raise LookupError(f"{p} is a folder, not an index or a corpus id; to search its .psd files, add it "
-                          f"first: treebankstudio corpus add {name}")
+    if p.is_file() or p.is_dir():
+        what = "a folder" if p.is_dir() else "a file with trees"
+        raise LookupError(f"{name} is {what}, not an index or a corpus id; to search it, give it after the "
+                          f"query instead of -c: tbs query QUERY {name}")
     ids = sorted(set(mine) | {q.stem for q in Path("index").glob("*.duckdb")})
     raise LookupError(f"no index file or corpus id '{name}'"
                       + (f"; corpus ids: {', '.join(ids)}" if ids else "; no corpora added yet (tbs corpus add)"))

@@ -20,9 +20,9 @@
 <p>Treebank Studio is the software that runs the search engine on treebankstudio.org and Annotald 2 is an editor for Penn-style phrase-structure treebanks in the labeled bracketing (.psd) format. <b>Annotald 2 is integrated with Treebank Studio</b> and .pacql queries can be used to flag annotation problems or edit only trees that match some pattern. If you want to use Treebank Studio to search parsed corpora on your own computer, or use Annotald 2 to edit your local treebank files, you can download the installation package below. <b>Installation scripts for Windows, macOS, and Linux</b> are included. <b>This version runs without dependency issues on modern Python in 2026</b>; theoretically, and in tests so far (some other versions run into issues).</p>
 
 <ul>
-   <li><a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b6/annotald-tbs-v2.0.0b6.zip">Treebank Studio and Annotald 2 Installer</a> (Windows, macOS, and Linux) <br/> 
-    Versions 0.4.4/2.0.0b6 (December 7th, 2026; zip, 672 KB)<br />
-    (<span class="warn">b6 is for beta 6; please email about bugs:</span> <a href="mailto:anton.karl.ingason@gmail.com">anton.karl.ingason@gmail.com</a>)
+   <li><a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b7/annotald-tbs-v2.0.0b7.zip">Treebank Studio and Annotald 2 Installer</a> (Windows, macOS, and Linux) <br/> 
+    Versions 0.4.5/2.0.0b7 (December 8th, 2026; zip, 788 KB)<br />
+    (<span class="warn">b7 is for beta 7; please email about bugs:</span> <a href="mailto:anton.karl.ingason@gmail.com">anton.karl.ingason@gmail.com</a>)
 </li>
 </ul>
 
@@ -62,6 +62,15 @@ tbs query -c mycorpus myquery.pacql > outputfile.out
 </pre>
 
 <p>For this to work "mycorpus" has to be the id of some indexed corpus on the local Treebank Studio server; you can add a corpus to the server as shown above and you can list the currently indexed corpora by typing <code>tbs corpus list</code>. The query takes a PaCQL query file <code>myquery.pacql</code> as its input and because it writes the output of the search to stdout, one can use <code>> outputfile.out</code> to direct that output to a file. The format of the output is similar to CorpusSearch output and it is a .psd file compatible with indexing that file as a new corpus in Treebank Studio or searching the output directly in CorpusSearch. The query file is written the same way as the queries in the web interface, with the addition that definition files can be used to load saved patterns that match certain types of nodes. Definition files are written exactly like the <code>define:</code> section of a PaCQL query (see <a href="/docs/tutorial">PaCQL tutorial</a>) and they are loaded with a define section that gives the file name directly after the section heading instead of listing definitions below <code>define:</code>.</p>
+
+<p>Files that are not an indexed corpus can be searched too, by giving them after the query file instead of <code>-c</code>: a file, a folder (read the same way as by <code>corpus add</code>) or a pattern such as <code>"somefolder/*.psd"</code>. This also searches the output of an earlier search, as in CorpusSearch, and <code>-o</code> names the output file:</p>
+
+<pre class="output">
+tbs query myquery.pacql somefolder -o outputfile.psd
+tbs query second.pacql outputfile.psd -o narrower.psd
+</pre>
+
+<p>The files are read with the settings in the folder's <code>treebankstudio.toml</code> if there is one, or with those that the header of an earlier output names; otherwise they are guessed, and <code>--like mycorpus</code> reads them as an indexed corpus is read. Only the trees that can match are indexed for the search, so this usually takes seconds, but a corpus that is searched often is faster to add with <code>corpus add</code>.</p>
 
 <p>A definition section within the query is like this:</p>
 <pre class="output">
@@ -107,7 +116,7 @@ annotald2 --query example/checks/missing-subject.pacql example
 </pre>
 
 <p>
-This opens Annotald 2 in query mode, using the missing-subject.pacql query as a pattern to look for, and it will open all *.psd files in the folder "example", and only show the trees that match the pattern; these trees can now be edited. This can be an effective method to systematically annotate a specific construction. In query mode, you can split trees as usual, by moving a node to the file level (right click area outside trees), and they will be saved correctly to the same file, but you cannot merge trees, since trees that display next to each other in query mode are not next to each other in the files. While Treebank Studio search is fast on indexed corpora, query mode does not use indexed search and therefore it is much slower. A typical query may take about 20 seconds to open in query mode on IcePaHC, but this time will vary depending on the size of the corpus.
+This opens Annotald 2 in query mode, using the missing-subject.pacql query as a pattern to look for, and it will open all *.psd files in the folder "example", and only show the trees that match the pattern; these trees can now be edited. This can be an effective method to systematically annotate a specific construction. In query mode, you can split trees as usual, by moving a node to the file level (right click area outside trees), and they will be saved correctly to the same file, but you cannot merge trees, since trees that display next to each other in query mode are not next to each other in the files. While Treebank Studio search is fast on indexed corpora, query mode does not use indexed search and therefore it is much slower. A typical query may take about 5 seconds to open in query mode on IcePaHC, but this time will vary depending on the size of the corpus.
 When you are editing a tree in query mode, its context can be shown in the editor (three trees before and 
 after the current tree). This is demonstrated below:
 </p>

@@ -47,6 +47,8 @@ class Guess:
 MARKERS = [("page", "P", False), ("ms_page", "MS", False), ("fitt", "F", True), ("line", "R", True)]
 MARK = re.compile(r"\(CODE[^\s()]*\s+<(P|MS|F|R)_([^\s()<>]+)>\s*\)")
 # leaves whose label is itself punctuation
+# labels named for punctuation
+PUNCT_NAME = re.compile(r"PUNC|PON")
 SIGN = re.compile(r"\(([^\w\s()]+) ([^\s()]+)\)")
 
 
@@ -102,6 +104,7 @@ def guess(files: list[Path], sample: int = 400) -> Guess:
     and for markers (<P_12>) the whole file."""
     g = Guess(files=list(files))
     raws = []
+    per_file = []                    # the trees looked at, per file
     lemmatized = False
     signs = Counter()                # (label, word) of labels like ";"
     marks = []
@@ -118,6 +121,7 @@ def guess(files: list[Path], sample: int = 400) -> Guess:
         except psd.PsdError as e:
             g.notes.append(f"{e} (the index will leave out the trees it cannot read)")
         raws += trees
+        per_file.append(trees)
         # word=lemma: a file has lemmas or it does not, and a corpus can be
         # lemmatized in part; "=" inside words (y=e=) is another thing
         words = [w for raw in trees for _, w in _leaves(raw) if WORDISH.search(w) and not EMPTY.match(w)]
@@ -164,19 +168,25 @@ def guess(files: list[Path], sample: int = 400) -> Guess:
         words = {w: n for w, n in words.items() if not EMPTY.match(w)}
         total = sum(words.values())
         plain = sum(n for w, n in words.items() if not WORDISH.search(w.split(g.lemma_separator or "-")[0] or w))
-        # a label that is itself punctuation (";") needs no three examples
-        if total >= (1 if not WORDISH.search(label) else 3) and plain / total > 0.95:
+        # a label that is itself punctuation (";") needs no three examples; one
+        # named for it (PUNC, PON) may have a few marks written as words (para)
+        named = PUNCT_NAME.match(label) is not None
+        if total >= (1 if not WORDISH.search(label) else 3) and plain / total > (0.8 if named else 0.95):
             g.punctuation_labels.append(label)
     g.punctuation_labels.sort()
 
-    # lemmas: nearly every real word has the form word-lemma
-    real = [(w, n) for label, words in words_by_label.items()
-            if label not in g.code_labels and label not in g.punctuation_labels
-            for w, n in words.items() if not EMPTY.match(w)]
-    total = sum(n for _, n in real)
-    dashed = sum(n for w, n in real if re.fullmatch(r"[^-]+-[^-]+", w))
-    if total and dashed / total > 0.9 and not g.lemma_separator:
-        g.lemma_separator = "-"
+    # word-lemma: as with "=", per file, since a corpus can be lemmatized in
+    # part (some texts only); in a lemmatized file most real words have the
+    # form, in others few do (hyphenated compounds)
+    if not g.lemma_separator:
+        skip = set(g.code_labels) | set(g.punctuation_labels)
+        for trees in per_file:
+            words = [w for raw in trees for label, w in _leaves(psd.normalize(raw, g.id_label).root)
+                     if label not in skip and WORDISH.search(w) and not EMPTY.match(w)]
+            dashed = sum(1 for w in words if re.fullmatch(r"[^-]+-[^-]+", w))
+            if dashed >= 3 and dashed / len(words) > 0.5:
+                g.lemma_separator = "-"
+                break
 
     # trees that are only a code (<BEGIN ...>, page numbers): left out
     code_roots = sum(n for label, n in roots.items() if label in g.code_labels)

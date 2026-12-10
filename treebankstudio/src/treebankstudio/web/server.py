@@ -224,13 +224,6 @@ def corpus_manifest(corpus: Corpus, manifest_dir: Path | None) -> dict:
     return raw
 
 
-def is_licensed(corpus: Corpus, raw: dict) -> bool:
-    """Licensed corpora (access = "licensed", or a license starting with
-    'Licensed') are left out of the web interface unless asked for."""
-    c = raw.get("corpus", {})
-    return c.get("access") == "licensed" or str(c.get("license", corpus.info.get("license", ""))).lower().startswith("licensed")
-
-
 def attribute_list(corpus: Corpus, raw: dict) -> list[dict]:
     """Every attribute of a corpus with its level and an explanation."""
     own = raw.get("metadata", {}).get("descriptions", {})
@@ -253,7 +246,7 @@ SECURITY_HEADERS = {
 
 def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 120,
                memory_limit: str | None = None, manifest_dir: Path | None = None,
-               include_licensed: bool = False, *, worker_memory: str | None = "2GB",
+               public: list[str] | None = None, *, worker_memory: str | None = "2GB",
                worker_spill: str | None = "4GB", heavy_workers: int = 1,
                heavy_memory: str | None = "2GB", heavy_spill: str | None = "10GB",
                heavy_after: float = 2.0, quick_max: float = 10.0, max_heavy_queue: int = 10,
@@ -273,14 +266,17 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
     ``local`` (a localmode.LocalSession): the per-user local server: a
     token on every request, stopping when unused, /api/local/..., and
     indexes added, rebuilt or removed in index_dir while it runs are picked
-    up."""
+    up.
+
+    ``public``: the ids of the corpora a public server may offer
+    (public.py); the others are not loaded. None: every index in index_dir."""
     corpora = load_corpora(index_dir, memory_limit)
+    if public is not None:
+        for cid in [cid for cid in corpora if cid not in public]:
+            corpora.pop(cid).close()
     if manifest_dir is None:
         manifest_dir = Path(index_dir).resolve().parent / "manifests"
     manifests = {cid: corpus_manifest(c, manifest_dir) for cid, c in corpora.items()}
-    if not include_licensed:
-        for cid in [cid for cid, c in corpora.items() if is_licensed(c, manifests[cid])]:
-            corpora.pop(cid).close()
     citations = {cid: describe_citation(manifests[cid].get("corpus", {}).get("citation"), cid)
                  for cid in corpora}
 
@@ -444,7 +440,8 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
             i = c.info
             m = manifests[cid].get("corpus", {})     # names and versions fresh from the manifest
             out.append({"id": cid, "name": m.get("name", i["name"]), "version": str(m.get("version", i["version"])),
-                        "license": m.get("license", i["license"]), "listed": m.get("listed", ""), "trees": i["trees"], "files": i["files"],
+                        "license": m.get("license", i["license"]),
+                        "license_url": m.get("license_url", i.get("license_url", "")), "listed": m.get("listed", ""), "trees": i["trees"], "files": i["files"],
                         "words": sum(int(t["totalwords"] or 0) for t in c.texts.values()),
                         "text_attributes": [a for a in c.text_attributes if a not in c.tree_attributes],
                         "attributes": attribute_list(c, manifests[cid]),

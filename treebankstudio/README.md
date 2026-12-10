@@ -24,13 +24,17 @@ treebankstudio
 `tbs` is a short name for the same command. Other commands:
 
 - `tbs corpus list`, `tbs corpus reindex <id>` (after the files changed),
-  `tbs corpus remove <id>`
+  `tbs corpus remove <id>`; `tbs corpus add --fresh <folder>` to have its
+  settings guessed again (the old ones are kept, renamed with the date)
+- `tbs corpus export <id>` writes the corpus as one `.corpus` file for
+  someone else; `tbs corpus import <file>` installs one
 - `tbs stop`, `tbs status`
 - `tbs query -c <id> query.pacql > results.psd`: a query from the command
-  line, each result's anchor as a tree (`-f trees`: the whole trees; `-f tsv`:
+  line, each result's anchor as a tree (`-f trees`: each tree once, whole, with
+  its results listed; `-f treematches`: the whole tree for each result; `-f tsv`:
   a table of the same results, `> results.tsv`)
 - `tbs check --checks <folder> <files>`: run a folder of `.pacql` queries as
-  checks on annotated files
+  checks on annotated files (`*.psd` works on Windows too)
 
 `tbs --help` and `tbs <command> --help` list the options.
 

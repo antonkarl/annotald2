@@ -7,7 +7,7 @@
 id = "ppcmbe2-r1"
 name = "Penn Parsed Corpus of Modern British English (PPCMBE2)"
 version = "release 1 (PPCHE 2016)"
-license = "Licensed, University of Pennsylvania (not redistributable: index locally, do not publish the index)"
+license = "Penn and Penn-Helsinki Corpora of Historical English License Agreement"   # not redistributable: index locally, never on a public server
 files = "corpus/psd/*.psd"
 
 [format]

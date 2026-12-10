@@ -19,12 +19,14 @@ import os
 import re
 import sys
 import time
+import tomllib
 from datetime import datetime
 from pathlib import Path
 
 from . import guess as guessing
 from . import indexfiles, psd
 from .errors import IndexProblem, UserError, read_text
+from .files import file_order
 
 CONFIG_NAME = "treebankstudio.toml"
 TEXTS_NAME = "texts.tsv"
@@ -140,6 +142,20 @@ def _toml_value(x: str | list[str]) -> str:
 BY_NAME, BY_PATH = "{_file}", "{_path}"
 
 
+LICENSE_NAMES = re.compile(r"(licen[cs]e|copying|cc-by|cc0)[^/]*", re.I)
+
+
+def license_file_in(folder: Path) -> Path | None:
+    """A file in the folder that is evidently the license's text (LICENSE,
+    LICENSE.md, COPYING, cc-by-4.0.txt), if there is exactly one."""
+    try:
+        found = [p for p in folder.iterdir() if p.is_file() and LICENSE_NAMES.fullmatch(p.name)
+                 and p.suffix.lower() not in (".psd", ".toml", ".tsv")]
+    except OSError:
+        return None
+    return found[0] if len(found) == 1 else None
+
+
 def write_config(folder: Path, corpus_id: str, name: str, files_glob: str | list[str], g,
                  txt: bool = False, century: bool = False) -> Path:
     lines = [
@@ -151,7 +167,12 @@ def write_config(folder: Path, corpus_id: str, name: str, files_glob: str | list
         f"id = {_toml_str(corpus_id)}",
         f"name = {_toml_str(name)}",
         'version = ""',
+        "# the license: an SPDX identifier such as CC-BY-4.0 (https://spdx.org/licenses/), or its name",
         'license = ""',
+        "# where its terms are, and its text in this folder (both optional)",
+        '# license_url = ""',
+        (f"license_file = {_toml_str(text_file.name)}" if (text_file := license_file_in(folder))
+         else '# license_file = ""'),
         f"files = {_toml_value(files_glob)}",
         *(["# files without trees (notes, a readme) are not part of the corpus", "trees_only = true"]
           if txt else []),
@@ -215,7 +236,7 @@ def known_corpora_in(folder: Path) -> list[tuple[Path, str]]:
     cid = known_corpus(folder)
     if cid:
         return [(folder, cid)]
-    return [(sub, c) for sub in sorted(p for p in folder.iterdir() if p.is_dir())
+    return [(sub, c) for sub in sorted((p for p in folder.iterdir() if p.is_dir()), key=file_order)
             if (c := known_corpus(sub))]
 
 
@@ -234,32 +255,106 @@ def _known_config(folder: Path, cid: str) -> Path:
     return p
 
 
+SETTINGS_NAMES = ("treebankstudio.toml", "texts.tsv", "texts.removed.tsv")
+
+
+def set_aside(folder: Path) -> list[tuple[Path, Path]]:
+    """Rename the settings Treebank Studio keeps in a corpus folder
+    (treebankstudio.toml, texts.tsv, texts.removed.tsv) to names with
+    today's date (texts.YYYY-MM-DD.tsv), so that the corpus can be added from
+    scratch. They may hold values typed by hand, so they are never deleted.
+    Returns (old, new) for each file renamed."""
+    day = f"{datetime.now():%Y-%m-%d}"
+    moved = []
+    for name in SETTINGS_NAMES:
+        p = folder / name
+        if not p.is_file():
+            continue
+        stem, suffix = name.rsplit(".", 1)
+        new, k = folder / f"{stem}.{day}.{suffix}", 2
+        while new.exists():
+            new, k = folder / f"{stem}.{day}-{k}.{suffix}", k + 1
+        p.rename(new)
+        moved.append((p, new))
+    return moved
+
+
+def _put_back(folder: Path, moved: list[tuple[Path, Path]]) -> None:
+    """Undo set_aside after a failed start: what was written since goes."""
+    if not moved:
+        return
+    for name in SETTINGS_NAMES:
+        (folder / name).unlink(missing_ok=True)
+    for old, new in moved:
+        new.rename(old)
+
+
+def _say_set_aside(moved, out) -> None:
+    for old, new in moved:
+        print(f"  {old.name} -> {new.name}", file=out)
+
+
+def _may_take(corpus_id: str, folder: Path, replace: bool, confirm, out, question: str | None = None) -> bool:
+    """Whether corpus_id, which another folder's corpus has, may be given to
+    the corpus in `folder`: with replace, or if confirm (a question to the
+    user, or None when there is no one to ask) says yes."""
+    entry = registry().get(corpus_id)
+    if not entry or Path(entry["folder"]) == folder:
+        return True
+    if replace:
+        return True
+    return bool(confirm and confirm(question or f"A corpus {corpus_id!r} is already added from "
+                                    f"{entry['folder']}. Replace it with this one?"))
+
+
+def _replaced(corpus_id: str, folder: Path, config: Path, before: dict | None, out) -> None:
+    """After a corpus took over corpus_id from another folder's corpus
+    (before: that one's record): say so, and drop our copy of its
+    description if it was a recognized corpus."""
+    if before and Path(before["folder"]) != folder:
+        if before.get("known") and Path(before["config"]) != config:
+            Path(before["config"]).unlink(missing_ok=True)
+        print(f"Replaced {corpus_id!r} from {before['folder']} (its files are untouched)", file=out)
+
+
 def add_any(folder: str | Path, name: str | None = None, corpus_id: str | None = None,
-            quiet: bool = False, out=sys.stderr, recursive: bool = False) -> list[tuple[str, dict]]:
+            quiet: bool = False, out=sys.stderr, recursive: bool = False, fresh: bool = False,
+            replace: bool = False, confirm=None) -> list[tuple[str, dict]]:
     """Add the corpus in `folder`, or each recognized corpus in it (known
     releases such as the PPCHE ones are added with Treebank Studio's own
-    description; any other folder of .psd files with add())."""
+    description; any other folder of .psd files with add()).
+
+    fresh: start from scratch (add()). replace, confirm: what to do when
+    the id is another folder's corpus's (add())."""
     folder = Path(folder).expanduser().resolve()
     if folder.is_file():
         raise LocalError(f"{folder} is a file: give the folder it is in")
     if not folder.is_dir():
         raise LocalError(f"no such folder: {folder}")
-    known = [] if (folder / CONFIG_NAME).exists() else known_corpora_in(folder)
+    known = [] if (folder / CONFIG_NAME).exists() and not fresh else known_corpora_in(folder)
     if not known:
-        return [add(folder, name=name, corpus_id=corpus_id, quiet=quiet, out=out, recursive=recursive)]
+        return [add(folder, name=name, corpus_id=corpus_id, quiet=quiet, out=out, recursive=recursive,
+                    fresh=fresh, replace=replace, confirm=confirm)]
     if name or corpus_id:
         print("(--name and --id are not used: these corpora have their own)", file=out)
-    done = []
-    reg = registry()
     for sub, cid in known:
-        if cid in reg and Path(reg[cid]["folder"]) != sub:
-            raise LocalError(f"{cid} is already added from {reg[cid]['folder']}; "
-                             f"remove it first: treebankstudio corpus remove {cid}")
+        if not _may_take(cid, sub, replace, confirm, out):
+            raise LocalError(f"{cid} is already added from {registry()[cid]['folder']}; to replace it: "
+                             f"add again with --replace (or: treebankstudio corpus remove {cid})")
+    done = []
+    if fresh and (moved := set_aside(folder)):    # a description of its own, written earlier
+        print("Set aside (renamed, not deleted):", file=out)
+        _say_set_aside(moved, out)
+    for sub, cid in known:
         print(f"{sub.name}: recognized as {cid}", file=out)
+        before = registry().get(cid)
         config = _known_config(sub, cid)
         info = _build(cid, config, quiet=quiet)
+        _replaced(cid, sub, config, before, out)
         with file_lock("registry"):
             reg = registry()
+            if before and Path(before["folder"]) != sub:
+                reg.pop(cid, None)
             reg[cid] = {"folder": str(sub), "config": str(config), "known": True,
                         "added": reg.get(cid, {}).get("added") or f"{datetime.now():%Y-%m-%d %H:%M}",
                         "indexed": f"{datetime.now():%Y-%m-%d %H:%M}"}
@@ -272,7 +367,7 @@ def _tree_files(folder: Path, suffix: str) -> list[Path]:
     """The files with trees directly in a folder: every .psd file, and the
     .txt files that have some."""
     try:
-        found = sorted(p for p in folder.glob(f"*{suffix}") if p.is_file())
+        found = sorted((p for p in folder.glob(f"*{suffix}") if p.is_file()), key=file_order)
     except OSError:
         return []
     return found if suffix == ".psd" else [p for p in found if psd.has_trees(p)]
@@ -290,7 +385,7 @@ def _tree_folders(folder: Path, suffix: str, nested: bool = False, seen: set | N
     if files:
         yield folder, files, nested
     try:
-        below = sorted(d for d in folder.iterdir() if d.is_dir() and not d.name.startswith("."))
+        below = sorted((d for d in folder.iterdir() if d.is_dir() and not d.name.startswith(".")), key=file_order)
     except OSError:
         return
     for d in below:
@@ -352,6 +447,39 @@ def _make_recursive(config: Path, suffix: str) -> None:
         config.write_text(new, encoding="utf-8")
 
 
+def _rename(config: Path, m, corpus_id: str, name: str) -> None:
+    """Change the id and the name in an existing description (`m`, its
+    Manifest), and nothing else in it."""
+    import tomllib
+    text = new = read_text(config, LocalError)
+    want = tomllib.loads(text)
+    for key, old, value in (("name", m.name, name), ("id", m.id, corpus_id)):
+        if value == old:
+            continue
+        want["corpus"][key] = value
+        head = re.search(r"^[ \t]*\[[ \t]*corpus[ \t]*\][^\n]*\n", new, flags=re.M)
+        if not head:
+            continue                           # written in some other way: see below
+        after = re.search(r"^[ \t]*\[", new[head.end():], flags=re.M)
+        end = head.end() + after.start() if after else len(new)
+        section, n = re.subn(rf"""^([ \t]*{key}[ \t]*=[ \t]*)("(?:[^"\\\n]|\\.)*"|'[^'\n]*')""",
+                             lambda x: x.group(1) + _toml_str(value), new[head.end():end], count=1, flags=re.M)
+        if not n:
+            section = f"{key} = {_toml_str(value)}\n" + section
+        new = new[:head.end()] + section + new[end:]
+    # the command in the comment at the top (write_config)
+    new = new.replace(f"# run 'treebankstudio corpus reindex {m.id}' afterwards",
+                      f"# run 'treebankstudio corpus reindex {corpus_id}' afterwards", 1)
+    try:
+        ok = tomllib.loads(new) == want
+    except ValueError:
+        ok = False
+    if not ok:
+        raise LocalError(f"could not change {config}: write id = {_toml_str(corpus_id)} and "
+                         f"name = {_toml_str(name)} in its [corpus] section")
+    config.write_text(new, encoding="utf-8")
+
+
 @contextlib.contextmanager
 def file_lock(name: str, out=sys.stderr):
     """A lock between processes (a corpus being rebuilt, the list of
@@ -402,27 +530,81 @@ def _build(corpus_id: str, config: Path, quiet: bool = False) -> dict:
 
 
 def add(folder: str | Path, name: str | None = None, corpus_id: str | None = None,
-        quiet: bool = False, out=sys.stderr, recursive: bool = False) -> tuple[str, dict]:
+        quiet: bool = False, out=sys.stderr, recursive: bool = False, fresh: bool = False,
+        replace: bool = False, confirm=None) -> tuple[str, dict]:
     """Add the corpus in `folder` (find_files): write treebankstudio.toml
     and texts.tsv there if they are not there yet, build the index, and
-    remember the corpus. Returns (corpus id, index info)."""
+    remember the corpus. In a treebankstudio.toml that is there (the corpus
+    was added before), a name or id given here replaces the old one; the rest
+    stays. Returns (corpus id, index info).
+
+    fresh: set the old settings aside (set_aside) and guess them again,
+    keeping only the id and name (unless others are given); if this fails,
+    they are put back.
+
+    An id that another folder's corpus has (an id given here, or the one in
+    the settings) is taken over with replace, or if confirm(question) says
+    yes; else it is an error. A guessed id that is taken gets a number
+    (-2), unless replace or confirm allows taking it over."""
     folder = Path(folder).expanduser().resolve()
     if folder.is_file():
         raise LocalError(f"{folder} is a file: give the folder it is in")
     if not folder.is_dir():
         raise LocalError(f"no such folder: {folder}")
     config = folder / CONFIG_NAME
+    moved = []
+    if fresh and config.exists():
+        # the id and name stay, if they can be read: the corpus is still itself
+        try:
+            with open(config, "rb") as f:
+                old = tomllib.load(f).get("corpus", {})
+            corpus_id = corpus_id or (old.get("id") if isinstance(old.get("id"), str) else None)
+            name = name or (old.get("name") if isinstance(old.get("name"), str) else None)
+        except (OSError, tomllib.TOMLDecodeError):
+            pass
+    if fresh:
+        chosen = corpus_id and _slug(corpus_id)
+        if chosen and not _may_take(chosen, folder, replace, confirm, out):
+            raise _id_taken(chosen)
+        replace = replace or bool(chosen)      # asked once, not again below
+        moved = set_aside(folder)
+        if moved:
+            print("Starting from scratch; the old settings are set aside (renamed, not deleted):", file=out)
+            _say_set_aside(moved, out)
+    try:
+        return _add(folder, config, name, corpus_id, quiet, out, recursive, replace, confirm)
+    except BaseException:                      # also Ctrl+C: the old settings come back
+        _put_back(folder, moved)
+        raise
+
+
+def _id_taken(corpus_id: str) -> LocalError:
+    return LocalError(f"a corpus {corpus_id!r} is already added from {registry()[corpus_id]['folder']}; "
+                      f"to replace it: add again with --replace; or choose another id with --id")
+
+
+def _add(folder, config, name, corpus_id, quiet, out, recursive, replace, confirm):
     reg = registry()
+    before = None                              # the description, if its id or name is changed here
     if config.exists():
         from .manifest import Manifest
         print(f"Using the existing {config}", file=out)
         m = Manifest.load(config)
-        corpus_id = m.id
+        # ids are file names, and not all systems tell capitals from small letters there
+        corpus_id = _slug(corpus_id) if corpus_id and corpus_id.lower() != m.id.lower() else m.id
+        if not _may_take(corpus_id, folder, replace, confirm, out):
+            raise _id_taken(corpus_id)
         if recursive:
             _make_recursive(config, m.files()[0].suffix)
             m = Manifest.load(config)
             sync_texts(m, out=out, add_columns=True)
         files = m.files()
+        name = name or m.name
+        if (corpus_id, name) != (m.id, m.name):
+            before = config.read_bytes()
+            _rename(config, m, corpus_id, name)
+            for what, old, value in (("name", m.name, name), ("id", m.id, corpus_id)):
+                print(f"  {what}: {value!r}" + (f" (before: {old!r})" if value != old else " (as before)"), file=out)
     else:
         found, suffix, pattern = find_files(folder, recursive)
         files = [f for fs in found.values() for f in fs]
@@ -441,10 +623,16 @@ def add(folder: str | Path, name: str | None = None, corpus_id: str | None = Non
                   + (f" ({len(txt) - len(files)} without trees left out)" if len(txt) > len(files) else ""), file=out)
         elif n := sum(map(psd.has_trees, txt)):
             print(f"Only the .psd files are read; {n} .txt file(s) with trees are left out", file=out)
-        corpus_id = _slug(corpus_id or name or folder_label(folder))
-        base, k = corpus_id, 2
-        while corpus_id in reg and Path(reg[corpus_id]["folder"]) != folder:
-            corpus_id, k = f"{base}-{k}", k + 1
+        if corpus_id:                          # given (or kept by fresh): checked in add()
+            corpus_id = _slug(corpus_id)
+            if not _may_take(corpus_id, folder, replace, confirm, out):
+                raise _id_taken(corpus_id)
+        else:
+            corpus_id = _slug(name or folder_label(folder))
+            if not _may_take(corpus_id, folder, replace, confirm, out):
+                base, k = corpus_id, 2
+                while corpus_id in reg and Path(reg[corpus_id]["folder"]) != folder:
+                    corpus_id, k = f"{base}-{k}", k + 1
         print(f"Looking at {len(files)} files ...", file=out)
         g = guessing.guess(files)
         for n in g.notes:
@@ -466,17 +654,31 @@ def add(folder: str | Path, name: str | None = None, corpus_id: str | None = Non
                   + ", ".join(f"{attribute} ({x})" for attribute, _, x in g.code_markers), file=out)
         print(f"Wrote {texts.name} ({len(files)} files; edit it to correct or add text attributes)",
               file=out)
-    if corpus_id in reg and Path(reg[corpus_id]["folder"]) != folder:
-        raise LocalError(f"a corpus {corpus_id!r} is already added from {reg[corpus_id]['folder']}; "
-                         "change the id in " + str(config))
-    info = _build(corpus_id, config, quiet=quiet)
+    try:
+        info = _build(corpus_id, config, quiet=quiet)
+    except BaseException:                      # also Ctrl+C: nothing was added, so nothing is renamed
+        if before is not None:
+            config.write_bytes(before)
+        raise
     _say_what_is_left_out(folder, files, out)
+    taken = registry().get(corpus_id)
+    _replaced(corpus_id, folder, config, taken, out)
     with file_lock("registry"):
         reg = registry()
+        if taken and Path(taken["folder"]) != folder:
+            reg.pop(corpus_id, None)
         reg[corpus_id] = {"folder": str(folder), "config": str(config),
                           "added": reg.get(corpus_id, {}).get("added") or f"{datetime.now():%Y-%m-%d %H:%M}",
                           "indexed": f"{datetime.now():%Y-%m-%d %H:%M}"}
         _save_registry(reg)
+    # added under another id and not removed: that one is this corpus too
+    for old in [c for c, e in reg.items() if c != corpus_id and Path(e["config"]) == config]:
+        try:
+            remove(old)
+            print(f"Removed {old!r}: this corpus is now {corpus_id!r}", file=out)
+        except OSError as e:                   # Windows: its index is open in a running server
+            print(f"This corpus is now {corpus_id!r}, but {old!r} could not be removed ({e}); "
+                  f"later: treebankstudio corpus remove {old}", file=out)
     return corpus_id, info
 
 
@@ -553,8 +755,94 @@ def reindex(corpus_id: str, quiet: bool = False, out=sys.stderr) -> dict:
     return info
 
 
-def remove(corpus_id: str) -> Path:
-    """Forget a corpus and delete its index; its files are not touched."""
+def _described(entry: dict) -> str:
+    """'Name, version V' of an added corpus, as its description says."""
+    try:
+        with open(entry["config"], "rb") as f:
+            c = tomllib.load(f).get("corpus", {})
+        return str(c.get("name") or "") + (f", version {c['version']}" if c.get("version") else "")
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+def import_package(path: str | Path, corpus_id: str | None = None, replace: bool = False, confirm=None,
+                   to: str | Path | None = None, quiet: bool = False, out=sys.stderr) -> tuple[str, dict, dict]:
+    """Install a corpus package (package.py): checked and unpacked into a
+    folder of its own (by default corpora/<id> in the data folder), then
+    indexed. The folder belongs to Treebank Studio: removing the corpus may
+    delete it. An id in use is taken over with replace, or if
+    confirm(question) says yes. Returns (id, index info, package.json)."""
+    import shutil
+
+    from . import package
+    path = Path(path).expanduser().resolve()
+    if path.is_dir():
+        raise LocalError(f"{path} is a folder: to add a folder, use: treebankstudio corpus add {path}")
+    if not path.is_file():
+        raise LocalError(f"no such file: {path}")
+    info = package.read_info(path)
+    cid = _slug(corpus_id or str(info["id"]))
+    target = Path(to).expanduser().resolve() if to else data_dir() / "corpora" / cid
+    reg = registry()
+    old = reg.get(cid)
+    claimed = {Path(e["folder"]) for c, e in reg.items() if c != cid}
+    if target in claimed:
+        raise LocalError(f"{target} is the folder of another corpus: choose another with --to")
+    ours = (target / package.INFO).is_file()          # unpacked from a package before
+    if target.exists() and (not target.is_dir() or (any(target.iterdir()) and not ours)):
+        raise LocalError(f"{target} is not empty: choose another folder with --to")
+    new = (info.get("name") or cid) + (f", version {info['version']}" if info.get("version") else "")
+    if old and (ours or Path(old["folder"]) != target):
+        question = (f"A corpus {cid!r} is already there: {_described(old) or '?'} (from {old['folder']}). "
+                    f"Replace it with {new} from this package?")
+        if not (replace or (confirm and confirm(question))):
+            raise LocalError(f"a corpus {cid!r} is already there ({_described(old) or old['folder']}); to "
+                             "replace it: import again with --replace; or choose another id with --id")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    work = target.parent / f".import-{os.getpid()}-{cid}"
+    aside = target.parent / f".replaced-{os.getpid()}-{cid}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    placed = False
+    try:
+        package.unpack(path, work)
+        config = work / CONFIG_NAME
+        if cid != info["id"]:
+            from .manifest import Manifest
+            m = Manifest.load(config)
+            _rename(config, m, cid, m.name)
+        if ours:
+            target.rename(aside)
+        elif target.exists():
+            target.rmdir()                              # empty
+        work.rename(target)
+        placed = True
+        built = _build(cid, target / CONFIG_NAME, quiet=quiet)
+    except BaseException:                               # also Ctrl+C: as it was
+        if placed:
+            shutil.rmtree(target, ignore_errors=True)
+        if aside.exists():
+            aside.rename(target)
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    shutil.rmtree(aside, ignore_errors=True)
+    config = target / CONFIG_NAME
+    _replaced(cid, target, config, old, out)
+    with file_lock("registry"):
+        reg = registry()
+        reg.pop(cid, None)
+        reg[cid] = {"folder": str(target), "config": str(config), "imported": path.name,
+                    "added": f"{datetime.now():%Y-%m-%d %H:%M}", "indexed": f"{datetime.now():%Y-%m-%d %H:%M}"}
+        _save_registry(reg)
+    return cid, built, info
+
+
+def remove(corpus_id: str, settings: bool = False, out=sys.stderr, files: bool = False) -> Path:
+    """Forget a corpus and delete its index; its files are not touched.
+    settings: also set aside the settings in its folder (set_aside), so that
+    adding it again starts from scratch. Treebank Studio's own description of
+    a recognized corpus is deleted either way. files: for an imported corpus
+    (import_package), also delete its folder; never for an added one."""
     with file_lock(corpus_id), file_lock("registry"):
         reg = registry()
         if corpus_id not in reg:
@@ -569,7 +857,17 @@ def remove(corpus_id: str) -> Path:
         if entry.get("known"):                 # our own copy of its description
             Path(entry["config"]).unlink(missing_ok=True)
         _save_registry(reg)
-    return Path(entry["folder"])
+    folder = Path(entry["folder"])
+    if files and entry.get("imported"):
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+        return folder
+    if settings and not entry.get("known") and Path(entry["config"]).parent == folder:
+        moved = set_aside(folder)
+        if moved:
+            print("Its settings are set aside (renamed, not deleted):", file=out)
+            _say_set_aside(moved, out)
+    return folder
 
 
 def index_problem(path: Path) -> IndexProblem | None:
@@ -779,7 +1077,12 @@ def start_server(wait: float = 30.0, port: int = 0, idle_minutes: float = IDLE_M
            "--idle", str(idle_minutes)]
     kw = {}
     if sys.platform == "win32":
-        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        # a console of its own without a window. Not DETACHED_PROCESS: a
+        # venv's python.exe is a launcher, and the real Python it starts,
+        # finding no console, gets a new visible one (an empty window that
+        # stays open while the server runs). Its children (tasklist) inherit
+        # the hidden console, so they do not flash a window either.
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         kw["start_new_session"] = True
     # the new server is known by this mark in its server.json, not by the

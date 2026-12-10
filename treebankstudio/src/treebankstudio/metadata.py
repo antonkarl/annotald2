@@ -32,6 +32,7 @@ import re
 from pathlib import Path
 
 from .errors import BOM, os_message
+from .files import file_order
 from .manifest import ManifestError
 
 MISSING = {"", "x", "xx", "xxx", "xxxx", "_", "n/a"}
@@ -139,9 +140,9 @@ class InfoPages:
         if not Path(pattern).is_absolute():
             pattern = f"{glob.escape(str(base))}/{pattern}"
         self.pages = {}
-        for p in sorted(glob.glob(pattern)):
-            stem = Path(p).name.split(".")[0] if spec.get("stem") == "first-dot" else Path(p).stem
-            self.pages[stem] = Path(p)
+        for p in sorted(map(Path, glob.glob(pattern)), key=file_order):
+            stem = p.name.split(".")[0] if spec.get("stem") == "first-dot" else p.stem
+            self.pages[stem] = p
         key = spec.get("key", "{_stem}")
         self.keys = [key] if isinstance(key, str) else list(key)   # tried in order
         # fallback: the one page that starts with this prefix and whose period

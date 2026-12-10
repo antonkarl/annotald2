@@ -172,18 +172,29 @@ def read_file(path: Path, id_label: str = "ID", encoding: str = "utf-8",
     return out
 
 
+def _numeral(word: str, number: str, separator: str) -> bool:
+    """A word with a number as its lemma (``1777-1777``, ``iii-3``), not an
+    index. Traces keep their index (anything with ``*``, also a trace with a
+    star missing), and so does ``0``. With ``-``, two different numbers
+    (``1770-71``) are read as a range without a lemma."""
+    if "*" in word or word == "0":
+        return False
+    return not (separator == "-" and word.isdecimal() and word != number)
+
+
 def split_leaf(leaf: str, separator: str | None) -> tuple[str, str | None]:
     """Split a terminal into (word, lemma).
 
-    Same rule as the 2015 engine (create_idomsleaf), verified against the
-    preprocessed files it indexed: split only when there are exactly two parts
-    and the second is not all digits, so ``*T*-1`` stays whole. A bare ``-``
-    is kept as the word ``-`` (the 2015 preprocessing turned it into an empty
-    leaf; it is punctuation, so word counts are unaffected)."""
+    Split only when there are exactly two parts, the first not empty; a
+    second part that is all digits is an index (``*T*-1``) unless the
+    terminal is a numeral with its number as the lemma (_numeral). A bare
+    ``-`` is kept as the word ``-`` (it is punctuation, so word counts are
+    unaffected). The 2015 engine never split at a number (create_idomsleaf);
+    --legacy keeps its results (indexer: idx_leaf; engine: idomsleaf)."""
     if not separator or separator not in leaf:
         return leaf, None
     parts = leaf.split(separator)
-    if len(parts) == 2 and parts[0] and not parts[1].isdecimal():
+    if len(parts) == 2 and parts[0] and (not parts[1].isdecimal() or _numeral(*parts, separator)):
         return parts[0], parts[1]
     return leaf, None
 

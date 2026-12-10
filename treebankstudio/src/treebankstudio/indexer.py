@@ -208,6 +208,7 @@ class Checks:
     """Problems found while indexing (stored in the index, shown by tbs index/info)."""
     DESCRIPTIONS = {
         "malformed_tree": "trees left out because their brackets do not balance, or are too deep",
+        "license_file_missing": "license_file in the corpus description names a file that is not there",
         "no_id": "trees without an ID node (cannot be cited or compared by ID)",
         "duplicate_id": "ID used by more than one tree",
         "nested_id": "ID node inside a tree, not at its top level (misplaced bracket?)",
@@ -235,11 +236,16 @@ class Checks:
                     "examples": self.examples.get(k, [])} for k, n in self.counts.items()}
 
 
-def build_index(manifest: Manifest, out: Path, progress=True, more_labels=()) -> dict:
+def build_index(manifest: Manifest, out: Path, progress=True, more_labels=(), places=None) -> dict:
     """``more_labels``: labels that the index should know although its trees
     may not have them: for an index of some of the trees of a text (check.py),
     the labels of all of them, since what a pattern means can depend on that
-    (engine.Corpus.label_ids)."""
+    (engine.Corpus.label_ids).
+
+    ``places``: for an index of copies of other files, perhaps with only
+    some of their trees (filesearch.py): {copy: (name, numbers)}, the name of
+    the file it is a copy of, and for its n-th tree (from 1) the tree's
+    (ordinal, position) in that file, or None if it has all the trees."""
     t0 = time.perf_counter()
     labels, words_i, lemmas_i, tokens_i = _Interner(), _Interner(), _Interner(), _Interner()
     excluded = frozenset(manifest.punctuation_labels) | frozenset(manifest.code_labels)
@@ -255,8 +261,11 @@ def build_index(manifest: Manifest, out: Path, progress=True, more_labels=()) ->
                          "text_legacy", "treewords_legacy", "words", "wordmask", "penn")}
     texts, texts_legacy = [], []
     sources = MetadataSources(manifest)
-    TA = {k: [] for k in ["tree_id"] + sources.tree_names} if sources.has_tree_level else None
     checks = Checks()
+    lic = manifest.license_path()
+    if lic is not None and not lic.is_file():
+        checks.add("license_file_missing", str(lic))
+    TA = {k: [] for k in ["tree_id"] + sources.tree_names} if sources.has_tree_level else None
     seen_ids: dict[str, str] = {}
     top_skip = set(manifest.code_labels) | {manifest.id_label}
     if sources.tree_node:
@@ -279,6 +288,9 @@ def build_index(manifest: Manifest, out: Path, progress=True, more_labels=()) ->
 
     for text_no, path in enumerate(files, 1):
         file = path.name if unique else manifest.relative(path)
+        numbers = None
+        if places and path in places:
+            file, numbers = places[path]
         attrs = sources.text_attrs(manifest.filename_attributes(path.name), path.stem, path.name,
                                    manifest.relative(path))
         bad: list[str] = []
@@ -300,6 +312,9 @@ def build_index(manifest: Manifest, out: Path, progress=True, more_labels=()) ->
         new_words_per_tree, legacy_terms_per_tree = [], []
         for ordinal, pt in enumerate(trees, 1):
             tree_id += 1
+            position = pt.extra.get("position", ordinal)
+            if numbers:
+                ordinal, position = numbers[position - 1]
             where = f"{file}:{ordinal}" + (f" {pt.tree_ref}" if pt.tree_ref else "")
             if pt.tree_ref is None:
                 checks.add("no_id", where)
@@ -367,7 +382,7 @@ def build_index(manifest: Manifest, out: Path, progress=True, more_labels=()) ->
                             # 2015 idomsleaf/idomslemma only saw split words
                             row[9] = words_i(word)
                             row[10] = lemmas_i(lemma) if lemma is not None else None
-                            row[8] = strip_index(word)[1]   # index on a trace: *T*-1
+                            row[8] = strip_index(child)[1]  # '-n' on the leaf as written (2015: never a lemma)
                             row[20] = trace_index(word)
                             row[23] = wn[0] if is_word else None      # wpos
                         words.append(word)
@@ -407,7 +422,7 @@ def build_index(manifest: Manifest, out: Path, progress=True, more_labels=()) ->
             # the tree's place in the file, counting every tree, also those
             # left out (skip_root_labels: CODE-only trees; malformed ones),
             # which ordinal does not: how Annotald addresses a tree
-            T["position"].append(pt.extra.get("position", ordinal))
+            T["position"].append(position)
             T["tree_ref"].append(pt.tree_ref)
             T["text"].append(" ".join(new_words))
             T["treewords"].append(len(new_words))
@@ -450,6 +465,9 @@ def build_index(manifest: Manifest, out: Path, progress=True, more_labels=()) ->
         "name": manifest.name,
         "version": manifest.version,
         "license": manifest.license,
+        "license_url": manifest.license_url,
+        # where the text was when the index was built (to show; not part of a search)
+        "license_file": str(lic) if lic is not None and lic.is_file() else "",
         "text_key": manifest.text_key or "",
         "text_attributes": attr_names,
         "lemma_separator": manifest.lemma_separator or "",

@@ -7,7 +7,9 @@ Example (manifests/icepahc-v2024.03.toml)::
     id = "icepahc-v2024.03"
     name = "Icelandic Parsed Historical Corpus (IcePaHC)"
     version = "2024.03"
-    license = "CC BY 4.0"
+    license = "CC-BY-4.0"    # an SPDX identifier (https://spdx.org/licenses/), or the license's name
+    license_url = "https://creativecommons.org/licenses/by/4.0/"   # optional: where its terms are
+    license_file = "../corpora/icepach-v2024.03/cc-by-4.0.txt"     # optional: its text; relative to this file
     files = "../corpora/icepach-v2024.03/psd/*.psd"   # relative to this file; any suffix
     # or several: files = ["texts-MHG/*.txt", "texts-NHG/*.txt"]; with subfolders: "**/*.psd"
     exclude = ["../corpora/x/old/*.psd"]   # optional: matched files to leave out
@@ -46,6 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import UserError, os_message
+from .files import file_order
 from .psd import has_trees, split_word_marker
 
 
@@ -61,6 +64,8 @@ class Manifest:
     version: str
     license: str
     files_glob: str | list[str]
+    license_url: str = ""
+    license_file: str = ""                     # as written: relative to the manifest
     # globs (relative to the manifest) of files matched by files_glob but left out
     files_exclude: list[str] = field(default_factory=list)
     trees_only: bool = False
@@ -103,6 +108,8 @@ class Manifest:
                 name=c.get("name", c["id"]),
                 version=str(c.get("version", "")),
                 license=c.get("license", ""),
+                license_url=c.get("license_url", ""),
+                license_file=c.get("license_file", ""),
                 files_glob=c["files"],
                 files_exclude=list(c.get("exclude", [])),
                 trees_only=bool(c.get("trees_only", False)),
@@ -141,7 +148,7 @@ class Manifest:
             return {Path(f) for p in full for f in glob.glob(p, recursive=True)}
         patterns = [self.files_glob] if isinstance(self.files_glob, str) else self.files_glob
         pattern = ", ".join(patterns)
-        found = sorted(matches(patterns) - matches(self.files_exclude))
+        found = sorted(matches(patterns) - matches(self.files_exclude), key=file_order)
         if not found:
             raise ManifestError(f"{self.path}: no files match {pattern}")
         if self.trees_only:
@@ -149,6 +156,13 @@ class Manifest:
             if not found:
                 raise ManifestError(f"{self.path}: none of the files that match {pattern} has trees")
         return found
+
+    def license_path(self) -> Path | None:
+        """The file with the license's text, if the manifest names one."""
+        if not self.license_file:
+            return None
+        p = Path(self.license_file).expanduser()
+        return p if p.is_absolute() else (self.path.parent / p).resolve()
 
     def relative(self, path: Path) -> str:
         """A file's path from the manifest's folder (texts-MHG/x.txt), or its

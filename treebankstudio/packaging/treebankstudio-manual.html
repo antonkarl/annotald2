@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treebank Studio manual</title>
+<style>
+  :root {
+    --page: #d2b48c; --edit: #feedd5; --edit-border: #857259; --surface: #fef6ea;
+    --ink: #1d1b18; --muted: #6f6150; --accent: #4682b4;
+    --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+    --mono: ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 var(--sans); }
+  main { max-width: 860px; margin: 24px auto; padding: 24px 32px 36px; background: var(--edit); border: 1px solid var(--edit-border); }
+  h1 { font-size: 26px; margin: 0 0 4px; font-weight: 650; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  h2 { font-size: 21px; margin: 40px 0 8px; font-weight: 650; border-top: 1px solid var(--edit-border); padding-top: 18px; }
+  h3 { font-size: 17px; margin: 24px 0 6px; font-weight: 650; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  a { color: var(--accent); }
+  code { font: 14px var(--mono); }
+  pre { background: var(--surface); border: 1px solid var(--edit-border); border-radius: 8px; padding: 10px 14px; overflow-x: auto; }
+  pre code { font-size: 13.5px; }
+  pre .out { color: var(--muted); }
+  table { border-collapse: collapse; margin: 8px 0 12px; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid #e3cfb0; }
+  th { font-weight: 650; }
+  td:first-child { white-space: nowrap; }
+  table.options td:first-child { width: 30%; }
+  .note { color: var(--muted); font-size: 14.5px; }
+  .tip { background: var(--surface); border-left: 4px solid var(--accent); padding: 8px 12px; margin: 10px 0; }
+  nav.toc ol { columns: 2; column-gap: 28px; margin: 6px 0 0; }
+  nav.toc li { break-inside: avoid; }
+  @media (max-width: 640px) {
+    main { margin: 0; padding: 16px; border-left: none; border-right: none; }
+    nav.toc ol { columns: 1; }
+    td:first-child { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<main>
+<h1>Treebank Studio manual</h1>
+<p class="sub">Treebank Studio {TBS_VERSION}, on your own computer</p>
+
+<p>This manual explains how to use Treebank Studio on your own computer: adding and looking after corpora, the
+settings files that say how a corpus is read, giving corpora to others, and searching from the terminal. To get
+started, read <a href="treebankstudio-guide.html">the short guide</a> first. The query language itself, PaCQL, is
+explained in the documentation inside Treebank Studio (the page's menu) and on
+<a href="https://treebankstudio.org">treebankstudio.org</a>.</p>
+<p>Every command can be typed as <code>treebankstudio</code> or as the short <code>tbs</code>; this manual uses
+<code>tbs</code>. The examples were run on IcePaHC 2024.03, which is free to use (CC BY 4.0), and the output
+is shortened where it is long.</p>
+
+<nav class="toc">
+<ol>
+  <li><a href="#model">How Treebank Studio sees a corpus</a></li>
+  <li><a href="#add">Adding a corpus</a></li>
+  <li><a href="#settings">Settings: <code>treebankstudio.toml</code> and <code>texts.tsv</code></a></li>
+  <li><a href="#reindex">Keeping the index up to date</a></li>
+  <li><a href="#list">Listing, describing and removing corpora</a></li>
+  <li><a href="#share">Giving a corpus to others</a></li>
+  <li><a href="#query">Queries in the terminal</a></li>
+  <li><a href="#check">Checks</a></li>
+  <li><a href="#running">Starting and stopping</a></li>
+  <li><a href="#problems">Problems and messages</a></li>
+  <li><a href="#options">Every command and option</a></li>
+</ol>
+</nav>
+
+<!-- ======================================================================= -->
+<h2 id="model">1. How Treebank Studio sees a corpus</h2>
+
+<p>A <strong>corpus</strong> is a folder of tree files (<code>.psd</code>, or <code>.txt</code> files with trees
+in them) together with two small settings files that Treebank Studio writes into the same folder:</p>
+<ul>
+  <li><code>treebankstudio.toml</code> says <em>how to read</em> the trees: which label holds the tree IDs, which
+  labels are punctuation, how lemmas are written, and so on (<a href="#settings">section 3</a>);</li>
+  <li><code>texts.tsv</code> says <em>what each text is</em>: a table with one row per file, with its year, genre
+  and anything else you want to search by.</li>
+</ul>
+<p>From the tree files and the settings, Treebank Studio builds a <strong>search index</strong>. The index is
+kept in Treebank Studio's own folder, not in yours, and every search runs on it. That is why searching is fast,
+and also why the index must be <strong>rebuilt</strong> when the trees or the settings change
+(<a href="#reindex">section 4</a>).</p>
+
+<pre><code>your folder                                  Treebank Studio's folder
+  *.psd  ─┐
+  treebankstudio.toml ─┼──  corpus add / reindex  ──▶  the index  ──▶  the page, or tbs query
+  texts.tsv ─┘</code></pre>
+
+<p>Each corpus has an <strong>id</strong>, a short name such as <code>icepahc</code> that you type in commands,
+and a <strong>name</strong>, such as <code>IcePaHC</code>, that the page shows. Both are in the settings.</p>
+
+<p>There are two ways to search:</p>
+<ul>
+  <li><strong>A corpus you have added:</strong> every query is quick, on the page or in the terminal
+  (<code>tbs query -c icepahc</code>).</li>
+  <li><strong>Files you have not added</strong>, in the terminal only: <code>tbs query QUERY FOLDER</code>. Nothing
+  is added, but each search reads the files again, so it takes seconds rather than a fraction of one
+  (<a href="#query-files">section 7.2</a>).</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2 id="add">2. Adding a corpus</h2>
+
+<pre><code>tbs corpus add ~/corpora/icepahc</code></pre>
+<p>This looks at the files, writes the two settings files, builds the index, and remembers the corpus. For
+IcePaHC (61 files) it takes about 20 seconds:</p>
+<pre><code><span class="out">Looking at 61 files ...
+Wrote treebankstudio.toml (ID label ID; punctuation ", ,, -, ., :, ;, LB; codes CODE; lemmas)
+Attributes from codes in the trees: page (&lt;P_388&gt;)
+Wrote texts.tsv (61 files; edit it to correct or add text attributes)
+icepahc: 61 files, 72976 trees -&gt; ~/.local/share/treebankstudio/indexes
+checks:
+        75  trees left out because their root is a skip_root_labels label (e.g. CODE)
+        17  trees without an ID node (cannot be cited or compared by ID)
+            e.g. 1150.homiliubok.rel-ser.psd:695
+            e.g. 1150.homiliubok.rel-ser.psd:1037
+Added as 'icepahc': use this name to reindex or remove it (e.g. corpus reindex icepahc); corpus list shows all.</span></code></pre>
+<p>Read the second line carefully: it is what Treebank Studio <em>guessed</em> about your trees. If a guess is
+wrong (a label counted as punctuation that is not, lemmas not found), correct it in
+<code>treebankstudio.toml</code> and reindex (<a href="#settings-format">section 3.3</a>). The
+<strong>checks</strong> at the end are things noticed in the trees themselves: trees without an ID, IDs used
+twice, and the like, each with an example file and tree number. They are not errors in Treebank Studio, but you
+may want to correct them in the corpus.</p>
+
+<h3 id="add-which">2.1 Which files are read</h3>
+<ul>
+  <li>The <code>.psd</code> files in the folder. If there are none, the <code>.txt</code> files that have trees in
+  them (other <code>.txt</code> files, such as notes, are left out).</li>
+  <li>If the folder has no tree files of its own, the first folders below it that do. Deeper folders below a
+  folder with trees are left out, since they are often older versions or drafts; <code>corpus add</code> says
+  so.</li>
+  <li><code>--recursive</code>: the files in all subfolders, however deep.</li>
+</ul>
+<p>For example, the IPCHG as it comes from GitHub (<code>IPCHG-Corpus</code>) has its texts in
+<code>texts-MHG</code>, <code>texts-ENHG</code> and <code>texts-NHG</code>, with older versions in folders below
+them. <code>tbs corpus add ~/corpora/IPCHG-Corpus --name IPCHG --id ipchg</code> reads the three folders and leaves
+the older versions out; lemmas and split words are recognized, and <code>texts.tsv</code> gets the year, period,
+title, genre and region of each text from the tree IDs and file names.</p>
+
+<h3 id="add-options">2.2 Options</h3>
+<table>
+  <tr><th>Option</th><th>What it does</th></tr>
+  <tr><td><code>--name "IcePaHC"</code></td><td>The name the page shows. Default: the folder's name.</td></tr>
+  <tr><td><code>--id icepahc</code></td><td>The id you type in commands. Default: made from the name or the folder's
+  name; folder names such as <code>psd</code> or <code>finished</code> are skipped in favour of the one above.</td></tr>
+  <tr><td><code>--recursive</code></td><td>Read the files in all subfolders.</td></tr>
+  <tr><td><code>--fresh</code></td><td>Start from scratch: set the old settings files aside and guess them again
+  (<a href="#fresh">section 3.7</a>).</td></tr>
+  <tr><td><code>--replace</code></td><td>If a corpus in another folder has this id, replace it without asking
+  (<a href="#add-taken">2.4</a>).</td></tr>
+  <tr><td><code>-q</code></td><td>Quiet: no progress while indexing.</td></tr>
+</table>
+
+<h3 id="add-again">2.3 Adding a folder again</h3>
+<p>A folder that already has a <code>treebankstudio.toml</code> is read <em>as its settings say</em>: nothing is
+guessed again, and your edits stay. This is also how you add a corpus that someone has set up for you, or one you
+keep in git with its settings. If you give <code>--name</code> or <code>--id</code>, only those two lines of the
+settings change. To have everything guessed again, use <code>--fresh</code>.</p>
+
+<h3 id="add-taken">2.4 An id that is already taken</h3>
+<p>If another folder's corpus already has the id (say, an older release of the same corpus), <code>corpus
+add</code> asks:</p>
+<pre><code><span class="out">A corpus 'ipchg' is already added from ~/corpora/ipchg-old. Replace it with this one? [y/N]</span></code></pre>
+<ul>
+  <li><strong>Yes</strong> replaces it: the new folder gets the id, the old corpus's index goes. Its files and
+  settings are not touched.</li>
+  <li><strong>No</strong>: if you chose the id (<code>--id</code>, or the one in the folder's settings), nothing is
+  done. If Treebank Studio made up the id from the folder's name, the new corpus gets a number instead:
+  <code>ipchg-2</code>.</li>
+  <li>In a script, where there is no one to ask, give <code>--replace</code>, or another id with
+  <code>--id</code>.</li>
+</ul>
+
+<h3 id="add-years">2.5 Years from file names</h3>
+<p>If a file name starts with four digits, they are taken as the year of the text:
+<code>1250.thetubrot.nar-sag.psd</code> is from 1250 (<code>19xx</code> and <code>180x</code> count too, as
+"some year in that range"). Treebank Studio cannot know what the digits mean, so numbered files
+(<code>0001_letter.psd</code>) get the years 0001, 0002 …, and a year elsewhere in the name
+(<code>letter-1770.psd</code>) is not found. The other parts of names like IcePaHC's
+(<code>year.textid.genre-subgenre.psd</code>) become <code>textid</code>, <code>genre</code> and
+<code>subgenre</code>. Whatever is guessed goes into <code>texts.tsv</code>, where you can correct it
+(<a href="#texts">3.5</a>). The century is worked out from the year.</p>
+
+<h3 id="add-known">2.6 Corpora Treebank Studio recognizes</h3>
+<p>For some corpora that you have your own copy of, Treebank Studio has the settings already: PPCME2 (release 4),
+PPCEME (release 3) and PPCMBE2 (release 1) of the Penn Parsed Corpora of Historical English. Give it the folder that
+holds them (<code>tbs corpus add /path/to/ppche4</code>) or one release folder. Nothing is written into these
+folders: the settings are kept in Treebank Studio's own folder, and the text attributes come from each release's
+information pages.</p>
+
+<!-- ======================================================================= -->
+<h2 id="settings">3. Settings: <code>treebankstudio.toml</code> and <code>texts.tsv</code></h2>
+
+<p>These two files decide what Treebank Studio finds. Both are plain text: open them in any text editor
+(<code>texts.tsv</code> also in a spreadsheet), and keep them with the corpus, in its git repository say.</p>
+
+<div class="tip"><strong>The one rule:</strong> after <em>any</em> change to either file, run
+<code>tbs corpus reindex ID</code>. The index is built from them, so until you reindex, searches still use the old
+settings.</div>
+
+<h3 id="settings-example">3.1 What <code>corpus add</code> writes</h3>
+<p>For IcePaHC, with the license filled in by hand afterwards:</p>
+<pre><code># How Treebank Studio reads this corpus. Written by 'treebankstudio corpus add'
+# (2026-12-10) from what it found in the files; edit as needed and
+# run 'treebankstudio corpus reindex icepahc' afterwards.
+
+[corpus]
+id = "icepahc"
+name = "IcePaHC"
+version = "2024.03"
+# the license: an SPDX identifier such as CC-BY-4.0 (https://spdx.org/licenses/), or its name
+license = "CC-BY-4.0"
+# where its terms are, and its text in this folder (both optional)
+license_url = "https://creativecommons.org/licenses/by/4.0/"
+license_file = "cc-by-4.0.txt"
+files = "*.psd"
+
+[format]
+id_label = "ID"
+# terminals under these labels are not words (word counts, strings)
+punctuation_labels = ["\"", ",", "-", ".", ":", ";", "LB"]
+code_labels = ["CODE"]
+# trees that consist only of one of these are bookkeeping, not sentences
+skip_root_labels = ["CODE"]
+# words are written word-lemma
+lemma_separator = "-"
+
+[metadata]
+# the text attributes come from texts.tsv: one row per file, first column the
+# file name; every other column is an attribute (where: and meta: in queries).
+# Files with the same textid are one text.
+text_key = "textid"
+
+[[metadata.tables]]
+file = "texts.tsv"
+key_column = "file"
+key = "{_file}"
+
+# 1150 -&gt; 12
+[[metadata.derived]]
+name = "century"
+rule = "century"
+from = "year"
+
+# attributes of trees from codes such as &lt;P_388&gt;: a value holds until the next one, and a
+# tree has the one at its first word. Rename or delete them as needed.
+[[metadata.code_markers]]
+name = "page"
+pattern = '^&lt;P_([^&gt;]+)&gt;$'</code></pre>
+<p>Lines starting with <code>#</code> are comments. Text values are in double quotes; lists are in square
+brackets. A pattern in single quotes (<code>'^&lt;P_…'</code>) is taken exactly as written, which is handy for
+backslashes. The three parts, <code>[corpus]</code>, <code>[format]</code> and <code>[metadata]</code>, are
+explained below.</p>
+
+<h3 id="settings-corpus">3.2 <code>[corpus]</code>: what the corpus is</h3>
+<table>
+  <tr><th>Key</th><th>Meaning</th></tr>
+  <tr><td><code>id</code></td><td>The short id used in commands. Letters, digits, <code>-</code>, <code>.</code>
+  and <code>_</code>. To change it, prefer <code>tbs corpus add FOLDER --id NEW</code>, which also tidies up the
+  old one.</td></tr>
+  <tr><td><code>name</code></td><td>The name the page shows.</td></tr>
+  <tr><td><code>version</code></td><td>Optional; shown with the name, and part of an exported file's name
+  (<code>icepahc-2024.03.corpus</code>).</td></tr>
+  <tr><td><code>license</code></td><td>The corpus's license. For a standard license, its short identifier from
+  <a href="https://spdx.org/licenses/">spdx.org/licenses</a>: <code>CC-BY-4.0</code>, <code>CC-BY-SA-4.0</code>,
+  <code>CC-BY-NC-SA-4.0</code>, <code>CC0-1.0</code>, <code>LGPL-3.0-or-later</code>. For any other, its name.</td></tr>
+  <tr><td><code>license_url</code></td><td>Optional: where the license's terms can be read.</td></tr>
+  <tr><td><code>license_file</code></td><td>Optional: the license's text, a file in the folder
+  (<code>LICENSE</code>, <code>cc-by-4.0.txt</code>). <code>corpus add</code> fills it in when the folder has one
+  such file. It travels with the corpus when you export it.</td></tr>
+  <tr><td><code>files</code></td><td>Which files are the corpus, as a pattern from this folder: <code>"*.psd"</code>;
+  in subfolders <code>"psd/*.psd"</code>; in all subfolders <code>"**/*.psd"</code>; or a list of patterns:
+  <code>["texts-MHG/*.txt", "texts-NHG/*.txt"]</code>.</td></tr>
+  <tr><td><code>exclude</code></td><td>Optional: a list of patterns for files to leave out, e.g.
+  <code>["old/*.psd"]</code>.</td></tr>
+  <tr><td><code>trees_only</code></td><td><code>true</code>: leave out files without trees (notes and readmes among
+  <code>.txt</code> files).</td></tr>
+</table>
+<p>The license lines change nothing in searching. They matter when you <a href="#share">give the corpus to
+others</a>, and <code>tbs info</code> shows them.</p>
+
+<h3 id="settings-format">3.3 <code>[format]</code>: how the trees are read</h3>
+<table>
+  <tr><th>Key</th><th>Meaning</th></tr>
+  <tr><td><code>id_label</code></td><td>The label of the node that holds a tree's ID, usually <code>ID</code>:
+  <code>(ID 1210.JARTEIN.REL-SAG,.31)</code>. Results show it, and trees can be found by it.</td></tr>
+  <tr><td><code>punctuation_labels</code></td><td>Labels whose terminals are punctuation, not words: <code>,</code>
+  <code>.</code> and often <code>"</code>, <code>:</code>, <code>;</code>, <code>-</code>, <code>LB</code>.</td></tr>
+  <tr><td><code>code_labels</code></td><td>Labels of codes and markup, not words: usually <code>CODE</code>.</td></tr>
+  <tr><td><code>ignore_labels</code></td><td>Optional. Labels that structural relations skip, as CorpusSearch's
+  <code>ignore_nodes</code> does. Default: the punctuation and code labels.</td></tr>
+  <tr><td><code>skip_root_labels</code></td><td>Trees that consist only of one of these (a lone
+  <code>(CODE &lt;P_12&gt;)</code>) are bookkeeping, not sentences, and are left out of the index.</td></tr>
+  <tr><td><code>lemma_separator</code></td><td>If words carry their lemma, the character between them:
+  <code>"-"</code> for <code>maður-maður</code>, <code>"="</code> for <code>Mann=Mann</code>. Leave it out if there
+  are no lemmas.</td></tr>
+  <tr><td><code>split_word_marker</code></td><td>How a word split in two by the annotation is marked:
+  <code>"$"</code> (<code>fyrir$ $gefa</code>, the default) or <code>"@"</code> (<code>zu@ @m</code>). The parts count
+  as one word, shown joined.</td></tr>
+</table>
+<p><strong>What punctuation and code labels change.</strong> Their terminals are not words: they are left out of
+the text column, word counts and the string relations, and broad patterns such as <code>.*</code> do not match
+them (a pattern that names them, such as <code>,</code> or <code>CODE</code>, still finds them). Relations that
+count positions among sisters, such as <code>iprecedes</code>, <code>idomsfirst</code> and
+<code>idomsonly</code>, skip the <code>ignore_labels</code>.</p>
+<p><strong>Signs that a guess was wrong</strong>, and what to change:</p>
+<ul>
+  <li><em>Commas or full stops show up as words</em> in the text column, or <code>.*</code> matches them: add their
+  label to <code>punctuation_labels</code>.</li>
+  <li><em>A real word class is missing from results</em>, as if it were punctuation: take its label out of
+  <code>punctuation_labels</code>. This can happen with a rare label that has only punctuation-like words in it.</li>
+  <li><em>Words look like <code>maður-maður</code></em> in the text column, or lemma searches find nothing: set
+  <code>lemma_separator</code>. If words with a hyphen of their own are cut, it was set when it should not
+  be.</li>
+  <li><em>Results have no tree IDs</em>: set <code>id_label</code> to the label your trees use.</li>
+  <li><em>Many one-node trees in results</em>, or tree numbers that do not match another tool's: check
+  <code>skip_root_labels</code>.</li>
+</ul>
+
+<h3 id="texts">3.4 <code>texts.tsv</code>: text attributes</h3>
+<p>A table with one row per file. The first column, <code>file</code>, is the file's name; every other column is
+a <strong>text attribute</strong> that queries can use. As written for IcePaHC:</p>
+<pre><code>file                            textid        year  genre  subgenre
+1150.firstgrammar.sci-lin.psd   firstgrammar  1150  sci    lin
+1150.homiliubok.rel-ser.psd     homiliubok    1150  rel    ser
+1210.jartein.rel-sag.psd        jartein       1210  rel    sag</code></pre>
+<ul>
+  <li><strong>Edit it in a spreadsheet</strong> (LibreOffice, Excel): correct values, add columns such as
+  <code>author</code>, <code>dialect</code> or <code>region</code>. Save it as tab-separated text, UTF-8. Leave the
+  <code>file</code> column as it is.</li>
+  <li><strong>Files with the same <code>textid</code> are one text</strong>: give the parts of a text split over
+  several files the same <code>textid</code>.</li>
+  <li><strong>An empty cell</strong> means the value is not known.</li>
+  <li>Use the attributes in queries:
+<pre><code>IP-MAT idoms NP-SBJ
+
+where:
+text year 19[0-4].
+text genre nar
+
+meta:
+text dialect</code></pre>
+  <code>where:</code> keeps results from texts that match; <code>meta:</code> adds the attribute as a column to the
+  results.</li>
+  <li>Treebank Studio adds a few attributes of its own, worked out from the trees: <code>texttrees</code>,
+  <code>totalwords</code>, <code>meantreewords</code>, <code>mediantreewords</code>, <code>meanwordletters</code>
+  and <code>lexicaldiversity</code>. <code>tbs info ID</code> lists all attributes a corpus has.</li>
+  <li><strong>When files come and go</strong> (a new file, a renamed one, parts joined into one file),
+  <code>corpus reindex</code> keeps <code>texts.tsv</code> in step: a new file gets a guessed row (check it), and the
+  row of a file that is gone moves to <code>texts.removed.tsv</code>, with whatever you typed into it, so you can
+  copy the values to the file that took its place. Rows of files that are still there are never changed.</li>
+</ul>
+
+<h3 id="metadata">3.5 <code>[metadata]</code>: where attributes come from</h3>
+<table>
+  <tr><th>Key</th><th>Meaning</th></tr>
+  <tr><td><code>text_key</code></td><td>The attribute that names a text: <code>"textid"</code>.</td></tr>
+  <tr><td><code>[[metadata.tables]]</code></td><td>A table of attributes: <code>file</code> (the table, here
+  <code>texts.tsv</code>), <code>key_column</code> (its column naming the file) and <code>key</code> (what that
+  column holds: <code>"{_file}"</code> the file name, <code>"{_path}"</code> its path below the corpus folder, for
+  corpora in subfolders). A <code>.csv</code> file is read with commas.</td></tr>
+  <tr><td><code>[[metadata.derived]]</code></td><td>An attribute worked out from another. <code>rule =
+  "century"</code> (1150 → 12); <code>rule = "threshold"</code> with <code>at = 1540</code> ("1" from that year on,
+  else "0"); <code>rule = "map"</code> with <code>values = {nar = "narrative", rel = "religious"}</code>;
+  <code>rule = "regex"</code> with a <code>pattern</code> and a <code>value</code>. Always with <code>name</code> and
+  <code>from</code>.</td></tr>
+  <tr><td><code>[[metadata.code_markers]]</code></td><td>An attribute of <em>trees</em>, from codes in the trees
+  such as <code>&lt;P_388&gt;</code>: <code>name</code> and a <code>pattern</code> whose first group is the value. A
+  value holds until the next code of the same kind, and a tree gets the one in force at its first word. Query it
+  like a text attribute: <code>text page 388</code> under <code>where:</code>. <code>corpus add</code> finds page codes; HeliPaD-style fitts and lines too.</td></tr>
+  <tr><td><code>filename_pattern</code></td><td>Attributes straight from file names, without a table: a regular
+  expression with named groups, e.g.
+  <code>'^(?P&lt;year&gt;\d+)\.(?P&lt;textid&gt;[^.]+)\.(?P&lt;genre&gt;[^-.]+)-(?P&lt;subgenre&gt;[^.]+)\.psd$'</code>.</td></tr>
+</table>
+<p class="note">Some corpora that Treebank Studio recognizes use two more kinds of source, information pages and
+nodes in the trees that hold metadata. You will not need them for a corpus of your own.</p>
+
+<h3 id="fresh">3.6 Starting over</h3>
+<p>If the settings have gone wrong, or the corpus has changed a lot, let Treebank Studio guess them again:</p>
+<pre><code>tbs corpus add --fresh ~/corpora/icepahc</code></pre>
+<pre><code><span class="out">Starting from scratch; the old settings are set aside (renamed, not deleted):
+  treebankstudio.toml -&gt; treebankstudio.2026-12-10.toml
+  texts.tsv -&gt; texts.2026-12-10.tsv
+Looking at 61 files ...</span></code></pre>
+<p>The old files are <strong>never deleted</strong>: they get the day's date in their names (and <code>-2</code>,
+<code>-3</code> for further times the same day), so you can copy back the columns or lines you typed by hand,
+such as the license or an author column. The corpus keeps its id and name. If anything goes wrong while adding,
+the old files are put back.</p>
+<p><code>tbs corpus remove ID --settings</code> does the same renaming when you remove a corpus, so that adding its
+folder later starts from scratch.</p>
+
+<!-- ======================================================================= -->
+<h2 id="reindex">4. Keeping the index up to date</h2>
+<pre><code>tbs corpus reindex icepahc
+tbs corpus reindex all</code></pre>
+<p>Rebuild the index after <strong>any</strong> change: trees corrected, files added, renamed or removed,
+<code>texts.tsv</code> or <code>treebankstudio.toml</code> edited. The index is always built from the files as
+they are now. Reindex prints the same counts and checks as <code>corpus add</code>, and says which files are new
+and which are gone (<a href="#texts">3.4</a>).</p>
+<p>A Treebank Studio that is running picks up the new index by itself: run the search again. A search that was
+already running finishes on the old index.</p>
+<p>After an update of Treebank Studio that needs the indexes rebuilt, it says so, and offers to do it when you
+start it or run a query.</p>
+
+<!-- ======================================================================= -->
+<h2 id="list">5. Listing, describing and removing corpora</h2>
+<pre><code>tbs corpus list</code></pre>
+<pre><code><span class="out">icepahc   ~/corpora/icepahc   added                       indexed 2026-12-10 02:48
+letters   ~/.local/share/treebankstudio/corpora/letters   imported from letters.corpus   indexed 2026-12-10 03:10</span></code></pre>
+<p>One line per corpus: its id, its folder, whether you <em>added</em> it from a folder of your own or
+<em>imported</em> it from a <code>.corpus</code> file (<a href="#share">section 6</a>), and when it was last
+indexed. A note at the end says when something needs doing: "index missing: reindex", "index from an older
+version: reindex".</p>
+
+<pre><code>tbs info icepahc</code></pre>
+<pre><code><span class="out">IcePaHC 2024.03 (icepahc)
+license: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/; text: ~/corpora/icepahc/cc-by-4.0.txt)
+61 files, 72976 trees, 1881659 nodes; built 2026-12-10T02:48:13
+text attributes: textid, year, genre, subgenre, century, texttrees, totalwords, meantreewords, ...
+tree attributes: page
+checks: ...</span></code></pre>
+<p>What a corpus is and what you can search it by.</p>
+
+<pre><code>tbs corpus remove icepahc</code></pre>
+<ul>
+  <li>For a corpus you <strong>added</strong>: Treebank Studio forgets it and deletes its index. Its folder, the
+  tree files and the settings, are not touched. <code>--settings</code> also sets the settings files aside
+  (<a href="#fresh">3.6</a>).</li>
+  <li>For a corpus you <strong>imported</strong>: it asks whether to delete its files too, since Treebank Studio
+  unpacked them. If you say no, or there is no one to ask, the files are kept, and it says where.</li>
+</ul>
+<p><strong>A corpus folder you moved:</strong> <code>tbs corpus remove ID</code>, then <code>tbs corpus add</code>
+from its new place. Its settings move with it.</p>
+
+<!-- ======================================================================= -->
+<h2 id="share">6. Giving a corpus to others</h2>
+<p>To give a corpus to another Treebank Studio user, export it as one file:</p>
+<pre><code>tbs corpus export icepahc</code></pre>
+<pre><code><span class="out">Wrote ~/icepahc-2024.03.corpus: 64 files, 6.8 MB
+This is a file for other people: what you give them is the corpus itself.
+license: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/; text: cc-by-4.0.txt (in the package))
+  Whether the terms allow passing it on is for you to check.</span></code></pre>
+<p>The file goes in the folder you are in; give a file name or folder after the id to put it elsewhere
+(<code>tbs corpus export icepahc ~/Desktop</code>). Its name has the version if the settings give one.</p>
+<p><strong>What is in it:</strong> the tree files, <code>treebankstudio.toml</code>, <code>texts.tsv</code>, the
+license's text if <code>license_file</code> names it, and a list of checksums. Nothing else from the folder
+(notes, older versions, <code>texts.removed.tsv</code>), and not the index: the person who imports it builds that,
+which takes about as long as adding it. Exporting the same corpus twice gives the same file.</p>
+<p><strong>The license.</strong> You are passing on the corpus itself, so say on what terms: fill in
+<code>license</code>, and if you can <code>license_url</code> and <code>license_file</code>
+(<a href="#settings-corpus">3.2</a>). Without them, <code>export</code> warns that those who get the file will not
+know their terms. Treebank Studio does not decide whether a license allows passing a corpus on; that is for you to
+check. Corpora you have under a license agreement, such as the PPCHE, usually may not be passed on.</p>
+
+<h3 id="import">6.1 Importing</h3>
+<pre><code>tbs corpus import icepahc-2024.03.corpus</code></pre>
+<pre><code><span class="out">IcePaHC, version 2024.03
+license: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/; text: ~/.local/share/treebankstudio/corpora/icepahc/cc-by-4.0.txt)
+icepahc: 61 files, 72976 trees, in ~/.local/share/treebankstudio/corpora/icepahc
+Imported as 'icepahc' (corpus remove icepahc removes it, and can delete its files)</span></code></pre>
+<p>Import checks the file, unpacks it into Treebank Studio's own folder (<code>corpora/ID</code>), builds the index,
+and shows the corpus's name, version, license and, if the corpus says, how to cite it. Read the license before you
+use the corpus.</p>
+<table>
+  <tr><th>Option</th><th>What it does</th></tr>
+  <tr><td><code>--id ID</code></td><td>Install it under another id, e.g. to keep two versions side by side.</td></tr>
+  <tr><td><code>--replace</code></td><td>If a corpus already has this id, replace it without asking. Without it,
+  import asks (naming both corpora and their versions), and in a script it stops.</td></tr>
+  <tr><td><code>--to FOLDER</code></td><td>Unpack it there instead: an empty folder, or a new one.</td></tr>
+  <tr><td><code>-q</code></td><td>No progress while indexing.</td></tr>
+</table>
+<p><strong>A file that is refused</strong> leaves nothing behind:</p>
+<ul>
+  <li>"made by a newer Treebank Studio …: update Treebank Studio": the file uses a package format this version does
+  not know.</li>
+  <li>"… is not as it was packed (its checksum differs): the file is damaged": get the file again.</li>
+  <li>"a path that leaves the package", "names a file outside the package": the file is not a proper package. Do
+  not use it.</li>
+</ul>
+<p>An imported corpus is like any other: search it, reindex it, edit its settings (they are in its folder). Its
+folder belongs to Treebank Studio, so <code>corpus remove</code> offers to delete it.</p>
+
+<!-- ======================================================================= -->
+<h2 id="query">7. Queries in the terminal</h2>
+<p>The page is the easiest way to search, but the terminal is handy for long result lists, for saving results to
+files, for searching files you have not added, and for scripts. Write the query into a file, say
+<code>objects.pacql</code>:</p>
+<pre><code>NP-OB1 idoms PRO-A
+
+where:
+text textid jartein</code></pre>
+
+<h3 id="query-corpus">7.1 On a corpus you have added</h3>
+<pre><code>tbs query -c icepahc objects.pacql</code></pre>
+<p>The results come out as a <code>.psd</code> file with comments: a header that says what was searched and how,
+the query, then one entry per result, and a table at the end with the results per file.</p>
+<pre><code><span class="out">/*
+Treebank Studio {TBS_VERSION}, tbs query -f anchors
+run:     2026-12-10 02:47:03 +00:00
+corpus:  icepahc (icepahc)
+index:   built 2026-12-10 02:46:54, 61 files, 72,976 trees
+format:  {id_label = "ID", punctuation_labels = [...], lemma_separator = "-", ...}
+query:   objects.pacql
+results: 20 (one entry per result, in the same order as the rows of -f tsv)
+*/
+
+/~* Ætlaði hann það fyrir sér að fyrirgefa þeim með fullu er galt ána ef hún yrði heil en ... *~/
+/*
+result 1
+file:   1210.jartein.rel-sag.psd, tree 31
+anchor: NP-OB1 at 2
+textid: jartein
+*/
+
+( (NP-OB1 (PRO-A það-það)
+          (IP-INF-PRN *ICH*-1))
+  (ID 1210.JARTEIN.REL-SAG,.31))
+...</span></code></pre>
+<p>The line <code>20 results in 0.02 s</code> goes to the terminal, not into the results, so it does not end up
+in a file. Ways to give the query:</p>
+<ul>
+  <li>a file: <code>tbs query -c icepahc objects.pacql</code>;</li>
+  <li>typed or pasted, ending with Ctrl+D (Ctrl+Z, Enter on Windows): <code>tbs query -c icepahc</code>;</li>
+  <li>from another program: <code>echo "NP-OB1 idoms PRO-A" | tbs query -c icepahc -f count</code>.</li>
+</ul>
+<p><code>-o results.psd</code> writes the results to a file (UTF-8). <code>-c</code> also takes an index file
+(<code>.duckdb</code>) instead of an id.</p>
+
+<h3 id="query-files">7.2 On files you have not added</h3>
+<p>Give files, folders or patterns after the query, instead of <code>-c</code>:</p>
+<pre><code>tbs query objects.pacql ~/corpora/icepahc
+tbs query objects.pacql 'corpora/icepahc/1[0-4]*.psd'
+tbs query objects.pacql found.psd</code></pre>
+<pre><code><span class="out">note: reading the files with lemmas: word-lemma; punctuation: " , - . : ; LB; ID label: ID (as ~/corpora/icepahc/treebankstudio.toml says)
+7496 results in 4.64 s</span></code></pre>
+<p>A folder is read as <code>corpus add</code> reads one (<a href="#add-which">2.1</a>); <code>--recursive</code>
+reads all its subfolders. The output is the same as for a corpus you added, except that the header lists the
+files.</p>
+<p><strong>How the files are read</strong> matters as much as for an added corpus (punctuation, lemmas), so
+Treebank Studio takes the first of these that it finds, and the note on the first line says which:</p>
+<ol>
+  <li><code>-m settings.toml</code>: these settings;</li>
+  <li><code>--like ID</code>: as the corpus you added under that id is read;</li>
+  <li>a <code>treebankstudio.toml</code> in the folder given, or the folder of the files;</li>
+  <li>the header of a results file that <code>tbs query</code> wrote;</li>
+  <li>otherwise, guessed from the files, as <code>corpus add</code> would.</li>
+</ol>
+<p><strong>Differences from an added corpus:</strong></p>
+<ul>
+  <li><strong>No text attributes.</strong> Only how to read the trees is taken from the settings, not
+  <code>texts.tsv</code>, so <code>where: text …</code> and <code>meta: text …</code> are errors. To search by text
+  attributes, add the corpus.</li>
+  <li><strong>Slower.</strong> The files are read each time: about 5 seconds for all of IcePaHC (73,000 trees)
+  against a fraction of a second for the added corpus. For a few files it hardly matters.</li>
+  <li>Trees are numbered from 1 in each file, as when the corpus is added with the same settings; tree IDs are
+  always the same.</li>
+</ul>
+
+<h3 id="formats">7.3 What the results look like: <code>-f</code></h3>
+<table>
+  <tr><th><code>-f</code></th><th>What you get</th><th>Use it for</th></tr>
+  <tr><td><code>anchors</code> (default)</td><td>Each result's anchor node (the first node of the query) as a tree,
+  with the sentence and comments</td><td>reading the results</td></tr>
+  <tr><td><code>trees</code></td><td>Each tree that has results, once and whole, with its results listed above it,
+  as CorpusSearch writes them</td><td>reading results in context; searching them again</td></tr>
+  <tr><td><code>treematches</code></td><td>Each result's whole tree; a tree with two results comes twice</td><td>one
+  entry per result, with the whole tree</td></tr>
+  <tr><td><code>tsv</code></td><td>A table, one row per result: text attributes, tree, the sentence</td><td>spreadsheets,
+  R, Python</td></tr>
+  <tr><td><code>count</code></td><td>The number of results</td><td>quick checks, scripts</td></tr>
+  <tr><td><code>keys</code></td><td>File, tree number and anchor of each result</td><td>joining results with other
+  data</td></tr>
+</table>
+<p>With <code>-f trees</code>, tree 31 of <em>Jarteinabók</em>, which has two results, comes once:</p>
+<pre><code><span class="out">/~* Ætlaði hann það fyrir sér að fyrirgefa þeim með fullu er galt ána ef hún yrði heil en ... *~/
+/*
+file:   1210.jartein.rel-sag.psd, tree 31
+result 1: NP-OB1 at 2   textid: jartein
+result 2: NP-OB1 at 4.1.1.2.0   textid: jartein
+*/
+
+( (IP-MAT (VBDI Ætlaði-ætla)
+          (NP-SBJ (PRO-N hann-hann))
+          (NP-OB1 (PRO-A það-það)
+          ...</span></code></pre>
+<p>A place such as <code>4.1.1.2.0</code> is the way down from the top of the tree to the node, one number per
+level: which child to take at each step, counting from 0. With <code>-f tsv</code>:</p>
+<pre><code><span class="out">textid   treeid  text
+jartein  2308    Ætlaði hann það fyrir sér að fyrirgefa þeim með fullu er galt ána ...</span></code></pre>
+<p>With <code>-f keys</code>:</p>
+<pre><code><span class="out">file                       tree  anchor_pos  anchor_label
+1210.jartein.rel-sag.psd   31    2           NP-OB1</span></code></pre>
+
+<h3 id="chain">7.4 Searching results again</h3>
+<p>A results file is itself a file of trees, so you can search it with another query, as CorpusSearch users do:</p>
+<pre><code>tbs query -f trees -o found.psd objects.pacql ~/corpora/icepahc
+tbs query subjects.pacql found.psd</code></pre>
+<p>The header of <code>found.psd</code> records how the trees were read, so the second search reads them the same
+way. Use <code>-f trees</code> for this: each tree is then in the file once and whole. (<code>-f anchors</code>
+would give the second query only the anchor nodes.)</p>
+<p class="note">Searching in two steps is not always the same as one query with both conditions. The second query
+looks at whole trees and does not know which node the first one found: "a tree with an object pronoun, and a tree
+with a subject" is not "a clause with both". To ask about the same node, write one query.</p>
+
+<h3 id="query-options">7.5 Other options</h3>
+<table>
+  <tr><th>Option</th><th>What it does</th></tr>
+  <tr><td><code>-o FILE</code></td><td>Write the results to a file. It will not write over a file being searched.</td></tr>
+  <tr><td><code>--timeout 60</code></td><td>Stop after so many seconds.</td></tr>
+  <tr><td><code>--memory-limit 4GB</code></td><td>How much memory a search may use; beyond it, it uses the disk.</td></tr>
+  <tr><td><code>--threads 2</code></td><td>Use fewer processor cores, to leave the computer free for other work.</td></tr>
+  <tr><td><code>-q</code></td><td>Quiet: no note and no "N results in T s" in the terminal.</td></tr>
+  <tr><td><code>--legacy</code></td><td>Behave as treebankstudio.org did in 2015, quirks included: only for comparing
+  with old results.</td></tr>
+</table>
+
+<!-- ======================================================================= -->
+<h2 id="check">8. Checks</h2>
+<p>A check is a query that finds something that should not be in the corpus, such as a subject with two heads. A
+folder of checks, one <code>.pacql</code> file each, can be run over the files from the terminal:</p>
+<pre><code>tbs check --checks my-checks/ -m treebankstudio.toml psd/*.psd</code></pre>
+<ul>
+  <li><code>--checks my-checks/</code>: the folder of checks;</li>
+  <li><code>-m treebankstudio.toml</code>: the corpus's settings, so that the files are read as when searching;</li>
+  <li>then the files to check.</li>
+</ul>
+<p>It prints how many problems it found, then one line per problem: the file, the tree, the check's name and
+what it says:</p>
+<pre><code><span class="out">2 problems in 1 files
+sample.psd	tree 5	missing-subject	Clause with a finite verb but no subject
+sample.psd	tree 3	two-subjects	Two subjects in one clause</span></code></pre>
+<p>These are the same checks Annotald runs while you annotate (the <code>checks</code> folder named in a project's
+<code>annotald.toml</code>).</p>
+
+<!-- ======================================================================= -->
+<h2 id="running">9. Starting and stopping</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>tbs</code> or <code>tbs start</code></td><td>Starts Treebank Studio in the background, or finds it
+  if it is running, and opens it in the browser.</td></tr>
+  <tr><td><code>tbs status</code></td><td>Whether it is running, where, and since when; if it stopped, when and
+  why.</td></tr>
+  <tr><td><code>tbs stop</code></td><td>Stops it. It also stops by itself after 30 minutes with no page open.</td></tr>
+  <tr><td><code>tbs clean</code></td><td>Deletes temporary files left by searches that were cut off (e.g. the
+  computer went to sleep); <code>--dry-run</code> only lists them.</td></tr>
+</table>
+<ul>
+  <li><strong>The address changes each time</strong>, and the page belongs to the user who started it, so open it
+  with <code>tbs</code>, not from a bookmark.</li>
+  <li><strong>Where things are:</strong> the indexes, the list of corpora, imported corpora and the log are in
+  <code>~/.local/share/treebankstudio/</code> (macOS: <code>~/Library/Application Support/TreebankStudio/</code>;
+  Windows: <code>%LOCALAPPDATA%\TreebankStudio</code>). To keep them somewhere else, set the environment variable
+  <code>TBS_HOME</code> to a folder.</li>
+  <li>Your own corpus folders stay where they are; only <code>treebankstudio.toml</code> and
+  <code>texts.tsv</code> are written into them.</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2 id="problems">10. Problems and messages</h2>
+<table>
+  <tr><th>You see</th><th>What to do</th></tr>
+  <tr><td>It does not start</td><td><code>tbs status</code>; the messages are in <code>logs/server.log</code> in
+  Treebank Studio's folder (<a href="#running">9</a>).</td></tr>
+  <tr><td>The page says it belongs to the user who started it</td><td>Open it with <code>tbs</code>, not from a
+  bookmark.</td></tr>
+  <tr><td>A corpus is missing from the page</td><td><code>tbs corpus list</code>: if it says "index missing" or
+  "index from an older version", <code>tbs corpus reindex ID</code>.</td></tr>
+  <tr><td>"… is gone" about a corpus's folder</td><td>The folder was moved or deleted: <code>tbs corpus remove
+  ID</code>, then <code>tbs corpus add</code> from its new place.</td></tr>
+  <tr><td>"'NP*' matches no label. In patterns, * repeats the character before it"</td><td>PaCQL's patterns are
+  regular expressions: write <code>NP.*</code> for CorpusSearch's <code>NP*</code>.</td></tr>
+  <tr><td>"unknown text attribute"</td><td>The corpus has no such column: <code>tbs info ID</code> lists the
+  attributes. When searching files (<a href="#query-files">7.2</a>), there are none.</td></tr>
+  <tr><td>"a corpus 'X' is already added from …"</td><td>Another folder's corpus has that id: see
+  <a href="#add-taken">2.4</a>.</td></tr>
+  <tr><td>Punctuation counted as words, lemmas not found</td><td>Fix <code>[format]</code> in
+  <code>treebankstudio.toml</code> (<a href="#settings-format">3.3</a>) and reindex.</td></tr>
+  <tr><td>Changes to the settings make no difference</td><td>Reindex: <code>tbs corpus reindex ID</code>.</td></tr>
+  <tr><td>Odd characters at the start of the first column of <code>texts.tsv</code></td><td>Nothing to do: a byte
+  order mark written by some spreadsheet programs is understood.</td></tr>
+  <tr><td>A <code>.corpus</code> file is refused</td><td>See <a href="#import">6.1</a>.</td></tr>
+  <tr><td>Something else</td><td>Add <code>--debug</code> to the command to see where in the program it happened,
+  and send that along when you report it.</td></tr>
+</table>
+
+<!-- ======================================================================= -->
+<h2 id="options">11. Every command and option</h2>
+<p>As <code>tbs COMMAND --help</code> shows them. This list is made from the program itself.</p>
+<!-- options:begin -->
+<h3 id="opt-start"><code>tbs start</code></h3>
+<p>Start Treebank Studio with your corpora (or find it running) and open the browser.</p>
+<table class="options">
+<tr><td><code>--port PORT</code></td><td>port to use if it starts (default: any free one)</td></tr>
+<tr><td><code>--no-browser</code></td><td>do not open a browser</td></tr>
+<tr><td><code>--json</code></td><td>print where it runs as JSON (url, port, token, pid), for other programs</td></tr>
+</table>
+<h3 id="opt-stop"><code>tbs stop</code></h3>
+<p>Stop your Treebank Studio.</p>
+<h3 id="opt-status"><code>tbs status</code></h3>
+<p>Whether your Treebank Studio is running, where, and with what.</p>
+<table class="options">
+<tr><td><code>--json</code></td><td>print it as JSON, for other programs</td></tr>
+</table>
+<h3 id="opt-corpus-add"><code>tbs corpus add</code></h3>
+<p>Describe a folder of .psd files (or .txt files with trees) and index it (known corpora, such as the PPCHE releases, are recognized; their parent folder adds them all).</p>
+<table class="options">
+<tr><td><code>FOLDER</code></td><td>the folder with the files; if it has none itself, the first folders below it that do are read</td></tr>
+<tr><td><code>--recursive</code></td><td>read the files in all subfolders, however deep</td></tr>
+<tr><td><code>--fresh</code></td><td>start from scratch: set the folder&#x27;s treebankstudio.toml and texts.tsv aside (renamed with today&#x27;s date, not deleted) and guess them again; the id and name stay</td></tr>
+<tr><td><code>--replace</code></td><td>if another folder&#x27;s corpus has this id, replace it (without asking)</td></tr>
+<tr><td><code>--name NAME</code></td><td>a name to show (default: the one it had if it was added before, else the folder&#x27;s name)</td></tr>
+<tr><td><code>--id ID</code></td><td>short name used to reindex or remove it (default: the one it had if it was added before, else from --name, or from the folder&#x27;s name, skipping names such as &#x27;finished&#x27;)</td></tr>
+<tr><td><code>-q, --quiet</code></td><td>no progress while indexing</td></tr>
+</table>
+<h3 id="opt-corpus-reindex"><code>tbs corpus reindex</code></h3>
+<p>Rebuild a corpus&#x27;s index after its files changed (&#x27;all&#x27;: every corpus).</p>
+<table class="options">
+<tr><td><code>ID</code></td><td>the corpus&#x27;s id (corpus list), or &#x27;all&#x27;</td></tr>
+<tr><td><code>-q, --quiet</code></td><td>no progress while indexing</td></tr>
+</table>
+<h3 id="opt-corpus-list"><code>tbs corpus list</code></h3>
+<p>The corpora you have added.</p>
+<h3 id="opt-corpus-remove"><code>tbs corpus remove</code></h3>
+<p>Forget a corpus and delete its index (not its files).</p>
+<table class="options">
+<tr><td><code>ID</code></td><td>the corpus&#x27;s id (corpus list)</td></tr>
+<tr><td><code>--settings</code></td><td>also set aside its treebankstudio.toml and texts.tsv (renamed with today&#x27;s date, not deleted), so that adding it again starts from scratch</td></tr>
+</table>
+<h3 id="opt-corpus-export"><code>tbs corpus export</code></h3>
+<p>Write a corpus as one file (.corpus) to give to other Treebank Studio users: its tree files, settings and license.</p>
+<table class="options">
+<tr><td><code>ID</code></td><td>the corpus&#x27;s id (corpus list)</td></tr>
+<tr><td><code>FILE</code></td><td>the file to write, or a folder (default: ID.corpus here)</td></tr>
+</table>
+<h3 id="opt-corpus-import"><code>tbs corpus import</code></h3>
+<p>Install a corpus from a .corpus file and index it.</p>
+<table class="options">
+<tr><td><code>FILE</code></td><td>the .corpus file</td></tr>
+<tr><td><code>--id ID</code></td><td>another id for it (default: the one in the package)</td></tr>
+<tr><td><code>--replace</code></td><td>if a corpus has this id, replace it (without asking)</td></tr>
+<tr><td><code>--to FOLDER</code></td><td>where to put its files (default: corpora/ID in Treebank Studio&#x27;s data folder)</td></tr>
+<tr><td><code>-q, --quiet</code></td><td>no progress while indexing</td></tr>
+</table>
+<h3 id="opt-info"><code>tbs info</code></h3>
+<p>Describe an index.</p>
+<table class="options">
+<tr><td><code>CORPUS</code></td><td>a corpus id (tbs corpus list) or an index file (.duckdb)</td></tr>
+</table>
+<h3 id="opt-query"><code>tbs query</code></h3>
+<p>Run a PaCQL query on a corpus or on files, write the results (trees or TSV) to stdout.</p>
+<table class="options">
+<tr><td><code>QUERY</code></td><td>query file (&#x27;-&#x27; or omitted: read stdin)</td></tr>
+<tr><td><code>FILE</code></td><td>files, folders or patterns (somefolder/*.psd) to search instead of an indexed corpus: a folder is read as &#x27;corpus add&#x27; reads one</td></tr>
+<tr><td><code>-c, --corpus CORPUS</code></td><td>a corpus id (tbs corpus list) or an index file (.duckdb)</td></tr>
+<tr><td><code>-o, --out OUT</code></td><td>write the results to this file (UTF-8) instead of stdout</td></tr>
+<tr><td><code>--recursive</code></td><td>files: read the files in all subfolders of a folder, however deep</td></tr>
+<tr><td><code>--like CORPUS</code></td><td>files: read them as this indexed corpus is read (punctuation, CODE, lemmas); default: as the folder&#x27;s treebankstudio.toml or the header of a file written by tbs query says, else as the files look</td></tr>
+<tr><td><code>-m, --manifest MANIFEST</code></td><td>files: read them as this corpus description (.toml) says</td></tr>
+<tr><td><code>-f, --format FORMAT</code></td><td>anchors (default): each result&#x27;s anchor as a tree, in a .psd file with comments; trees: each tree with results once, whole, its results listed above it (as CorpusSearch writes them); treematches: each result&#x27;s whole tree, so a tree with two results twice; tsv: a table, one row per result in the order of anchors and treematches; count: the number of results; keys: file, tree and anchor of each result</td></tr>
+<tr><td><code>--legacy</code></td><td>reproduce treebankstudio.org (2015) behavior, quirks included</td></tr>
+<tr><td><code>--timeout TIMEOUT</code></td><td>stop after this many seconds</td></tr>
+<tr><td><code>--memory-limit MEMORY_LIMIT</code></td><td>e.g. 4GB (larger queries spill to disk)</td></tr>
+<tr><td><code>--threads THREADS</code></td><td>processor cores to use (default: all)</td></tr>
+<tr><td><code>-q, --quiet</code></td><td>no note and no &#x27;N results in T s&#x27; on stderr</td></tr>
+</table>
+<h3 id="opt-check"><code>tbs check</code></h3>
+<p>Run checks (a folder of .pacql files) on .psd files, list the problems.</p>
+<table class="options">
+<tr><td><code>FILES</code></td><td>.psd files, or patterns such as *.psd</td></tr>
+<tr><td><code>--checks CHECKS</code></td><td>folder of .pacql files, one check each</td></tr>
+<tr><td><code>-m, --manifest MANIFEST</code></td><td>the corpus manifest, for its format settings (punctuation, CODE, lemmas)</td></tr>
+</table>
+<h3 id="opt-clean"><code>tbs clean</code></h3>
+<p>Delete temporary files left by killed or interrupted runs.</p>
+<table class="options">
+<tr><td><code>--index-dir INDEX_DIR</code></td><td>directory with .duckdb indexes</td></tr>
+<tr><td><code>-n, --dry-run</code></td><td>only list what would be deleted</td></tr>
+</table>
+<!-- options:end -->
+
+<p class="note">Treebank Studio is free software under the GNU General Public License, version 3 or later.</p>
+</main>
+</body>
+</html>

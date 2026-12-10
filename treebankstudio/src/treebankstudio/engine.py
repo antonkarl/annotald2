@@ -585,6 +585,9 @@ class Corpus:
     # label", "matches no label but matches words"). Off for checks run on a
     # few trees (check.py), where a pattern that matches nothing is normal.
     HINTS = True
+    # the treeid of each tree, if not its number in the index: an index of
+    # only some of the trees of files searched (filesearch.py)
+    tree_numbers: dict[int, int] | None = None
     COMBINED = True     # all coding combinations in one SQL (compile_combined)
     FIRST_TRY = 1.0     # seconds before a query is restarted slice by slice
     STEP = 0.7      # seconds per step of a sliced run
@@ -933,7 +936,9 @@ def _unary_positive_sql(corpus: Corpus, e: Expr, alias: str, dialect: Dialect) -
         # (not in the 2015 dialect)
         return f"{alias}.idx_label_cs IS NOT NULL"
     if e.op in ("idomsleaf", "idomslemma"):
-        need = f" AND {alias}.lemma_id IS NOT NULL" if dialect.leaf_needs_lemma else ""
+        # 2015: only split words, and never one split at a number (1777-1777)
+        need = (f" AND {alias}.lemma_id IS NOT NULL AND {alias}.idx_leaf IS NULL"
+                if dialect.leaf_needs_lemma else "")
         return _leaf_sql(corpus, e.op == "idomslemma", e.b, alias, dialect)[0] + need
     try:
         n = int(e.b)
@@ -1968,15 +1973,17 @@ def tree_id_notes(corpus: Corpus, q: Query) -> list[str]:
     return notes
 
 
-def query_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit: int = 4) -> list[str]:
+def query_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit: int = 4,
+                contents: bool = True) -> list[str]:
     """The notices under the query box, most important first: former
     relation names (pacql.RENAMED), patterns that
     match nothing, CorpusSearch's '*', names that are one node, logic values that can never hold (the lemma notice is added
-    by the server)."""
+    by the server). ``contents``: False leaves out those about what the
+    index holds (an index of only some trees of the files searched)."""
     if dialect.legacy:
         return []
-    return (list(q.rename_notes) + list(q.define_notes) + unmatched_notes(corpus, q, dialect, limit=None)
-            + tree_id_notes(corpus, q) + define_notes(q)
+    held = (unmatched_notes(corpus, q, dialect, limit=None) + tree_id_notes(corpus, q)) if contents else []
+    return (list(q.rename_notes) + list(q.define_notes) + held + define_notes(q)
             + list(q.logic_notes))[:limit]
 
 
@@ -2435,7 +2442,8 @@ class ResultSet:
                 row.append(str(treewords))
             if "id" in q.tree_meta:
                 row.append(ref or "")
-            row += [str(r.tree_id), text]
+            treeid = self.corpus.tree_numbers[r.tree_id] if self.corpus.tree_numbers else r.tree_id
+            row += [str(treeid), text]
             rows.append(row)
         return rows
 

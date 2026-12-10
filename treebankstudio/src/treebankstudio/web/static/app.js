@@ -267,10 +267,11 @@ async function exampleOfOtherCorpora(query) {
 
 const currentCorpus = () => state.corpora.find((x) => x.id === $("corpus").value);
 
-// "CC BY-SA 4.0" -> https://creativecommons.org/licenses/by-sa/4.0/; null for others
-function licenceUrl(name) {
-  const m = /^CC (BY(?:-NC)?(?:-SA|-ND)?) (\d\.\d)$/.exec(name || "");
-  return m ? `https://creativecommons.org/licenses/${m[1].toLowerCase()}/${m[2]}/` : null;
+// Creative Commons licences, written "CC BY-SA 4.0" or as an SPDX identifier
+// "CC-BY-SA-4.0": [the name as people write it, the URL of its text]; null for others
+function ccLicence(name) {
+  const m = /^CC[ -](BY(?:-NC)?(?:-SA|-ND)?)[ -](\d\.\d)$/.exec(name || "");
+  return m ? [`CC ${m[1]} ${m[2]}`, `https://creativecommons.org/licenses/${m[1].toLowerCase()}/${m[2]}/`] : null;
 }
 
 // The selected corpus: name, authors, license, size; website and citation.
@@ -281,10 +282,12 @@ function corpusCard() {
   const cit = c.citation;
   $("cc-title").textContent = `${c.name} ${c.version}`;
   $("cc-by").textContent = cit ? `${cit.authors} (${cit.year})` : "";
-  // the licence links to its text where we know it (Creative Commons), but
-  // looks like the rest of the line until the mouse is on it
-  const licence = c.license.replace(/ \(.*\)$/, "");
-  const deed = licenceUrl(licence);
+  // the licence links to its terms where we know them (license_url, or
+  // Creative Commons), but looks like the rest of the line until the mouse is on it
+  const written = c.license.replace(/ \(.*\)$/, "");
+  const cc = ccLicence(written);
+  const licence = cc ? cc[0] : written;
+  const deed = c.license_url || (cc && cc[1]);
   const meta = $("cc-meta");
   meta.textContent = "";
   if (licence) {

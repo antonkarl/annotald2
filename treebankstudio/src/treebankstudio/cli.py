@@ -15,6 +15,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import glob
+import os
 import sys
 import time
 from pathlib import Path
@@ -42,6 +45,12 @@ def _ask(question: str) -> bool:
         print(file=sys.stderr)
         return False
     return answer.strip().lower() in ("", "y", "yes")
+
+
+def _ask_no(question: str) -> bool:
+    """No is the default: for a question whose yes undoes something."""
+    print(f"{question} [y/N] ", end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip().lower() in ("y", "yes")
 
 
 def _rebuild(cid: str):
@@ -134,6 +143,7 @@ def _print_checks(checks, out, examples=2):
 def _check(args):
     """Run a folder of checks (PaCQL queries) on .psd files; one line per hit."""
     from .check import check_text, load_checks
+    from .files import expand, file_order
     from .manifest import Manifest
 
     checks = load_checks(args.checks)
@@ -141,8 +151,14 @@ def _check(args):
         sys.exit(f"no .pacql files in {args.checks}")
     manifest = Manifest.load(args.manifest) if args.manifest else None
     total, unread = 0, 0
-    for f in args.files:
+    # in one order however they were given: whether they were typed one by one
+    # or come from *.psd cannot be seen. Each file once, named as it was given
+    given = {Path(f).resolve(): f for f in reversed(expand(args.files))}
+    files = [given[p] for p in sorted(given, key=file_order)]
+    for f in files:
         try:
+            if glob.has_magic(f) and not os.path.exists(f):
+                raise UserError("no files match")
             res = check_text(read_text(f), [(n, q) for n, _, q in checks], manifest, base=args.checks)
         except UserError as e:                 # the other files are checked all the same
             print(f"{f}: not checked: {str(e).removeprefix('<string>: ')}", file=sys.stderr)
@@ -154,7 +170,7 @@ def _check(args):
         for h in res["hits"]:
             print(f"{f}\ttree {h['tree'] + 1}\t{h['check']}\t{desc[h['check']]}")
         total += len(res["hits"])
-    print(f"{total} problems in {len(args.files) - unread} files"
+    print(f"{total} problems in {len(files) - unread} files"
           + (f"; {unread} not checked (see above)" if unread else ""), file=sys.stderr)
     sys.exit(1 if total or unread else 0)
 
@@ -170,21 +186,115 @@ def _query(args):
     import duckdb
 
     from .pacql import DEFAULT, LEGACY, local_definitions
+    if args.corpus and args.files:
+        raise UserError("give either a corpus (-c) or files to search, not both")
+    if not args.corpus and not args.files:
+        raise UserError("say what to search: a corpus with -c CORPUS, or files, folders or patterns after the "
+                        "query file (tbs query QUERY FILE ...)")
+    if args.corpus and (args.like or args.manifest or args.recursive):
+        raise UserError("--like, -m and --recursive are for searching files, not a corpus (-c)")
+    if args.like and args.manifest:
+        raise UserError("give either --like or -m, not both")
     stdin = args.query in (None, "-")
     # a query file is read before the index is opened, and perhaps rebuilt;
     # standard input after it, since a question may come first
     text = None if stdin else read_text(args.query)
     # define: FILE is read relative to the query file (stdin: the current folder)
     files = local_definitions(Path.cwd() if stdin else Path(args.query).resolve().parent)
+    dialect = LEGACY if args.legacy else DEFAULT
+    # as given, with '/', or only its name: no folders of this computer in the output
+    args.query_file = None if stdin else (Path(args.query).name if Path(args.query).is_absolute()
+                                          else Path(args.query).as_posix())
     try:
+        if args.files:
+            paths, folders = _search_files(args)
+            if stdin:
+                text = _read_stdin()
+            args.query_text = text
+            _query_files(args, text, paths, folders, dialect, files)
+            return
         with _open_corpus(args.corpus, threads=args.threads, memory_limit=args.memory_limit) as corpus:
             if stdin:
                 text = _read_stdin()
-            args.query_text, args.query_file = text, None if stdin else str(Path(args.query).resolve())
-            _run_query(args, text, corpus, LEGACY if args.legacy else DEFAULT, files)
+            args.query_text = text
+            _check_out(args, [])
+            _run_query(args, text, corpus, dialect, files)
     except duckdb.OutOfMemoryException:
         sys.exit("The query needs more memory or disk space than it may use. Try narrowing the labels in the "
                  "query" + (f", or raise --memory-limit (now {args.memory_limit})." if args.memory_limit else "."))
+
+
+def _search_files(args):
+    """The files after the query, and the folders among them."""
+    from .filesearch import gather
+    paths, folders = gather(args.files, args.recursive)
+    if not paths:
+        raise UserError("no files to search")
+    _check_out(args, paths, folders)
+    return paths, folders
+
+
+def _check_out(args, paths, folders=()):
+    """-o must not be one of the files searched; in a folder searched, it is
+    searched next time too."""
+    if not args.out:
+        return
+    out = Path(args.out).expanduser().resolve()
+    if out.is_dir():
+        raise UserError(f"-o {args.out} is a folder; give a file name")
+    if any(out == p.resolve() for p in paths):
+        raise UserError(f"-o {args.out} is one of the files searched; give another file name")
+    if not args.quiet and any(out.parent == f or (args.recursive and f in out.parents) for f in folders) \
+            and out.suffix in (".psd", ".txt"):
+        print(f"note: {args.out} is in a folder searched here, so searching that folder again searches it too",
+              file=sys.stderr)
+
+
+def _query_files(args, text, paths, folders, dialect, define_files):
+    """tbs query QUERY FILE ...: a search of files that have no index."""
+    from . import filesearch
+    from .pacql import PacqlError
+    started = time.perf_counter()        # the time reported is the whole search's
+    how = None
+    if args.manifest:
+        from .manifest import Manifest
+        settings = filesearch.of_manifest(Manifest.load(args.manifest))
+    elif args.like:
+        from .engine import Corpus
+        from .treeout import resolve_corpus
+        try:
+            index = resolve_corpus(args.like)
+        except LookupError as e:
+            raise UserError(f"--like: {e}") from None
+        with Corpus(index) as c:
+            settings = filesearch.of_index(c.info)
+    elif found := filesearch.of_folder(paths, folders):
+        settings, config = found
+        how = f"as {config} says"
+    else:
+        settings = None
+        for p in paths:
+            settings = filesearch.read_format(read_text(p))
+            if settings:
+                how = f"as the header of {p.name} says"
+                break
+        if settings is None:
+            from .guess import guess
+            settings = filesearch.of_guess(guess(paths))
+            how = "guessed from the files; to set it, give --like CORPUS or -m CORPUS.toml"
+    if how and not args.quiet:
+        print(f"note: reading the files with {filesearch.describe(settings)} ({how})", file=sys.stderr)
+    try:
+        search = filesearch.Search(paths, settings, text, dialect, define_files, threads=args.threads,
+                                   memory_limit=args.memory_limit, quiet=args.quiet)
+    except PacqlError as e:
+        sys.exit(f"query error: {e}")
+    with search:
+        for note in search.notes:
+            print(f"note: {note}", file=sys.stderr)
+        source = {"files": len(paths), "trees": search.total, "totals": search.totals, "format": settings}
+        _run_query(args, text, search.corpus, dialect, define_files, source=source,
+                   contents=not search.filtered, started=started)
 
 
 def _read_stdin() -> str:
@@ -196,26 +306,28 @@ def _read_stdin() -> str:
     return text.removeprefix(BOM)
 
 
-def _run_query(args, text, corpus, dialect, define_files=None):
-    from .engine import QueryCancelled, compile_query
+def _run_query(args, text, corpus, dialect, define_files=None, source=None, contents=True, started=None):
+    """``source``: for a search of files, what the output says about them
+    (treeout.write). ``contents``: whether notes about what the index holds
+    (a pattern that matches nothing) hold of the files; not if only some of
+    their trees are in it. ``started``: when the search began, if before
+    this (reading the files), for the time reported."""
+    from .engine import QueryCancelled
     from .pacql import PacqlError
     show = sys.stderr.isatty() and not args.quiet
 
     def progress(p):
         print(f"\r{p:5.1f}%", end="", file=sys.stderr, flush=True)
 
-    t = time.perf_counter()
+    t = started or time.perf_counter()
     try:
         q = corpus.parse(text, dialect, define_files)
         if not args.quiet:
             # the notices the web page shows under the query box: a
             # definition given twice, patterns that match nothing, ...
             from .engine import query_notes
-            for note in query_notes(corpus, q, dialect, limit=20):
+            for note in query_notes(corpus, q, dialect, limit=20, contents=contents):
                 print(f"note: {note}", file=sys.stderr)
-        if args.sql:
-            print(compile_query(corpus, q, dialect)[0])
-            return
         rs = corpus.run(q, dialect, timeout=args.timeout, on_progress=progress if show else None)
     except PacqlError as e:
         sys.exit(f"query error: {e}")
@@ -224,20 +336,26 @@ def _run_query(args, text, corpus, dialect, define_files=None):
     if show:
         print("\r", end="", file=sys.stderr)
 
-    out = sys.stdout
-    if args.format == "count":
-        print(len(rs), file=out)
-    elif args.format == "keys":
-        header, rows = rs.keys()
-        out.write("\n".join("\t".join(r) for r in [header] + rows) + "\n")
-    elif args.format in ("anchors", "trees"):
-        from .treeout import write
-        write(rs, out, args.format, getattr(args, "query_text", text), getattr(args, "query_file", None),
-              legacy=bool(args.legacy))
-    else:
-        if len(rs):
-            for piece in rs.iter_tsv():
-                out.write(piece)
+    path = getattr(args, "out", None)
+    # always UTF-8 with \n, the same on every computer (on Windows, a file
+    # or pipe otherwise gets the system's encoding and \r\n); -o is opened
+    # only now that there are results to write
+    if not path and not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    with (open(path, "w", encoding="utf-8", newline="\n") if path else contextlib.nullcontext(sys.stdout)) as out:
+        if args.format == "count":
+            print(len(rs), file=out)
+        elif args.format == "keys":
+            header, rows = rs.keys()
+            out.write("\n".join("\t".join(r) for r in [header] + rows) + "\n")
+        elif args.format in ("anchors", "trees", "treematches"):
+            from .treeout import write
+            write(rs, out, args.format, getattr(args, "query_text", text), getattr(args, "query_file", None),
+                  legacy=bool(args.legacy), source=source)
+        else:
+            if len(rs):
+                for piece in rs.iter_tsv():
+                    out.write(piece)
     if not args.quiet:
         print(f"{len(rs)} results in {time.perf_counter() - t:.2f} s", file=sys.stderr)
 
@@ -249,10 +367,20 @@ def _stats(args):
     print(render_text(summarize(args.log_dir, args.days)), end="")
 
 
+def license_line(info: dict) -> str:
+    """The license of an indexed corpus in one line: its name, where its terms
+    are and where its text is, as the corpus description gives them."""
+    name, url, text = info.get("license"), info.get("license_url"), info.get("license_file")
+    if not name and not url and not text:
+        return "license: none given"
+    where = "; ".join(x for x in (url, f"text: {text}" if text else "") if x)
+    return f"license: {name or 'not named'}" + (f" ({where})" if where else "")
+
+
 def _info(args):
     with _open_corpus(args.corpus) as c:
         i = c.info
-        print(f"{i['name']} {i['version']} ({i['corpus_id']})\nlicense: {i['license']}\n"
+        print(f"{i['name']} {i['version']} ({i['corpus_id']})\n{license_line(i)}\n"
               f"{i['files']} files, {i['trees']} trees, {i['nodes']} nodes; built {i['built']}\n"
               f"text attributes: {', '.join(a for a in c.text_attributes if a not in c.tree_attributes)}")
         if c.tree_attributes:
@@ -288,7 +416,7 @@ def _serve_local(args):
     idx = local.index_dir()
     idx.mkdir(parents=True, exist_ok=True)
     app = create_app(idx, max_running=args.workers, timeout=args.timeout or None,
-                     include_licensed=True, worker_memory=args.worker_memory,
+                     worker_memory=args.worker_memory,
                      worker_spill=args.worker_spill, heavy_workers=args.heavy_workers,
                      heavy_memory=args.heavy_memory, heavy_spill=args.heavy_spill,
                      max_results=args.max_results, per_minute=1000, per_client=8,
@@ -338,9 +466,19 @@ def _serve(args):
                      "still running (a server suspended with Ctrl+Z also keeps its address).\n"
                      "Stop it with ./stop.sh in the program's folder, or start this one on another "
                      "port: --port 8766")
+    public = None
+    if args.public:
+        from .public import read_list
+        public = read_list(args.public)
+    elif args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"note: every index in {args.index_dir} is offered to the network; to offer only the "
+              "corpora that may be published: --public FILE", file=sys.stderr)
+    if args.include_licensed:
+        print("note: --include-licensed is no longer needed: every index in the folder is offered "
+              "unless --public names a list", file=sys.stderr)
     app = create_app(Path(args.index_dir), max_running=args.workers,
                      timeout=args.timeout or None, memory_limit=args.memory_limit,
-                     include_licensed=args.include_licensed, worker_memory=args.worker_memory,
+                     public=public, worker_memory=args.worker_memory,
                      worker_spill=args.worker_spill, heavy_workers=args.heavy_workers,
                      heavy_memory=args.heavy_memory, heavy_spill=args.heavy_spill,
                      heavy_after=args.heavy_after, quick_max=args.quick_max,
@@ -511,14 +649,43 @@ def _each(which: str, do) -> None:
                  "(see above)")
 
 
+def _export(args):
+    """corpus export ID [FILE]: the corpus as one file for other people."""
+    from . import local, package
+    from .manifest import Manifest
+    reg = local.registry()
+    if args.id not in reg:
+        raise local.LocalError(f"no corpus {args.id!r}; added: {', '.join(sorted(reg)) or 'none'}")
+    entry = reg[args.id]
+    if not Path(entry["folder"]).is_dir():
+        raise local.folder_gone(args.id, Path(entry["folder"]))
+    m = Manifest.load(entry["config"])
+    dest = Path(args.file).expanduser() if args.file else Path.cwd()
+    info = package.export(m, dest)
+    print(f"Wrote {info['path']}: {len(info['files'])} files, {info['bytes'] / 1e6:.1f} MB", file=sys.stderr)
+    print("This is a file for other people: what you give them is the corpus itself.", file=sys.stderr)
+    lic = license_line({"license": info["license"], "license_url": info["license_url"],
+                        "license_file": info["license_file"] and f"{info['license_file']} (in the package)"})
+    print(lic, file=sys.stderr)
+    if not (info["license"] or info["license_url"] or info["license_file"]):
+        print(f"  Those who get it will not know on what terms they may use it. To say: license, "
+              f"license_url, license_file in {entry['config']} (see the guide, 'Add a corpus')",
+              file=sys.stderr)
+    print("  Whether the terms allow passing it on is for you to check.", file=sys.stderr)
+
+
 def _corpus(args):
     from . import local
     try:
         if args.action == "add":
             for cid, info in local.add_any(args.folder, name=args.name, corpus_id=args.id, quiet=args.quiet,
-                                           recursive=args.recursive):
+                                           recursive=args.recursive, fresh=args.fresh, replace=args.replace,
+                                           confirm=_ask_no if _interactive() else None):
                 print(f"{cid}: {info['files']} files, {info['trees']} trees -> {local.index_dir()}", file=sys.stderr)
                 _print_checks(info.get("checks", {}), sys.stderr)
+                # only if the corpus says it: adding a folder is not publishing it
+                if info.get("license") or info.get("license_url") or info.get("license_file"):
+                    print(license_line(info), file=sys.stderr)
                 print(f"Added as '{cid}': use this name to reindex or remove it "
                       f"(e.g. corpus reindex {cid}); corpus list shows all.", file=sys.stderr)
         elif args.action == "reindex":
@@ -537,16 +704,45 @@ def _corpus(args):
                      "busy": "index in use by another program"}
             for cid, e, ok in rows:
                 note = "index missing: reindex" if not ok else notes.get(problems[cid].kind) if cid in problems else ""
-                print(f"{cid}\t{e['folder']}\tindexed {e.get('indexed', '?')}" + (f"\t({note})" if note else ""))
+                how = f"imported from {e['imported']}" if e.get("imported") else "added"
+                print(f"{cid}\t{e['folder']}\t{how}\tindexed {e.get('indexed', '?')}"
+                      + (f"\t({note})" if note else ""))
             print(f"(indexes in {local.index_dir()})", file=sys.stderr)
         elif args.action == "remove":
-            folder = local.remove(args.id)
-            print(f"Removed {args.id} (its files in {folder} are untouched)", file=sys.stderr)
+            entry = local.registry().get(args.id, {})
+            files = False
+            if entry.get("imported"):
+                files = _interactive() and _ask_no(
+                    f"{args.id} was imported: delete its files too ({entry['folder']})?")
+            folder = local.remove(args.id, settings=args.settings, files=files)
+            if files:
+                print(f"Removed {args.id} and its files", file=sys.stderr)
+            elif entry.get("imported"):
+                print(f"Removed {args.id}; its files are kept in {folder} (delete the folder when you no longer "
+                      "need them)", file=sys.stderr)
+            else:
+                print(f"Removed {args.id} (its files in {folder} are untouched)", file=sys.stderr)
+        elif args.action == "export":
+            _export(args)
+        elif args.action == "import":
+            from . import package
+            cid, info, pkg = local.import_package(args.file, corpus_id=args.id, replace=args.replace,
+                                                  confirm=_ask_no if _interactive() else None,
+                                                  to=args.to, quiet=args.quiet)
+            folder = Path(local.registry()[cid]["folder"])
+            package.say_info(pkg, folder)
+            print(f"{cid}: {info['files']} files, {info['trees']} trees, in {folder}", file=sys.stderr)
+            _print_checks(info.get("checks", {}), sys.stderr)
+            print(f"Imported as '{cid}' (corpus remove {cid} removes it, and can delete its files)",
+                  file=sys.stderr)
     except local.LocalError as e:
         sys.exit(str(e))
     except Exception as e:          # a corpus that cannot be read: say so, without a traceback
         from .manifest import ManifestError
         from .psd import PsdError
+        from .package import PackageError
+        if isinstance(e, PackageError):
+            sys.exit(str(e))
         if isinstance(e, (ManifestError, PsdError)):
             sys.exit(f"cannot index: {e}")
         raise
@@ -608,12 +804,9 @@ def _report(e: Exception, argv: list[str]) -> str:
             "(or add --debug to the command to see them here).")
 
 
-def main(argv=None):
-    import errno
-    import os
-    prog = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else "tbs"
-    if prog not in ("tbs", "treebankstudio"):
-        prog = "tbs"
+def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
+    """The command line: every command and its options (also the source of
+    the manual's list of options, tools/manual_options.py)."""
     p = argparse.ArgumentParser(prog=prog, description="Treebank Studio: search parsed corpora with PaCQL. "
                                 f"Without a command: start it with your corpora ({prog} start).")
     p.add_argument("--version", action="version", version=__version__)
@@ -633,26 +826,47 @@ def main(argv=None):
     s.set_defaults(func=_stop)
 
     s = sub.add_parser("status", help="whether your Treebank Studio is running, where, and with what")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="print it as JSON, for other programs")
     s.set_defaults(func=_status)
 
-    s = sub.add_parser("corpus", help="add, reindex, list or remove your corpora")
+    s = sub.add_parser("corpus", help="add, reindex, list, remove, export or import your corpora")
     cs = s.add_subparsers(dest="action", required=True)
     c = cs.add_parser("add", help="describe a folder of .psd files (or .txt files with trees) and index it "
                       "(known corpora, such as the PPCHE releases, are recognized; their parent folder adds them all)")
     c.add_argument("folder", help="the folder with the files; if it has none itself, the first folders below it "
                                   "that do are read")
     c.add_argument("--recursive", action="store_true", help="read the files in all subfolders, however deep")
-    c.add_argument("--name", help="a name to show (default: the folder's name)")
-    c.add_argument("--id", help="short name used to reindex or remove it (default: from --name, "
-                   "or from the folder's name, skipping names such as 'finished')")
-    c.add_argument("-q", "--quiet", action="store_true")
+    c.add_argument("--fresh", action="store_true",
+                   help="start from scratch: set the folder's treebankstudio.toml and texts.tsv aside (renamed "
+                        "with today's date, not deleted) and guess them again; the id and name stay")
+    c.add_argument("--replace", action="store_true",
+                   help="if another folder's corpus has this id, replace it (without asking)")
+    c.add_argument("--name", help="a name to show (default: the one it had if it was added before, "
+                   "else the folder's name)")
+    c.add_argument("--id", help="short name used to reindex or remove it (default: the one it had if it was "
+                   "added before, else from --name, or from the folder's name, skipping names such as 'finished')")
+    c.add_argument("-q", "--quiet", action="store_true", help="no progress while indexing")
     c = cs.add_parser("reindex", help="rebuild a corpus's index after its files changed ('all': every corpus)")
-    c.add_argument("id")
-    c.add_argument("-q", "--quiet", action="store_true")
+    c.add_argument("id", help="the corpus's id (corpus list), or 'all'")
+    c.add_argument("-q", "--quiet", action="store_true", help="no progress while indexing")
     cs.add_parser("list", help="the corpora you have added")
     c = cs.add_parser("remove", help="forget a corpus and delete its index (not its files)")
-    c.add_argument("id")
+    c.add_argument("id", help="the corpus's id (corpus list)")
+    c.add_argument("--settings", action="store_true",
+                   help="also set aside its treebankstudio.toml and texts.tsv (renamed with today's date, "
+                        "not deleted), so that adding it again starts from scratch")
+    c = cs.add_parser("export", help="write a corpus as one file (.corpus) to give to other Treebank Studio "
+                      "users: its tree files, settings and license")
+    c.add_argument("id", help="the corpus's id (corpus list)")
+    c.add_argument("file", nargs="?", help="the file to write, or a folder (default: ID.corpus here)")
+    c = cs.add_parser("import", help="install a corpus from a .corpus file and index it")
+    c.add_argument("file", help="the .corpus file")
+    c.add_argument("--id", help="another id for it (default: the one in the package)")
+    c.add_argument("--replace", action="store_true",
+                   help="if a corpus has this id, replace it (without asking)")
+    c.add_argument("--to", metavar="FOLDER",
+                   help="where to put its files (default: corpora/ID in Treebank Studio's data folder)")
+    c.add_argument("-q", "--quiet", action="store_true", help="no progress while indexing")
     s.set_defaults(func=_corpus)
 
     s = sub.add_parser("index", help="build a search index from a corpus manifest")
@@ -661,26 +875,44 @@ def main(argv=None):
     s.add_argument("-q", "--quiet", action="store_true")
     s.set_defaults(func=_index)
 
-    s = sub.add_parser("query", help="run a PaCQL query, write the results (trees or TSV) to stdout")
+    s = sub.add_parser("query", help="run a PaCQL query on a corpus or on files, write the results (trees or TSV) "
+                                     "to stdout",
+                       usage="%(prog)s [options] QUERY -c CORPUS\n"
+                             "       %(prog)s [options] QUERY FILE|FOLDER|PATTERN ...")
     s.add_argument("query", nargs="?", help="query file ('-' or omitted: read stdin)")
-    s.add_argument("-c", "--corpus", required=True,
+    s.add_argument("files", nargs="*", metavar="FILE",
+                   help="files, folders or patterns (somefolder/*.psd) to search instead of an indexed corpus: "
+                        "a folder is read as 'corpus add' reads one")
+    s.add_argument("-c", "--corpus",
                    help="a corpus id (tbs corpus list) or an index file (.duckdb)")
-    s.add_argument("-f", "--format", choices=["anchors", "trees", "tsv", "count", "keys"], default="anchors",
+    s.add_argument("-o", "--out", help="write the results to this file (UTF-8) instead of stdout")
+    s.add_argument("--recursive", action="store_true",
+                   help="files: read the files in all subfolders of a folder, however deep")
+    s.add_argument("--like", metavar="CORPUS",
+                   help="files: read them as this indexed corpus is read (punctuation, CODE, lemmas); "
+                        "default: as the folder's treebankstudio.toml or the header of a file written by "
+                        "tbs query says, else as the files look")
+    s.add_argument("-m", "--manifest", help="files: read them as this corpus description (.toml) says")
+    s.add_argument("-f", "--format", choices=["anchors", "trees", "treematches", "tsv", "count", "keys"],
+                   default="anchors",
                    help="anchors (default): each result's anchor as a tree, in a .psd file with "
-                        "comments; trees: the same with each result's whole tree; tsv: a table, one "
-                        "row per result in the same order; count: the number of results; keys: "
-                        "file, tree and anchor of each result")
+                        "comments; trees: each tree with results once, whole, its results listed above "
+                        "it (as CorpusSearch writes them); treematches: each result's whole tree, so a "
+                        "tree with two results twice; tsv: a table, one row per result in the order "
+                        "of anchors and treematches; count: the number of results; keys: file, tree "
+                        "and anchor of each result")
     s.add_argument("--legacy", action="store_true",
                    help="reproduce treebankstudio.org (2015) behavior, quirks included")
     s.add_argument("--timeout", type=_seconds, default=None, help="stop after this many seconds")
     s.add_argument("--memory-limit", type=_size, default=None, help="e.g. 4GB (larger queries spill to disk)")
-    s.add_argument("--threads", type=_threads, default=None)
-    s.add_argument("--sql", action="store_true", help="print the generated SQL instead of running")
-    s.add_argument("-q", "--quiet", action="store_true")
+    s.add_argument("--threads", type=_threads, default=None,
+                   help="processor cores to use (default: all)")
+    s.add_argument("-q", "--quiet", action="store_true",
+                   help="no note and no 'N results in T s' on stderr")
     s.set_defaults(func=_query)
 
     s = sub.add_parser("check", help="run checks (a folder of .pacql files) on .psd files, list the problems")
-    s.add_argument("files", nargs="+", help=".psd files")
+    s.add_argument("files", nargs="+", help=".psd files, or patterns such as *.psd")
     s.add_argument("--checks", required=True, help="folder of .pacql files, one check each")
     s.add_argument("-m", "--manifest", help="the corpus manifest, for its format settings (punctuation, CODE, lemmas)")
     s.set_defaults(func=_check)
@@ -726,9 +958,10 @@ def main(argv=None):
     s.add_argument("--drafts", action="store_true",
                    help="also serve documentation pages marked as drafts, with the author's "
                         "memos (for writing the documentation; never on the public server)")
-    s.add_argument("--include-licensed", action="store_true",
-                   help="also offer licensed corpora (access = \"licensed\" in the manifest); "
-                        "for use on your own computer only")
+    s.add_argument("--public", metavar="FILE",
+                   help="offer only the corpora in this list (one id per line): what may be published, "
+                        "for a public server (default: every index in --index-dir)")
+    s.add_argument("--include-licensed", action="store_true", help=argparse.SUPPRESS)   # no longer needed
     s.add_argument("--local", action="store_true",
                    help="the per-user server with your own corpora (started by 'start'; "
                         "a token, stops when unused)")
@@ -749,6 +982,16 @@ def main(argv=None):
     s = sub.add_parser("info", help="describe an index")
     s.add_argument("corpus", help="a corpus id (tbs corpus list) or an index file (.duckdb)")
     s.set_defaults(func=_info)
+    return p
+
+
+def main(argv=None):
+    import errno
+    import os
+    prog = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else "tbs"
+    if prog not in ("tbs", "treebankstudio"):
+        prog = "tbs"
+    p = build_parser(prog)
 
     argv = list(sys.argv[1:] if argv is None else argv)
     debug = "--debug" in argv

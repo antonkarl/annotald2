@@ -7,7 +7,7 @@
 id = "ppceme-r3"
 name = "Penn-Helsinki Parsed Corpus of Early Modern English (PPCEME)"
 version = "release 3 (PPCHE 2016)"
-license = "Licensed, University of Pennsylvania (not redistributable: index locally, do not publish the index)"
+license = "Penn and Penn-Helsinki Corpora of Historical English License Agreement"   # not redistributable: index locally, never on a public server
 files = "corpus/psd/*/*.psd"
 
 [format]

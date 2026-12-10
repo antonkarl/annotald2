@@ -34,6 +34,7 @@ from pathlib import Path
 from . import cleanup
 from .engine import Corpus
 from .errors import read_text
+from .files import file_order
 from .indexer import _text_stats, build_index
 from .manifest import Manifest
 from .pacql import DEFAULT, PacqlError, local_definitions, parse
@@ -54,9 +55,9 @@ SAMPLE = 50
 def load_checks(folder: str | Path) -> list[tuple[str, str, str]]:
     """The checks in a folder: one ``.pacql`` file each, name = file name
     without the extension, description = its first ``# `` comment line
-    (else the name). Sorted by file name."""
+    (else the name). In `file_order`."""
     out = []
-    for p in sorted(Path(folder).glob("*.pacql")):
+    for p in sorted(Path(folder).glob("*.pacql"), key=file_order):
         text = read_text(p)
         desc = next((line[1:].strip() for line in text.splitlines() if line.startswith("#")), p.stem)
         out.append((p.stem, desc, text))
@@ -72,7 +73,7 @@ def _format_manifest(base: Manifest | None, folder: Path) -> Manifest:
         m = replace(base, path=folder / "check.toml", id="check", name="check",
                     files_glob=str(folder / "trees.psd"), files_exclude=[], trees_only=False,
                     # every tree, so that positions match what was sent
-                    skip_root_labels=[], filename_pattern=None, text_key=None,
+                    skip_root_labels=[], filename_pattern=None, text_key=None, license_file="",
                     raw={k: v for k, v in base.raw.items() if k != "metadata"})
     return m
 
