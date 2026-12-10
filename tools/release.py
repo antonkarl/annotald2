@@ -7,7 +7,10 @@
     install-windows.cmd        installs or updates both programs on Windows
     install-linux-mac.sh       the same on Linux and macOS
     annotald-guide.html        getting started (packaging/annotald-guide.html)
-    treebankstudio-guide.html  searching corpora (packaging/treebankstudio-guide.html)
+    treebankstudio-guide.html  searching corpora, getting started
+    treebankstudio-manual.html Treebank Studio's manual (both from
+                               treebankstudio/packaging/, the export; the guide
+                               from packaging/ for an export that has none)
     annotald-keys.html         the default keys (packaging/annotald-keys.html)
     example-settings.js        a copy of the built-in settings to start from
                                (src/annotald2/default_settings.js)
@@ -27,6 +30,7 @@ never overwritten without --force.
 from __future__ import annotations
 
 import argparse
+import re
 import tomllib
 import shutil
 import subprocess
@@ -73,8 +77,14 @@ def main():
     windows_text(ROOT / "packaging" / "install-windows.cmd", out / "install-windows.cmd")
     shutil.copy(ROOT / "packaging" / "install-linux-mac.sh", out / "install-linux-mac.sh")
     (out / "install-linux-mac.sh").chmod(0o755)
-    for guide in ("annotald-guide.html", "treebankstudio-guide.html"):
-        text = (ROOT / "packaging" / guide).read_text(encoding="utf-8")
+    for guide in ("annotald-guide.html", "treebankstudio-guide.html", "treebankstudio-manual.html"):
+        # Treebank Studio's guides come with its export; older exports have none
+        source = next((p for p in (TBS / "packaging" / guide, ROOT / "packaging" / guide) if p.exists()), None)
+        if source is None:
+            continue
+        text = source.read_text(encoding="utf-8")
+        # parts only for Treebank Studio's own download (install.sh, the IcePaHC zip)
+        text = re.sub(r'<(span|div) class="standalone">.*?</\1>', "", text, flags=re.S)
         text = text.replace("{ANNOTALD_VERSION}", __version__).replace("{TBS_VERSION}", tbs_version)
         (out / guide).write_text(text, encoding="utf-8")
     shutil.copy(ROOT / "packaging" / "annotald-keys.html", out)
