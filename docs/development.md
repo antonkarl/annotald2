@@ -62,7 +62,23 @@ python3 tools/release.py
 
 This builds `dist/annotald-tbs-v<version>.zip`: Annotald's wheel, Treebank
 Studio's wheel (built from `treebankstudio/`, with its own version number),
-the installers, the guides, the keys page and an example. It needs
+the installers, the guides, the manuals and an example. It needs
 [uv](https://docs.astral.sh/uv/). An existing download is never
 overwritten without `--force`. The version is Annotald's, in
 `src/annotald2/__init__.py`.
+
+## Release notes
+
+Each release's notes are in `release-notes/v<version>.md`, in Markdown, the
+newest added when the release is made. The first line is an HTML comment
+with the date and the version of Treebank Studio in the download:
+
+```markdown
+<!-- date: 2026-12-10; Treebank Studio 1.0.0b3 -->
+```
+
+The same file is the text of the GitHub release (`gh release create
+v<version> ... --notes-file release-notes/v<version>.md`; GitHub does not
+show the comment), and the website's release notes page is made from the
+folder. The notes use only paragraphs, lists, bold, code, code blocks and
+links.
