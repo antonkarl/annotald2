@@ -142,6 +142,23 @@ press <kbd>Ctrl</kbd>-<kbd>C</kbd> in the terminal; save first, since unsaved ed
 <p>Before you close or reload a page with unsaved edits, the browser asks: reloading loses the edits on the page you
 are on. In a big file, edits on the pages you have left stay in Annotald until you save.</p>
 
+<h3 id="install">Installing, updating and uninstalling</h3>
+<ul>
+  <li><strong>Installing:</strong> unzip the download, then on Windows double-click <code>install-windows.cmd</code>
+  (if Windows asks whether to run it, choose <em>More info</em>, then <em>Run anyway</em>); on Linux and macOS, type
+  <code>sh install-linux-mac.sh</code> in a terminal, in the unzipped folder. The installer uses uv, a small
+  installer for Python programs, and installs it first if needed (this needs the internet once); uv brings its own
+  Python. When it says Done, open a <strong>new</strong> terminal and check with <code>annotald2 --version</code>.
+  Annotald and Treebank Studio are installed together.</li>
+  <li><strong>Updating:</strong> run the installer of a new download in the same way. Your settings, checks, corpora
+  and Treebank Studio's search indexes are kept.</li>
+  <li><strong>Uninstalling:</strong> <code>uv tool uninstall annotald2</code> and <code>uv tool uninstall
+  treebankstudio</code>. This leaves your own files and your config file (<a href="#config-toml">10.3</a>). It also
+  leaves Treebank Studio's search indexes: remove each corpus first with <code>tbs corpus remove ID</code>, or delete
+  Treebank Studio's folder, which the <a href="treebankstudio-manual.html">Treebank Studio manual</a> names under
+  Starting and stopping.</li>
+</ul>
+
 <!-- ======================================================================= -->
 <h2 id="page">3. The page</h2>
 
