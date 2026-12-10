@@ -565,10 +565,22 @@ that works in a Treebank Studio search works as a check.</p>
   <code>inactive/</code> is a place for checks being worked on.</li>
   <li>Checks written for CorpusSearch are translated to PaCQL by hand, one by one.</li>
 </ul>
-<p>Annotald runs the checks in the folder named by <code>checks</code> in <code>annotald.toml</code>, or by
-<code>--checks</code> on the command line, which needs no <code>annotald.toml</code> and wins over it:</p>
+<p><strong>Which checks folder is used.</strong> The usual way is to name it in the project's
+<code>annotald.toml</code> (<a href="#annotald-toml">10.2</a>), at the top of the corpus's folder, so that it applies to
+every file there and below, for everyone who works on the corpus:</p>
+<pre><code>checks = "checks"                    # the folder checks/ next to annotald.toml
+manifest = "treebankstudio.toml"     # how Treebank Studio reads the files (9.2)</code></pre>
+<p>A relative path is relative to the folder of <code>annotald.toml</code>, so the project can be moved or cloned
+elsewhere and still find its checks. The folder can also be somewhere else, with a path that starts at your home folder
+(<code>~</code>) or a full path:</p>
+<pre><code>checks = "../shared-checks"          # a folder beside the corpus's folder
+checks = "~/my-checks"               # in your home folder
+checks = "C:/Users/me/my-checks"     # a full path (on Windows too, write / between folders)</code></pre>
+<p>For checks of your own that are not the project's, put the same lines in a <code>[[project]]</code> of your own
+config file (<a href="#config-toml">10.3</a>), which leaves the corpus's folder as it is. To try a checks folder once,
+without any config file, name it on the command line, which wins over both:</p>
 <pre><code>annotald2 --checks my-checks mytext.psd</code></pre>
-<p>The folder can be anywhere. When Annotald starts, it says which checks folder and which manifest (9.2) it uses.</p>
+<p>When Annotald starts, it says which checks folder and which manifest it uses, and which file named them.</p>
 
 <h3 id="manifest">9.2 The manifest</h3>
 <p>A check must mean what the same query means in a search, so Treebank Studio must read the trees the way it reads the
@@ -588,6 +600,9 @@ are in Treebank Studio's own folder instead; to run checks on your copies of PPC
 <span class="out">...
 settings: ~/.local/share/treebankstudio/configs/ppceme-r3.toml</span>
 annotald2 --checks my-checks --manifest ~/.local/share/treebankstudio/configs/ppceme-r3.toml mytext.psd</code></pre>
+<p>or, for every file in the folder of your copies, in an <code>annotald.toml</code> there:</p>
+<pre><code>checks = "~/my-checks"
+manifest = "~/.local/share/treebankstudio/configs/ppceme-r3.toml"</code></pre>
 
 <h3 id="check-page">9.3 Checks on the page</h3>
 <ul>

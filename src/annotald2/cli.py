@@ -179,7 +179,7 @@ def find_file(arg: str, query: bool) -> Path:
 # when checks run without a manifest: what that means, and where a known
 # corpus's settings are (Treebank Studio keeps them out of the corpus folder)
 MANIFEST_HINT = ("  (no manifest: in the checks, punctuation counts as words. For a corpus Treebank Studio has "
-                 "indexed, 'tbs info CORPUS' shows its settings file, to give with --manifest)")
+                 "indexed, 'tbs info CORPUS' shows its settings file, to give as manifest in annotald.toml or with --manifest)")
 
 
 def lemma_option(given: str | None, manifest: str | None) -> str | None:
