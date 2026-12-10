@@ -1916,6 +1916,17 @@ async function runChecks() {
             message("Check " + name + " has an error: " + err, "error");
         }
     }
+    // what Treebank Studio says about a check's query itself, such as a
+    // pattern written with CorpusSearch's *: once, like the errors
+    for (const [name, notes] of Object.entries(res.notes || {})) {
+        for (const note of notes) {
+            const key = name + "\n" + note;
+            if (!A2.reportedCheckErrors.has(key)) {
+                A2.reportedCheckErrors.add(key);
+                message("Check " + name + ": " + note, "warn");
+            }
+        }
+    }
     const flags = new Map();
     for (const h of res.hits || []) {
         let n = A2.tokens[h.tree];

@@ -149,13 +149,14 @@ class TbsWorker:
                                      env=tbs_env())
 
     def request(self, psd_text: str, queries: list[tuple[str, str]], base: str | Path | None = None,
-                hints: bool = False) -> dict:
+                hints: bool | str = False) -> dict:
         """Run named queries on the trees in psd_text: {"hits": [{"check",
         "tree", "path"}], "errors": {name: message}, ...}. TbsError if
         Treebank Studio cannot be run. `hints`: judge the queries' patterns by
         the labels of all these trees, as a search does (a whole corpus, not
         a file being edited); a Treebank Studio that can do so answers with
-        "notes": {name: [note, ...]} too."""
+        "notes": {name: [note, ...]} too. `hints="form"`: notes about the
+        queries alone, with no trees."""
         if self.command is None:
             raise TbsError("Treebank Studio not found (give its folder with --tbs)")
         problem = manifest_problem(self.manifest)
@@ -174,7 +175,7 @@ class TbsWorker:
                         # where 'define: FILE' in a query is read from
                         req["base"] = str(base)
                     if hints:
-                        req["hints"] = True
+                        req["hints"] = hints
                     self.proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
                     self.proc.stdin.flush()
                     line = self.proc.stdout.readline()
@@ -213,6 +214,9 @@ class Checker:
         self.command = command
         self.worker = worker or TbsWorker(command, manifest)
         self.broken: str | None = None
+        # notes about the checks' queries themselves, asked for when the
+        # checks are read or change: (the checks, {name: [note, ...]})
+        self.form: tuple[list, dict] = ([], {})
 
     @property
     def proc(self):
@@ -239,7 +243,24 @@ class Checker:
         self.broken = None
         res["checks"] = info
         res["errors"] = {**(res.get("errors") or {}), **unreadable}
+        res["notes"] = self.form_notes([(c["name"], c["query"]) for c in checks])
         return res
+
+    def form_notes(self, queries: list[tuple[str, str]]) -> dict[str, list[str]]:
+        """What Treebank Studio says about the checks' queries alone, true
+        whatever the trees (a pattern written with CorpusSearch's *, say):
+        {name: [note, ...]}, asked for again only when the checks change.
+        A Treebank Studio that cannot judge queries alone gives none."""
+        if queries == self.form[0]:
+            return self.form[1]
+        notes: dict[str, list[str]] = {}
+        try:
+            res = self.worker.request("", queries, base=self.folder, hints="form")
+            notes = {k: [str(n) for n in v] for k, v in (res.get("notes") or {}).items() if v}
+        except TbsError:
+            pass
+        self.form = (queries, notes)
+        return notes
 
     def close(self) -> None:
         self.worker.close()
