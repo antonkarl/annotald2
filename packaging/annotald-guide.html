@@ -99,12 +99,14 @@ lemmas = true                    # words are written word-lemma: show the Lemmas
   <li><strong>Checks:</strong> each <code>.pacql</code> file in the checks folder is a query in PaCQL, Treebank
   Studio's query language (see the <a href="https://treebankstudio.org/docs">Treebank Studio
   documentation</a>), for something your guidelines rule out. Its first <code>#</code> line is the description
-  shown; <code>@</code> marks the node to frame. The example's two checks are a start.</li>
+  shown; <code>@</code> marks the node to frame. The example's two checks are a start. To use a checks
+  folder without an <code>annotald.toml</code>: <code>annotald2 --checks my-checks mytext.psd</code>.</li>
   <li><strong>Manifest:</strong> tells Treebank Studio how to read your files when it runs the checks: which
   label holds the tree IDs, which labels are punctuation and codes rather than words, and whether words have
   lemmas. It is the same <code>treebankstudio.toml</code> that <code>treebankstudio corpus add</code> writes into
   a corpus's folder (see <a href="treebankstudio-guide.html">treebankstudio-guide.html</a>): if you have added
-  the corpus to Treebank Studio, point to that file. If not, copy <code>example/treebankstudio.toml</code> and
+  the corpus to Treebank Studio, point to that file (<code>treebankstudio info CORPUS</code> shows which file it
+  is, on its <code>settings:</code> line). If not, copy <code>example/treebankstudio.toml</code> and
   adjust its labels. Without a manifest the checks still run, but punctuation counts as words.</li>
 </ul>
 <p>More: <a href="annotald-manual.html#settings">the manual, Settings</a>, has every key of

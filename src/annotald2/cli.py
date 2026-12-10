@@ -176,6 +176,12 @@ def find_file(arg: str, query: bool) -> Path:
     return p
 
 
+# when checks run without a manifest: what that means, and where a known
+# corpus's settings are (Treebank Studio keeps them out of the corpus folder)
+MANIFEST_HINT = ("  (no manifest: in the checks, punctuation counts as words. For a corpus Treebank Studio has "
+                 "indexed, 'tbs info CORPUS' shows its settings file, to give with --manifest)")
+
+
 def lemma_option(given: str | None, manifest: str | None) -> str | None:
     """The lemma separator as configured: the option (or the config file's
     key), else the manifest's; None to go by the words of the file."""
@@ -367,6 +373,10 @@ def run(argv: list[str] | None = None) -> int:
     print(f"Settings: {', '.join(map(str, settings)) or 'built-in defaults'}")
     if doc.checker:
         print(f"Checks: {checks_dir}" + (f" (off: {doc.checker.status})" if doc.checker.status else ""))
+    if args.manifest:
+        print(f"Manifest: {args.manifest}")
+    elif doc.checker and not doc.checker.status:
+        print(MANIFEST_HINT)
     for key, where in sorted(origin.items()):
         print(f"  ({key} from {where})")
     print(f"Open {url}  —  press Ctrl-C to stop", flush=True)
