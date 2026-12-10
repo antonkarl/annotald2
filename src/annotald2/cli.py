@@ -327,9 +327,13 @@ def run(argv: list[str] | None = None) -> int:
             raise InputError(str(e)) from None
         if not doc.groups:
             print(f"No trees match ({doc.ntrees} trees in {len(doc.docs)} files searched, {doc.seconds:.1f} s).")
+            for note in doc.notes:
+                print(f"Note: {note}")
             worker.close()
             return 0
         print(f"Found {len(doc.groups)} trees in {doc.seconds:.1f} s")
+        for note in doc.notes:
+            print(f"Note: {note}")
     else:
         try:
             doc = Document(paths[0], settings, renumber=not args.no_renumber)

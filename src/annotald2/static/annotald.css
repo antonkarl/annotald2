@@ -147,6 +147,7 @@ body {
 
 #problemcount.bad { color: var(--error); }
 
+#querynotes { margin: 4px 0; font-size: 12px; }
 #querysummary, #pageinfo {
     color: var(--ink-2);
     font-size: 12px;

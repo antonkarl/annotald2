@@ -39,7 +39,7 @@ B = """( (IP-MAT (NP-SBJ (PRO he))
 class FakeWorker:
     """Finds the MDP under the first node of every tree (path [0, k])."""
 
-    def request(self, psd, queries, base=None):
+    def request(self, psd, queries, base=None, hints=False):
         hits = []
         for i, t in enumerate(parse(psd)):
             top = t.children[0]

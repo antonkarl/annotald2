@@ -126,7 +126,7 @@ class Answers:
     """Stands in for TbsWorker: every tree matches."""
     word_format = None
 
-    def request(self, text, queries, base=None):
+    def request(self, text, queries, base=None, hints=False):
         return {"hits": [{"check": "query", "tree": i, "path": [0]} for i in range(len(parse(text)))], "errors": {}}
 
 

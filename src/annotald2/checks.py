@@ -148,10 +148,14 @@ class TbsWorker:
                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
                                      env=tbs_env())
 
-    def request(self, psd_text: str, queries: list[tuple[str, str]], base: str | Path | None = None) -> dict:
+    def request(self, psd_text: str, queries: list[tuple[str, str]], base: str | Path | None = None,
+                hints: bool = False) -> dict:
         """Run named queries on the trees in psd_text: {"hits": [{"check",
         "tree", "path"}], "errors": {name: message}, ...}. TbsError if
-        Treebank Studio cannot be run."""
+        Treebank Studio cannot be run. `hints`: judge the queries' patterns by
+        the labels of all these trees, as a search does (a whole corpus, not
+        a file being edited); a Treebank Studio that can do so answers with
+        "notes": {name: [note, ...]} too."""
         if self.command is None:
             raise TbsError("Treebank Studio not found (give its folder with --tbs)")
         problem = manifest_problem(self.manifest)
@@ -169,6 +173,8 @@ class TbsWorker:
                     if base is not None:
                         # where 'define: FILE' in a query is read from
                         req["base"] = str(base)
+                    if hints:
+                        req["hints"] = True
                     self.proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
                     self.proc.stdin.flush()
                     line = self.proc.stdout.readline()

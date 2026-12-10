@@ -2715,6 +2715,15 @@ function annotaldInit(data) {
         A2.queryMode = true;
         document.getElementById("querypane").style.display = "";
         document.getElementById("querysummary").textContent = data.summary;
+        // what the search says about the query: a pattern that may not mean
+        // what was meant
+        const notes = document.getElementById("querynotes");
+        for (const note of data.notes || []) {
+            const d = document.createElement("div");
+            d.className = "msg-warn";
+            d.textContent = note;
+            notes.appendChild(d);
+        }
     }
     loadPage(data);
     message("Loaded " + A2.tokens.length + " trees" +

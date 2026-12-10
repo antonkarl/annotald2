@@ -454,6 +454,7 @@ PAGE = """<!DOCTYPE html>
 <div id="querypane" style="display:none">
 <div class="paneltitle">Query results</div>
 <div id="querysummary"></div>
+<div id="querynotes"></div>
 <input class="menubutton" type="button" value="Next match" id="butnextmatch">
 </div>
 <div id="pagepane" style="display:none">

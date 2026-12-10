@@ -512,6 +512,10 @@ in which you type the files make no difference. Within a file, the trees are in 
 
 <h3 id="query-page">8.3 The page in query mode</h3>
 <ul>
+  <li>Under the summary of the results, and in the terminal, a <strong>note</strong> where a pattern of the query may not
+  mean what was meant. Most often it is written as in CorpusSearch: in PaCQL, <code>*</code> repeats the character before
+  it, so <code>NP-SBJ*</code> matches <code>NP-SBJ</code> but not <code>NP-SBJ-1</code>; CorpusSearch's
+  <code>NP-SBJ*</code> is written <code>NP-SBJ.*</code>. If nothing is found, the note is in the terminal.</li>
   <li>Above each tree, its file and its tree number in the file. The node the query marked with <code>@</code> (or, without
   one, the node the query is about) is highlighted; <strong>Next match</strong> goes from match to match (a settings file
   can bind it to a key: <code>nextQueryMatch</code>).</li>
@@ -780,6 +784,7 @@ it there.</p>
 <tr><td>Error in the settings (file, line N)</td><td>Correct the settings file there, and reload the page.</td></tr>
 <tr><td>put quotes around the query</td><td>A query given on the command line needs quotes: <code>--query 'IP-SUB idoms NP-SBJ' texts/</code>.</td></tr>
 <tr><td>the query has an error</td><td>The message says where; the PaCQL documentation explains the query language.</td></tr>
+<tr><td>Note: In PaCQL, * repeats the character before it</td><td>The query may be written with CorpusSearch's <code>*</code>: write <code>NP-SBJ.*</code> for CorpusSearch's <code>NP-SBJ*</code> (<a href="#query-page">8.3</a>).</td></tr>
 <tr><td>no files match …</td><td>A pattern such as <code>x*.psd</code> found no files.</td></tr>
 <tr><td>unknown key 'setings'</td><td>A config file has a key Annotald does not know; the message suggests the one meant.</td></tr>
 <tr><td>Not saved: server not reachable</td><td>Annotald was stopped. Start it again; the edits on the page are lost, so copy what you need first.</td></tr>

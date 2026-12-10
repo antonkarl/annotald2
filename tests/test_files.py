@@ -57,7 +57,7 @@ class FilesTest(unittest.TestCase):
 
     def test_results_follow_it(self):
         class Worker:
-            def request(self, text, queries, base=None):
+            def request(self, text, queries, base=None, hints=False):
                 return {"hits": [{"tree": i, "path": [0]} for i in range(text.count("(ID "))], "errors": {}}
         q = QuerySession("q", "x", [self.dir / x for x in IN_ORDER[::-1]], None, Worker(), progress=lambda text: None)
         self.assertEqual([s["file"] for s in q.page_data(0)["sources"].values()], IN_ORDER)

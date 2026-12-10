@@ -144,7 +144,7 @@ class ReadTreesTest(unittest.TestCase):
 class Finds:
     """Finds the trees with a modal (MD...)."""
 
-    def request(self, psd, queries, base=None):
+    def request(self, psd, queries, base=None, hints=False):
         self.psd = psd
         return {"hits": [{"tree": i, "path": [0]} for i, t in enumerate(parse(psd)) if "(MD" in canon(t)], "errors": {}}
 

@@ -155,6 +155,36 @@ def psd_files(paths: list[Path], note=lambda text: None, recursive: bool = False
     return sorted({p.resolve() for p in out}, key=file_order)
 
 
+# relations whose second part is a word, a lemma or an empty category, not a label
+_WORD_RELATIONS = re.compile(r"word|lemma|empty|text", re.I)
+
+
+def star_notes(query: str) -> list[str]:
+    """Patterns written with CorpusSearch's * ('NP-SBJ*', where PaCQL needs
+    'NP-SBJ.*'): a * right after a letter or digit in a label pattern. Only
+    a guess, for when a search finds nothing and Treebank Studio says
+    nothing about the query."""
+    found: list[str] = []
+    for line in query.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or line.lower().startswith("define:"):
+            continue
+        tokens = line.split()
+        for k, tok in enumerate(tokens):
+            if k and _WORD_RELATIONS.search(tokens[k - 1]):
+                continue
+            t = re.sub(r"^[@!]*(\[\d+\])?", "", tok)
+            if t.startswith("*") or not re.search(r"[A-Z]", t):
+                continue
+            if re.search(r"[A-Za-z0-9]\*", t) and t not in found:
+                found.append(t)
+    if not found:
+        return []
+    fixed = [re.sub(r"(?<=[A-Za-z0-9])\*", ".*", t) for t in found]
+    return [f"In PaCQL, * repeats the character before it (as in regular expressions). If CorpusSearch's "
+            f"{', '.join(found)} was meant, write {', '.join(fixed)}."]
+
+
 def word_format(doc) -> dict[str, str]:
     """What Treebank Studio must know about the words of a document or a
     query session that has no manifest to say it. Detected '-' is not in it:
@@ -183,6 +213,7 @@ class QuerySession:
         self.show_lemmas = show_lemmas
         self.lemma_given = lemma_given
         self.marker_given = marker_given
+        self.notes: list[str] = []  # about the query, from the search: shown in the terminal and the page
         self.lock = threading.Lock()
         files = psd_files(paths, progress, recursive)
         if not files:
@@ -233,11 +264,17 @@ class QuerySession:
         where = [(d, i) for d in self.docs for i in range(len(d.texts))]
         text = "\n\n".join(t for d in self.docs for t in d.texts)
         try:
-            res = self.worker.request(text, [("query", self.query)], base=self.base)
+            res = self.worker.request(text, [("query", self.query)], base=self.base, hints=True)
         except TbsError as e:
             raise QueryError(str(e)) from None
         if res.get("errors"):
             raise QueryError("the query has an error: " + "; ".join(res["errors"].values()))
+        if "notes" in res:
+            self.notes = [str(n) for n in (res["notes"] or {}).get("query", [])]
+        elif not res["hits"]:
+            # a Treebank Studio that gives no notes: say what is most often
+            # meant when nothing is found
+            self.notes = star_notes(self.query)
         by_tree: dict[int, list[list[int]]] = {}
         for h in res["hits"]:
             paths = by_tree.setdefault(h["tree"], [])
@@ -305,6 +342,7 @@ class QuerySession:
             "lemmaSep": self.lemma_sep,
             "wordNote": self.word_note,
             "unread": self.unread,
+            "notes": self.notes,
             "checks": self.checker is not None and self.checker.status is None,
             "tips": [c for c in self.tipper.corpora] if self.tipper else None,
             "checksStatus": self.checker.status if self.checker else None,
