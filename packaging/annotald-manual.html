@@ -587,7 +587,12 @@ still run, but punctuation counts as words.</p>
 
 <h3 id="check-terminal">9.4 Checks in the terminal</h3>
 <p>The same checks run on whole files with Treebank Studio, one line per problem:</p>
-<pre><code>tbs check --checks checks -m treebankstudio.toml texts/*.psd</code></pre>
+<pre><code>tbs check --checks my-checks/ -m treebankstudio.toml texts/*.psd</code></pre>
+<ul>
+  <li><code>--checks my-checks/</code>: the folder of checks;</li>
+  <li><code>-m treebankstudio.toml</code>: the corpus's manifest, so that the files are read as when searching;</li>
+  <li>then the files to check.</li>
+</ul>
 
 <!-- ======================================================================= -->
 <h2 id="settings">10. Settings</h2>
