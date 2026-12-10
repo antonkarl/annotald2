@@ -241,7 +241,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
-def run(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The command line; the manual's list of options is written from it
+    (tools/manual_options.py)."""
     ap = argparse.ArgumentParser(
         prog="annotald2", description="Annotate Penn-style treebank (.psd) files in the browser.",
         epilog="With --query, give any number of .psd files and folders: Annotald opens only the trees "
@@ -264,6 +266,11 @@ def run(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-tips", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--inject-js", help=argparse.SUPPRESS)  # for the browser tests
     ap.add_argument("--version", action=_Version, nargs=0, help="show the versions of Annotald and Treebank Studio")
+    return ap
+
+
+def run(argv: list[str] | None = None) -> int:
+    ap = build_parser()
     args = ap.parse_args(argv)
     # a Windows console may not be UTF-8: a file name it cannot show must
     # not stop Annotald

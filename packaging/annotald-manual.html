@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotald manual</title>
+<style>
+  :root {
+    --page: #d2b48c; --edit: #feedd5; --edit-border: #857259; --surface: #fef6ea;
+    --ink: #1d1b18; --muted: #6f6150; --accent: #4682b4;
+    --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+    --mono: ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 var(--sans); }
+  main { max-width: 860px; margin: 24px auto; padding: 24px 32px 36px; background: var(--edit); border: 1px solid var(--edit-border); }
+  h1 { font-size: 26px; margin: 0 0 4px; font-weight: 650; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  h2 { font-size: 21px; margin: 40px 0 8px; font-weight: 650; border-top: 1px solid var(--edit-border); padding-top: 18px; }
+  h3 { font-size: 17px; margin: 24px 0 6px; font-weight: 650; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  a { color: var(--accent); }
+  code { font: 14px var(--mono); }
+  pre { background: var(--surface); border: 1px solid var(--edit-border); border-radius: 8px; padding: 10px 14px; overflow-x: auto; }
+  pre code { font-size: 13.5px; }
+  pre .out { color: var(--muted); }
+  kbd { display: inline-block; min-width: 1.5em; padding: 0 5px; font: 600 13px var(--mono); text-align: center;
+        background: #fff; border: 1px solid #b9a383; border-bottom-width: 2px; border-radius: 4px; }
+  table { border-collapse: collapse; margin: 8px 0 12px; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid #e3cfb0; }
+  th { font-weight: 650; }
+  td:first-child { white-space: nowrap; }
+  table.options td:first-child { width: 30%; }
+  .note { color: var(--muted); font-size: 14.5px; }
+  .tip { background: var(--surface); border-left: 4px solid var(--accent); padding: 8px 12px; margin: 10px 0; }
+  nav.toc ol { columns: 2; column-gap: 28px; margin: 6px 0 0; }
+  nav.toc li { break-inside: avoid; }
+  @media (max-width: 640px) {
+    main { margin: 0; padding: 16px; border-left: none; border-right: none; }
+    nav.toc ol { columns: 1; }
+    td:first-child { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<main>
+<h1>Annotald manual</h1>
+<p class="sub">Annotald {ANNOTALD_VERSION}, with Treebank Studio {TBS_VERSION}</p>
+
+<p>This manual describes everything Annotald does: how it reads and writes your files, the page and every key,
+editing the trees a query finds, checks, and all its settings. To get started, read
+<a href="annotald-guide.html">the short guide</a> first; it also says how to install Annotald. The query language
+used by checks and queries, PaCQL, is explained in Treebank Studio's documentation (in its page's menu, and on
+<a href="https://treebankstudio.org">treebankstudio.org</a>); searching whole corpora is in the
+<a href="treebankstudio-manual.html">Treebank Studio manual</a>.</p>
+<p>The examples use the <code>example</code> folder of the download: five short trees, two checks and an
+<code>annotald.toml</code>. The keys are Annotald's built-in ones, those of the IcePaHC project; a settings file can
+change every one of them (<a href="#settings-files">section 10.4</a>).</p>
+
+<nav class="toc">
+<ol>
+  <li><a href="#model">How Annotald works</a></li>
+  <li><a href="#start">Starting and stopping</a></li>
+  <li><a href="#page">The page</a></li>
+  <li><a href="#editing">Editing</a></li>
+  <li><a href="#keys">Keys and the mouse</a></li>
+  <li><a href="#files">Files: reading and saving</a></li>
+  <li><a href="#detected">What Annotald finds out from the files</a></li>
+  <li><a href="#query">Editing what a query finds</a></li>
+  <li><a href="#checks">Checks</a></li>
+  <li><a href="#settings">Settings</a></li>
+  <li><a href="#problems">Problems and messages</a></li>
+  <li><a href="#options">Every option</a></li>
+</ol>
+</nav>
+
+<!-- ======================================================================= -->
+<h2 id="model">1. How Annotald works</h2>
+
+<p>Annotald is a program on your own computer that shows the trees of a <code>.psd</code> file in your browser.
+You start it in a terminal; it opens the page; every edit you make on the page is checked there, and
+<strong>Save</strong> writes the file. Nothing leaves your computer: the page talks only to the Annotald you
+started.</p>
+
+<pre><code>  terminal: annotald2 mytext.psd
+        │
+  Annotald ──── reads and writes ────▶  mytext.psd  (and mytext.psd.bak)
+     │   ▲
+     │   └── the page in your browser: you edit there
+     └────── Treebank Studio: runs the checks, finds the trees of a query</code></pre>
+
+<p>Three things hold for every edit:</p>
+<ul>
+  <li><strong>The words never change.</strong> No edit can add, remove or reorder a word of the text. One that would
+  is refused, with a message at the side. Only empty categories and comments can be added and deleted.</li>
+  <li><strong>The file stays as it was</strong> wherever you did not edit: a save rewrites only the trees you
+  changed, in the file's own layout (<a href="#files">section 6</a>).</li>
+  <li><strong>Annotald never overwrites</strong> a file that another program changed after Annotald read it.</li>
+</ul>
+
+<p>There are two ways to work:</p>
+<ul>
+  <li><strong>One file:</strong> <code>annotald2 mytext.psd</code> shows all its trees.</li>
+  <li><strong>The trees a query finds</strong>, in any number of files: <code>annotald2 --query QUERY
+  FOLDER</code>. Only the trees with a match are shown, from every file, and saving writes each back into its own
+  file (<a href="#query">section 8</a>).</li>
+</ul>
+<p><strong>Treebank Studio</strong>, installed with Annotald, is used for two things: running your project's
+<strong>checks</strong> on the trees while you edit (<a href="#checks">section 9</a>), and finding the trees of a
+query. Without it, Annotald still edits files, and says that checks are off.</p>
+
+<!-- ======================================================================= -->
+<h2 id="start">2. Starting and stopping</h2>
+
+<p>In a terminal:</p>
+<pre><code>annotald2 example/sample.psd
+<span class="out">Editing example/sample.psd (5 trees)
+Settings: built-in defaults
+Checks: /home/me/annotald/example/checks
+  (checks from /home/me/annotald/example/annotald.toml)
+  (manifest from /home/me/annotald/example/annotald.toml)
+Open http://127.0.0.1:8484/  —  press Ctrl-C to stop</span></code></pre>
+<p>Annotald says which file it opened, which settings and checks it uses and where each came from, and then opens
+the page in your browser. If the page does not open by itself, open the address it prints. To stop Annotald,
+press <kbd>Ctrl</kbd>-<kbd>C</kbd> in the terminal; save first, since unsaved edits are lost.</p>
+<ul>
+  <li><code>.psd</code> or <code>.txt</code> may be left out: <code>annotald2 example/sample</code>.</li>
+  <li>Annotald uses the address <code>127.0.0.1</code>, which only your own computer can reach, and port 8484. If
+  that port is taken, for example by another Annotald, it picks a free one; so several files can be open at once,
+  each with its own Annotald. <code>-p</code> chooses the port.</li>
+  <li><code>--no-browser</code> does not open the page; open the address yourself.</li>
+  <li>On WSL, Annotald opens the page in Windows' own browser.</li>
+  <li><code>annotald2 --version</code> shows the versions of Annotald and of Treebank Studio.</li>
+</ul>
+<p>Before you close or reload a page with unsaved edits, the browser asks: reloading loses the edits on the page you
+are on. In a big file, edits on the pages you have left stay in Annotald until you save.</p>
+
+<!-- ======================================================================= -->
+<h2 id="page">3. The page</h2>
+
+<p>The trees take up most of the page, one after another, each in its own box. A clause (by default
+<code>IP-SUB</code>, <code>IP-MAT</code>, <code>IP-IMP</code>, <code>IP-INF</code>, <code>IP-PPL</code> and
+<code>RRC</code>) has a background of its own, so that each clause's "floor" can be seen. Under a tree, its ID.</p>
+
+<h3 id="panel">3.1 The side panel</h3>
+<p>From the top:</p>
+<ul>
+  <li><strong>The file's name and its number of words</strong>, counted as Treebank Studio counts them: no
+  punctuation, empty categories, comments or IDs, and a word split in two counts once.</li>
+  <li><strong>Save</strong> (<kbd>Ctrl</kbd>-<kbd>S</kbd>): blue while something is unsaved. The page's title
+  starts with <code>*</code> then too. <strong>Undo</strong> and <strong>Redo</strong>.</li>
+  <li><strong>Search</strong> (<kbd>/</kbd>), and after a search <strong>Next match</strong> and
+  <strong>Clear search</strong> (<a href="#search">section 4.10</a>).</li>
+  <li><strong>Lemmas</strong>: a checkbox that shows or hides the lemmas, if the settings turn it on
+  (<a href="#lemmas">section 7.1</a>).</li>
+  <li><strong>Query results</strong>, in query mode: what the query found, and <strong>Next match</strong>.</li>
+  <li><strong>Pages</strong>, for a big file: which trees this page has, <strong>Previous</strong> and
+  <strong>Next</strong>.</li>
+  <li><strong>Checks</strong>: how many problems the checks found, a list of them, and the buttons
+  <strong>Current</strong> and <strong>Next problem</strong> (<a href="#checks">section 9</a>). The checkbox in
+  front turns them off and on.</li>
+  <li><strong>Messages</strong>: what Annotald has to say, newest first. A refused edit is explained here.</li>
+</ul>
+
+<h3 id="sentence">3.2 The sentence line</h3>
+<p>While a node is selected, the bottom of the window shows the tree's ID and its text: the words without lemmas,
+empty categories or comments, and with split words joined. It can be selected and copied. Text in Hebrew script runs
+from right to left. Words in the trees themselves can also be selected with the mouse and copied; lemmas are left
+out.</p>
+
+<h3 id="pages">3.3 Big files</h3>
+<p>A big file, or a query that finds many trees, is shown a page at a time, about 50,000 nodes each, so that the
+page stays quick. Edits are kept when you go to another page, and <strong>Save</strong> writes them all, from any
+page. Undo works within the page you are on, and so do the checks and search.</p>
+
+<!-- ======================================================================= -->
+<h2 id="editing">4. Editing</h2>
+
+<h3 id="select">4.1 Selecting</h3>
+<ul>
+  <li><strong>Click</strong> a node (its label) to select it. Click a second node to select two: a span of
+  sisters, or, say, a trace and its antecedent. The second node may also be in another tree.</li>
+  <li>Clicking a selected node unselects it; <kbd>space</kbd> clears the selection.</li>
+  <li>Most keys act on the selection: one node, or the two.</li>
+</ul>
+
+<h3 id="move">4.2 Moving</h3>
+<p>With a node selected, <strong>right-click</strong> where it should go:</p>
+<ul>
+  <li>on a node: the selected node goes into it, as its first daughter if it comes from after it, else as its last;</li>
+  <li>on an ancestor of the selected node: it moves out, to the edge of that ancestor. Only a first or last daughter
+  can move out;</li>
+  <li>with two sisters selected, they move together, with everything between them.</li>
+</ul>
+<p>A move that would reorder the words is refused. An only daughter cannot be moved alone (move its mother), and
+an empty category moves only inside a phrase: wrap it in an <code>XP</code> first.</p>
+
+<h3 id="menu">4.3 The right-click menu</h3>
+<p>With <strong>nothing selected</strong>, right-click a node for its menu, in three columns:</p>
+<ul>
+  <li><strong>Label</strong>: labels to give it. They come from the settings' label groups: a node with a label in a
+  group is offered the others of that group (for a word with case, also the other parts of speech in the same case).</li>
+  <li><strong>Case</strong>, where the settings turn it on: the case of a word, or of every word in a phrase
+  (<a href="#case">section 4.6</a>). <strong>Leaf before/after</strong>: empty categories and comments to insert
+  before (<code>&lt;</code>) or after (<code>&gt;</code>) the node.</li>
+  <li><strong>Toggle ext.</strong>: dash tags such as <code>-SPE</code> or <code>-PRN</code> to switch on or off.</li>
+</ul>
+<p><kbd>Esc</kbd> closes the menu.</p>
+
+<h3 id="labels">4.4 Labels</h3>
+<ul>
+  <li>A <strong>label key</strong> (<kbd>w</kbd>, <kbd>2</kbd>, <kbd>s</kbd> …) gives the selected node the first label
+  of its list; pressed again, the next one. On a label that is not in its list, it starts at the list's first label
+  and keeps only the coindex: with the built-in keys, <code>NP-SBJ</code> with <kbd>2</kbd> gives <code>NP</code>,
+  and <code>NP-SBJ-3</code> gives <code>NP-3</code>. Dash tags such as <code>-SPE</code> that the settings switch on
+  and off are kept.</li>
+  <li><kbd>l</kbd> edits the label by hand; <kbd>Enter</kbd> keeps the change, <kbd>Esc</kbd> gives it up. A label is
+  written in capitals, except for parts that the file's trees write in small letters (as in IPCHG:
+  <code>IP-MAT-o</code>). In a file with lemmas, the same box also edits the word's lemma, but not the word itself;
+  for an empty category, its text.</li>
+  <li><kbd>4</kbd> and <kbd>5</kbd> switch <code>-PRN</code> and <code>-SPE</code> on or off.</li>
+  <li>A settings file can allow only some labels (<a href="#settings-files">section 10.4</a>); then another is refused.</li>
+</ul>
+
+<h3 id="leaves">4.5 Empty categories, traces and coindexing</h3>
+<ul>
+  <li><kbd>a</kbd> and <kbd>b</kbd> insert a leaf after and before the selected node: by default <code>(WADVP 0)</code>.
+  With <strong>two</strong> nodes selected, they insert a <strong>trace</strong> of the second one next to the first,
+  coindexed with it: <code>*T*</code> for a <code>WH</code> phrase, <code>*CL*</code> for a clitic, else
+  <code>*ICH*</code>.</li>
+  <li>The right-click menu inserts the empty categories the settings list: by default <code>*con*</code>,
+  <code>*exp*</code>, <code>*arb*</code> and <code>*pro*</code> subjects, <code>0</code> for complementizers and
+  <code>WH</code> phrases, and a comment.</li>
+  <li><kbd>c</kbd> with two nodes selected gives both a new index, <code>-1</code>, or the next free one. Pressed again:
+  <ol>
+    <li>gapping on the later node (for a node and one inside it, on the embedded one): <code>NP-2 … NP=2</code>, the
+    usual case;</li>
+    <li>on the earlier node: <code>=2 … -2</code>;</li>
+    <li>on both;</li>
+    <li>no index.</li>
+  </ol>
+  Which node was clicked first does not matter. A trace gets its index on its text (<code>*T*-1</code>); an expletive
+  subject on its label, <code>(NP-SBJ-1 *exp*)</code>. With one node selected, <kbd>c</kbd> removes its index.</li>
+  <li>When a tree is saved, its coindices are renumbered 1, 2, 3 … in order, as CorpusSearch does
+  (<code>--no-renumber</code> turns this off).</li>
+</ul>
+
+<h3 id="case">4.6 Case</h3>
+<p>In corpora where case is a dash tag on words (IcePaHC: <code>N-A</code>, <code>PRO-D</code>), the right-click menu
+of a word offers its other cases, and that of a phrase (<code>NP</code>, <code>QP</code>, <code>ADJP</code>) sets the case of every word in it,
+not going into clauses or other noun phrases inside it. Which tags, phrases and cases count is set in the settings
+(<code>displayCaseMenu</code> and the variables after it).</p>
+
+<h3 id="structure">4.7 Wrapping, deleting and collapsing</h3>
+<ul>
+  <li><kbd>x</kbd> wraps the selection in a new <code>XP</code>: one node, or two sisters and everything between
+  them. Give it its label with a label key or <kbd>l</kbd>. <kbd>Shift</kbd>-<kbd>x</kbd> relabels the node
+  <code>XP</code>.</li>
+  <li><kbd>Ctrl</kbd>-click a node wraps it in an <code>XP</code>; with one node selected, <kbd>Ctrl</kbd>-click a sister
+  of it, and the <code>XP</code> spans both and everything between them.</li>
+  <li><kbd>d</kbd> deletes a phrase node and keeps its daughters. Of leaves, only empty categories and comments can
+  be deleted. Deleting a tree's top node, such as an <code>IP-MAT</code> over two conjoined clauses, splits the tree
+  into one tree per daughter.</li>
+  <li><kbd>Shift</kbd>-<kbd>c</kbd> collapses a phrase to one line, or opens it again; only the view changes.</li>
+</ul>
+
+<h3 id="trees">4.8 Splitting and merging trees</h3>
+<ul>
+  <li><strong>Split:</strong> select a tree's first or last daughter, then right-click the area between and
+  around the trees: the daughter becomes a tree of its own, before or after the rest. With two sisters selected at
+  the start or end of a tree, each of them and those between become trees of their own.</li>
+  <li><strong>Merge:</strong> move one tree's top node into the tree next to it. Clashing coindices are shifted.
+  The tree you move into keeps its ID; if it has none, such as a part you have just split off, it takes the other
+  tree's.</li>
+  <li>To move <strong>several trees</strong> into another at once, select the top nodes of the first and the last,
+  then right-click a node in the tree before or after them.</li>
+</ul>
+<p>How the trees get their IDs after splitting and merging is in <a href="#ids">section 6.4</a>.</p>
+
+<h3 id="words">4.9 Splitting and joining words</h3>
+<ul>
+  <li><strong>Split:</strong> select a word and press <kbd>@</kbd> (<kbd>Shift</kbd>-<kbd>2</kbd>). Type an
+  <code>@</code> where it should be split; in a file with lemmas, give each part its lemma. Both parts get the word's
+  label. They are marked as the file marks split words, <code>mál$ $inu</code> or <code>zu@ @m</code>
+  (<a href="#split">section 7.2</a>); in the box you always type <code>@</code>.</li>
+  <li><strong>Join:</strong> select the two parts of a split word and press <kbd>@</kbd>. The word gets the place and
+  the label of the first part. In a file with lemmas, the first part's lemma is suggested, and you can change it.
+  Joining is refused if the parts are not marked as the file marks split words, if anything stands between them (an
+  empty category or a comment too), if the second part has an index, or if it is the only daughter of its phrase,
+  which would be left empty.</li>
+</ul>
+
+<h3 id="search">4.10 Search</h3>
+<p><kbd>/</kbd> or <strong>Search</strong> asks for a regular expression and where to look: in labels, words or
+lemmas. It is matched from the start, and capitals and small letters count as the same: <code>np-sbj</code> finds
+<code>NP-SBJ-1</code>, and <code>.*-SPE</code> finds every label with <code>-SPE</code>. The matches are marked;
+<strong>Next match</strong> goes from one to the next, and <strong>Clear search</strong> takes the marks away. Search
+looks at the page you are on. To find trees across files, use a query (<a href="#query">section 8</a>).</p>
+
+<h3 id="comments">4.11 Comments</h3>
+<p>Comments inside a tree are written <code>(CODE {COM:some_words})</code>; the types offered are
+<code>COM</code>, <code>TODO</code> and <code>MAN</code> by default. Insert one from the right-click menu, and edit it
+with <kbd>l</kbd>: a box shows the comment's type and its text with spaces, and writes them back with
+<code>_</code> between the words. Comments, like empty categories, can be deleted with <kbd>d</kbd>. CorpusSearch
+comments between trees, <code>/* … */</code>, are kept as they are, but not shown
+(<a href="#comments-file">section 6.5</a>).</p>
+
+<h3 id="undo">4.12 Undo</h3>
+<p><kbd>z</kbd> undoes the last edit, <kbd>y</kbd> redoes it; the last 500 edits can be undone. Undo works on the page
+you are on, and stays after saving: a save can be taken back by undoing and saving again.</p>
+
+<!-- ======================================================================= -->
+<h2 id="keys">5. Keys and the mouse</h2>
+
+<p>The built-in keys, those of the IcePaHC project. A project's settings file can change any of them
+(<a href="#settings-files">section 10.4</a>); <code>example-settings.js</code> in the download is a copy of the
+built-in settings to start from.</p>
+
+<h3 id="keys-settings">5.1 Keys from the settings</h3>
+<table>
+<tr><th>Key</th><th>What it does</th></tr>
+<tr><td><kbd>a</kbd> <kbd>b</kbd></td><td>Insert a leaf after / before the selection; with two nodes selected, a trace of the second (<a href="#leaves">4.5</a>)</td></tr>
+<tr><td><kbd>e</kbd></td><td><code>CP-ADV</code>, <code>CP-CMP</code></td></tr>
+<tr><td><kbd>r</kbd></td><td><code>CP-REL</code>, <code>CP-FRL</code>, <code>CP-CAR</code>, <code>CP-CLF</code></td></tr>
+<tr><td><kbd>s</kbd></td><td><code>IP-SUB</code>, <code>IP-MAT</code>, <code>IP-IMP</code></td></tr>
+<tr><td><kbd>v</kbd></td><td><code>IP-SMC</code>, <code>IP-INF</code>, <code>IP-INF-PRP</code></td></tr>
+<tr><td><kbd>t</kbd></td><td><code>CP-THT</code>, <code>CP-THT-PRN</code>, <code>CP-DEG</code>, <code>CP-QUE</code></td></tr>
+<tr><td><kbd>g</kbd></td><td><code>ADJP</code>, <code>ADJP-SPR</code>, <code>NP-MSR</code>, <code>QP</code></td></tr>
+<tr><td><kbd>f</kbd></td><td><code>PP</code>, <code>ADVP</code>, <code>ADVP-TMP</code>, <code>ADVP-LOC</code>, <code>ADVP-DIR</code></td></tr>
+<tr><td><kbd>2</kbd></td><td><code>NP</code>, <code>NP-PRN</code>, <code>NP-POS</code>, <code>NP-COM</code></td></tr>
+<tr><td><kbd>w</kbd></td><td><code>NP-SBJ</code>, <code>NP-OB1</code>, <code>NP-OB2</code>, <code>NP-PRD</code></td></tr>
+<tr><td><kbd>q</kbd></td><td><code>CONJP</code>, <code>ALSO</code>, <code>FP</code></td></tr>
+<tr><td><kbd>x</kbd> / <kbd>X</kbd></td><td>Wrap the selection in an <code>XP</code> / relabel it <code>XP</code> (<a href="#structure">4.7</a>)</td></tr>
+<tr><td><kbd>4</kbd> / <kbd>5</kbd></td><td>Switch <code>-PRN</code> / <code>-SPE</code> on or off</td></tr>
+<tr><td><kbd>c</kbd></td><td>Coindex the two selected nodes; pressed again, gapping, then no index; with one node, remove its index (<a href="#leaves">4.5</a>)</td></tr>
+<tr><td><kbd>C</kbd></td><td>Collapse a phrase, or open it again</td></tr>
+<tr><td><kbd>@</kbd></td><td>Split a word (<kbd>Shift</kbd>-<kbd>2</kbd>); with the two parts of a split word selected, join them (<a href="#words">4.9</a>)</td></tr>
+<tr><td><kbd>d</kbd></td><td>Delete a node: a phrase (its daughters stay), an empty category or a comment; a tree's top node splits the tree</td></tr>
+<tr><td><kbd>l</kbd></td><td>Edit a label, and a word's lemma or an empty category's text; a comment gets its own box</td></tr>
+<tr><td><kbd>z</kbd> / <kbd>y</kbd></td><td>Undo / redo</td></tr>
+<tr><td><kbd>space</kbd></td><td>Clear the selection</td></tr>
+<tr><td><kbd>`</kbd></td><td>Show or hide lemmas</td></tr>
+<tr><td><kbd>/</kbd></td><td>Search: a regular expression, on labels, words or lemmas</td></tr>
+<tr><td><kbd>n</kbd></td><td>Next problem found by the checks</td></tr>
+<tr><td><kbd>k</kbd></td><td>Query mode: show or hide the trees around the one you are on</td></tr>
+</table>
+<p>A label key cycles through its list; on a label that is not in the list it starts at the list's first label,
+keeping only the coindex (<a href="#labels">4.4</a>).</p>
+
+<h3 id="keys-always">5.2 Keys that work everywhere</h3>
+<table>
+<tr><th>Key</th><th>What it does</th></tr>
+<tr><td><kbd>Ctrl</kbd>-<kbd>S</kbd></td><td>Save (on a Mac also <kbd>Cmd</kbd>-<kbd>S</kbd>)</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Close a menu or a box; give up a label edit</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>In a box: OK</td></tr>
+</table>
+
+<h3 id="mouse">5.3 The mouse</h3>
+<table>
+<tr><th>Mouse</th><th>What it does</th></tr>
+<tr><td>Click</td><td>Select a node; a second click selects a second node (also in another tree). Clicking a selected node unselects it.</td></tr>
+<tr><td><kbd>Ctrl</kbd>-click</td><td>An <code>XP</code> over the clicked node; with one node selected, over the span from it to the clicked sister</td></tr>
+<tr><td>Right-click a node</td><td>Move the selected node (or two sisters and what lies between them) there. With the top nodes of two trees selected: move both trees, and any between them, into it. With nothing selected: the right-click menu.</td></tr>
+<tr><td>Right-click the background</td><td>Split the tree: the selected first or last daughter (or several sisters, each) becomes a tree of its own</td></tr>
+<tr><td>Drag over words</td><td>Select their text, to copy (<kbd>Ctrl</kbd>-<kbd>C</kbd>); lemmas are left out</td></tr>
+</table>
+
+<!-- ======================================================================= -->
+<h2 id="files">6. Files: reading and saving</h2>
+
+<h3 id="reading">6.1 Which files Annotald reads</h3>
+<ul>
+  <li>Penn-style tree files: one tree per top-level bracket, <code>( (IP-MAT …) (ID TEXT,1.2))</code>. They may be
+  called <code>.psd</code> or <code>.txt</code>.</li>
+  <li>In <strong>UTF-8</strong>. A file in another encoding is not opened, and not converted either, since a wrong
+  guess would change its words: Annotald says which line is not UTF-8, and you save the file as UTF-8 in your editor.
+  A byte order mark at the start is kept.</li>
+  <li>Trees without the outer bracket, <code>(IP-MAT …)</code>, are shown with one but written without it, as they
+  were. If only a few of a file's trees are like that, those get the bracket when they are edited.</li>
+  <li>If a tree's brackets do not match, Annotald says where that tree starts and where the next one does: the
+  missing or extra bracket is between them.</li>
+</ul>
+
+<h3 id="saving">6.2 What a save does</h3>
+<ol>
+  <li>The bracketing is checked: a malformed file is never written.</li>
+  <li>If the file changed on disk since Annotald read it (another program, a <code>git pull</code>, another
+  Annotald), nothing is written: Annotald says so. Reload the page to edit the new version; your edits since the
+  last save are then gone, so copy what you need first. (If edits on other pages of a big file are waiting to be saved,
+  reloading keeps them and does not read the file again: start Annotald again instead.)</li>
+  <li>Trees that were not changed are written back exactly as they were, byte for byte. A save shows up in a
+  <code>git diff</code> only where something was edited, or where an ID changed.</li>
+  <li>The previous version is kept as <code>mytext.psd.bak</code>, next to the file, and replaced at the next
+  save.</li>
+  <li>The new file is written to a temporary file first and then put in place, so a full disk or a crash never
+  leaves a half-written file.</li>
+</ol>
+<p>The message says how many trees were changed. If nothing changed, the file is not touched.</p>
+
+<h3 id="layout">6.3 Layout</h3>
+<p>Changed trees are written in the file's own layout, which Annotald finds out from the file:</p>
+<ul>
+  <li><strong>CorpusSearch layout:</strong> daughters that are all words share a line. The output is byte for byte
+  what CorpusSearch 2.003.04 writes.</li>
+  <li><strong>Expanded layout:</strong> every daughter on its own line, as Annotald 1.x wrote it.</li>
+</ul>
+<p>Indentation, tabs or spaces, follows the file. So does the place of a tree's ID: on its own line, as CorpusSearch
+writes it, or at the end of the last line, <code>)) (ID X,.1))</code>. And so do the line endings, Windows ones
+(CRLF) included.</p>
+<div class="tip">On Windows, with the corpus in git: add a file <code>.gitattributes</code> with the line
+<code>*.psd text eol=lf</code> at the top of the repository, so that git keeps the line endings Annotald writes.</div>
+
+<h3 id="ids">6.4 Tree IDs</h3>
+<p>Annotald finds out how a file's IDs work, and keeps to it:</p>
+<ul>
+  <li><strong>Numbered by position</strong> (the reid scheme, <code>NAME,PAGE.N</code>): Annotald gives every tree its
+  ID on each save. NAME is the text name the file's IDs already use; PAGE is the last <code>&lt;P_…&gt;</code> page code
+  so far; N is the tree's position in the file, counting every tree. So splitting and merging trees never leaves stale
+  or repeated IDs; a new tree shows "new tree: gets an ID when saved". A file counts as reid-style when at least half
+  of its IDs are what this scheme gives.</li>
+  <li><strong>Another scheme</strong>, such as parser output's <code>TEXT,5.3</code> (page 5, sentence 3) or HeliPaD's:
+  the IDs are kept exactly as they are, and the page says so. A tree split off gets no ID; when you merge, the tree you
+  merge into keeps its ID, or takes the other's if it has none. Only missing and repeated IDs are reported.</li>
+  <li><strong>No IDs:</strong> the file stays without them.</li>
+</ul>
+<p>Trees that hold only a word-level node, such as <code>( (CODE {…}))</code>, get no ID. When a file opens, trees
+with missing, repeated or out-of-order IDs are marked in red under the tree, and a message says how many. After a save,
+Annotald says how many IDs changed, and which trees have none.</p>
+
+<h3 id="comments-file">6.5 Comments between trees</h3>
+<p>CorpusSearch comments, <code>/* … */</code> and <code>/~* … *~/</code>, may stand before, between and after the trees.
+CorpusSearch's output, and the trees <code>tbs query</code> writes, give each tree's sentence in such a comment. They
+are kept: a comment between trees stays in front of the tree it stood before, and if that tree was edited away, in front
+of the tree now in its place. Annotald tells identical trees apart by their IDs and their order, so a comment does not
+move to an identical tree elsewhere.</p>
+
+<!-- ======================================================================= -->
+<h2 id="detected">7. What Annotald finds out from the files</h2>
+
+<p>Annotald needs no settings to read a file: it finds out from the file itself. Each can be set when the guess is
+wrong.</p>
+<table>
+<tr><th>What</th><th>How it is found</th><th>To set it</th></tr>
+<tr><td>Lemmas</td><td>whether most words are <code>word-lemma</code> or <code>word=lemma</code></td><td><code>lemma_separator</code>; <code>lemmas = true</code> for the checkbox</td></tr>
+<tr><td>Split words</td><td>the mark on the pairs: <code>mál$ $inu</code> or <code>zu@ @m</code></td><td><code>split_word_marker</code></td></tr>
+<tr><td>Tree IDs</td><td>by position, another scheme, or none (<a href="#ids">6.4</a>)</td><td>(not set)</td></tr>
+<tr><td>Layout</td><td>CorpusSearch or expanded, indentation, ID line, line endings (<a href="#layout">6.3</a>)</td><td>(not set)</td></tr>
+<tr><td>Small letters in labels</td><td>parts of labels the trees write in small letters (<code>IP-MAT-o</code>)</td><td>(not set)</td></tr>
+</table>
+
+<h3 id="lemmas">7.1 Lemmas</h3>
+<p>Lemmas are written <code>word-lemma</code> (IcePaHC: <code>kom-koma</code>) or <code>word=lemma</code> (IPCHG:
+<code>kam=kommen</code>). Files with lemmas have them on nearly all their words, so Annotald counts: a file where
+most words have <code>=</code> is <code>word=lemma</code>; one where many have <code>-</code> is
+<code>word-lemma</code>; otherwise a hyphen is part of the word. When it finds <code>=</code>, it says so when it starts.
+In query mode, what most of the files with lemmas do counts for all of them.</p>
+<p>Where there are lemmas, the lemma is shown after the word in another colour. <code>lemmas = true</code> (or
+<code>--lemmas</code>) adds the <strong>Lemmas</strong> checkbox, which shows or hides them, as <kbd>`</kbd> does; the
+checkbox is remembered in your browser. In a <code>word-lemma</code> corpus where few words have a hyphen,
+<code>lemmas = true</code> also makes Annotald read them as <code>word-lemma</code>. <code>lemma_separator</code> (or
+the manifest's) says how lemmas are written, and <code>""</code> that there are none.</p>
+
+<h3 id="split">7.2 Split words</h3>
+<p>A word split in two by the annotation is marked on both parts: <code>mál$ $inu</code> (IcePaHC) or
+<code>zu@ @m</code> (IPCHG, Yiddish). Annotald reads both marks: it joins the parts in the sentence line, and counts
+them as one word. When you split a word, it writes the mark the file's other split words have. A file with no split words
+gets <code>@</code>; in query mode, the mark that most of the files searched have. <code>split_word_marker</code> sets it.
+A <code>$</code> used as a letter, as in some transliterations, is not taken for the mark.</p>
+
+<!-- ======================================================================= -->
+<h2 id="query">8. Editing what a query finds</h2>
+
+<pre><code>annotald2 --query example/checks/missing-subject.pacql example
+annotald2 --query 'IP-SUB idoms @NP-SBJ\nNP-SBJ idoms PRO' texts/ more-texts/
+annotald2 --query mycheck texts/*.psd</code></pre>
+<p>Annotald searches all the files and folders you give, and opens only the trees with a match. The query is a
+<code>.pacql</code> file (<code>.pacql</code> may be left out) or the query itself, in quotes, with <code>\n</code> between
+lines. A check used as the query gives one list of every tree with that problem, across the whole corpus: a quick way to
+work through one kind of error.</p>
+
+<h3 id="query-files">8.1 Which files are searched</h3>
+<ul>
+  <li>A <strong>folder</strong> is searched with all its subfolders: its <code>.psd</code> files, or, if it has none,
+  its <code>.txt</code> files that hold trees. Annotald says what it leaves out.</li>
+  <li><strong>Files</strong> may be named one by one, or with patterns such as <code>*.psd</code>. On Windows, where the
+  terminal leaves patterns to the program, Annotald finds the files itself.</li>
+  <li>A file that cannot be read is left out, and the page says which and why. A file named on the command line must
+  be readable.</li>
+  <li>The settings, checks and manifest are those of the first file or folder given (<a href="#where">section 10.1</a>).</li>
+  <li>The search reads the files as they are, so no index needs to be up to date. For the 73,000 trees of IcePaHC,
+  most queries take about 5 seconds.</li>
+</ul>
+
+<h3 id="query-order">8.2 The order of the results</h3>
+<p>The results are in the order of the files, which is the same on every computer, however the files were given: a
+folder, <code>*.psd</code> or a list. Folder by folder, then by name, character by character, with capitals before
+small letters (<code>Beta</code>, <code>Zeta</code>, <code>alpha</code>). The system, its language settings and the order
+in which you type the files make no difference. Within a file, the trees are in their order in the file.</p>
+
+<h3 id="query-page">8.3 The page in query mode</h3>
+<ul>
+  <li>Above each tree, its file and its tree number in the file. The node the query marked with <code>@</code> (or, without
+  one, the node the query is about) is highlighted; <strong>Next match</strong> goes from match to match (a settings file
+  can bind it to a key: <code>nextQueryMatch</code>).</li>
+  <li><strong>Show context</strong>, above each tree, shows the three trees before it and the three after it in its
+  file, with their full annotation, in a framed area of their own; <strong>Hide context</strong> closes it, and
+  <kbd>k</kbd> does both for the tree you are on. The context is to read and to copy from, not to edit. It shows the
+  file as last saved: a tree there that is also a result says so, and is edited in its own place in the list.</li>
+  <li>Each tree's IDs follow its own file's scheme (<a href="#ids">6.4</a>), and a word split in it gets its own file's
+  mark (<a href="#split">7.2</a>). How lemmas are written is decided once, for all the files.</li>
+</ul>
+
+<h3 id="query-edit">8.4 Editing and saving</h3>
+<ul>
+  <li>Everything in <a href="#editing">section 4</a> works. A tree can be split; the new tree stays next to it in its
+  file. Trees can be merged only within one result: a result cannot be merged with a tree from another place.</li>
+  <li><strong>Save</strong> writes each tree back into its own file, each file as in <a href="#saving">section 6.2</a>.
+  Files you did not edit are not touched.</li>
+  <li>If one of the files cannot be saved, because it changed on disk or is locked by another program, the others are
+  saved anyway, and a box says which file was not, and why. Your edits to it stay in Annotald: a locked file can be saved
+  again later. To edit a file that changed on disk, start Annotald again.</li>
+  <li>The list of results is made when Annotald starts, and stays: a tree you have fixed is still shown, and a new match
+  does not appear. To see what is left after a round of corrections, start Annotald again.</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2 id="checks">9. Checks</h2>
+
+<p>A project can keep <strong>checks</strong>: queries for things its guidelines rule out, such as a clause with two
+subjects or a relative clause without a gap. Annotald runs them on the trees as they are on the page, unsaved, about
+half a second after each edit, and marks what they find.</p>
+
+<h3 id="check-files">9.1 Writing a check</h3>
+<p>A checks folder holds one <code>.pacql</code> file per check, in PaCQL, Treebank Studio's query language. The file's
+name is the check's name; its first line starting with <code># </code> describes it; <code>@</code> marks the node that
+gets the red frame:</p>
+<pre><code># Two subjects in one clause
+IP.* idoms @[1]NP-SBJ.*
+IP.* idoms [2]NP-SBJ.*
+[1]NP-SBJ.* prec [2]NP-SBJ.*</code></pre>
+<p>(<code>[1]</code> and <code>[2]</code> name two different nodes; the last line flags each such clause once.) A query
+that works in a Treebank Studio search works as a check.</p>
+<ul>
+  <li>Definitions shared by several checks go in a <code>.def</code> file, used with <code>define: myproject.def</code>
+  at the top of a check; the file is looked for next to the check.</li>
+  <li>Checks in a subfolder <code>inactive/</code> are not run: a place for checks being worked on.</li>
+  <li>Checks written for CorpusSearch are translated to PaCQL by hand, one by one.</li>
+</ul>
+
+<h3 id="manifest">9.2 The manifest</h3>
+<p>A check must mean what the same query means in a search, so Treebank Studio must read the trees the way it reads the
+corpus: which label holds the tree IDs, which labels are punctuation and codes rather than words, and how lemmas are
+written. That is the corpus's <strong>manifest</strong>, <code>treebankstudio.toml</code>, which
+<code>tbs corpus add</code> writes into the corpus's folder (see the <a href="treebankstudio-manual.html">Treebank Studio
+manual</a>). Point to it with <code>manifest</code> in <code>annotald.toml</code>. If the corpus has not been added to
+Treebank Studio, copy <code>example/treebankstudio.toml</code> and adjust its labels. Without a manifest, the checks
+still run, but punctuation counts as words.</p>
+
+<h3 id="check-page">9.3 Checks on the page</h3>
+<ul>
+  <li>A flagged node gets a red frame and the check's name. The side panel says how many problems there are and lists
+  them; click one to go to it, or press <kbd>n</kbd> (<strong>Next problem</strong>). The problem you are on has its note
+  in dark red and bold, with ▶, and <strong>Current</strong> brings it back into view.</li>
+  <li>The checkbox in front of "Checks" turns them off and on; Annotald remembers this in your browser.</li>
+  <li>A check with a mistake in it shows an error in the side panel, saying where; the others run.</li>
+  <li>The checks run on the page you are on. A file of a few hundred trees takes well under a second.</li>
+  <li>If Treebank Studio cannot be found, the page says "Checks off" and why; everything else works.</li>
+</ul>
+
+<h3 id="check-terminal">9.4 Checks in the terminal</h3>
+<p>The same checks run on whole files with Treebank Studio, one line per problem:</p>
+<pre><code>tbs check --checks checks -m treebankstudio.toml texts/*.psd</code></pre>
+
+<!-- ======================================================================= -->
+<h2 id="settings">10. Settings</h2>
+
+<p>Annotald works without any settings. There are two kinds:</p>
+<ul>
+  <li><strong>Config files</strong> (<code>annotald.toml</code>, and your own <code>config.toml</code>) say where things
+  are: the settings files, the checks, the manifest, Treebank Studio, and how words are written.</li>
+  <li><strong>Settings files</strong> (<code>settings.js</code>) say how you edit: keys, label lists, menus and colours.</li>
+</ul>
+
+<h3 id="where">10.1 Where settings come from</h3>
+<p>For each setting, the first of these that has it wins:</p>
+<ol>
+  <li>the <strong>command line</strong> (<a href="#options">section 12</a>);</li>
+  <li>the project's <strong><code>annotald.toml</code></strong>: Annotald looks for it in the file's folder and in each
+  folder above it, and takes the first it finds;</li>
+  <li>your <strong>own config file</strong>: first the <code>[[project]]</code> whose folder holds the file (the deepest
+  one, if several do), then its top-level keys, which apply everywhere;</li>
+  <li>what Annotald <strong>finds by itself</strong>: <code>settings.js</code> next to the file or in the current folder,
+  a <code>checks</code> folder next to the settings or the file, <code>tbs</code> on the PATH, and what the files show
+  (<a href="#detected">section 7</a>).</li>
+</ol>
+<p>When it starts, Annotald prints which settings and checks it uses, and where each came from. In query mode, these
+are those of the first file or folder given.</p>
+
+<h3 id="annotald-toml">10.2 <code>annotald.toml</code>: a project's settings</h3>
+<p>Put it at the top of a corpus's folder: it applies to every file in that folder and below, for everyone who works on
+the corpus, and can be kept in the corpus's repository. Paths in it are relative to its folder, and every line is
+optional:</p>
+<pre><code>settings = "settings.js"           # or a list, read in order
+checks = "checks"
+manifest = "treebankstudio.toml"   # how Treebank Studio reads the files
+lemmas = true                      # show the Lemmas checkbox
+lemma_separator = "="              # words are written word=lemma
+split_word_marker = "$"            # a word you split is written mál$ $inu</code></pre>
+<table>
+<tr><th>Key</th><th>What it sets</th></tr>
+<tr><td><code>settings</code></td><td>a settings file, or a list of them, read in order: later ones override earlier ones (<a href="#settings-files">10.4</a>)</td></tr>
+<tr><td><code>checks</code></td><td>the folder of <code>.pacql</code> checks (<a href="#checks">section 9</a>)</td></tr>
+<tr><td><code>manifest</code></td><td>the corpus's <code>treebankstudio.toml</code>, for how Treebank Studio reads the files (<a href="#manifest">9.2</a>)</td></tr>
+<tr><td><code>tbs</code></td><td>how to run Treebank Studio: a command such as <code>"tbs"</code>, or the folder of a Treebank Studio checkout (run through <code>uv</code>)</td></tr>
+<tr><td><code>lemmas</code></td><td><code>true</code>: show the Lemmas checkbox</td></tr>
+<tr><td><code>lemma_separator</code></td><td>how lemmas are written: <code>"-"</code>, <code>"="</code>, or <code>""</code> for none (<a href="#lemmas">7.1</a>)</td></tr>
+<tr><td><code>split_word_marker</code></td><td>the mark on the parts of a word you split: <code>"@"</code> or <code>"$"</code> (<a href="#split">7.2</a>)</td></tr>
+</table>
+<p>A key that Annotald does not know, such as <code>setings</code>, is reported when it starts, with the key it may have
+been meant to be. If the <code>checks</code> folder or the <code>manifest</code> a config file names is not there, Annotald
+says that checks are off and opens the file; if an option on the command line names it, Annotald stops.</p>
+
+<h3 id="config-toml">10.3 Your own config file</h3>
+<p>Your own settings, for every project, are in <code>~/.config/annotald2/config.toml</code> (on Windows
+<code>%USERPROFILE%\.config\annotald2\config.toml</code>; on Linux, <code>$XDG_CONFIG_HOME</code> is used if it is set).
+It has the same keys. Top-level keys apply everywhere; a <code>[[project]]</code> section applies to the files in its
+<code>folder</code> and below, and its paths are relative to that folder:</p>
+<pre><code>tbs = "tbs"
+
+[[project]]
+folder = "~/corpora/mycorpus"
+settings = ["settings.js", "~/my-keys.js"]
+checks = "checks"
+
+[[project]]
+folder = "~/corpora/yiddish"
+settings = ["parsing/yidSettings.js", "~/my-yiddish-keys.js"]</code></pre>
+<p>This is the place for settings that are yours and not the project's: your own keys after the project's settings
+file, or a project whose repository has no <code>annotald.toml</code>. A project's <code>annotald.toml</code> wins over
+your config file for the keys it has.</p>
+
+<h3 id="settings-files">10.4 Settings files: keys, labels and menus</h3>
+<p>A settings file is JavaScript, as in Annotald 1.x. Without one, Annotald uses its built-in settings, the keys of
+<a href="#keys">section 5</a>. A settings file <strong>replaces</strong> the built-in settings, so start from the whole
+of <code>example-settings.js</code>, a copy of them, and change it: copy it next to your corpus as
+<code>settings.js</code>. To try one without a config file: <code>annotald2 -s settings.js mytext.psd</code>. Reload the
+page after changing a settings file.</p>
+<p>Several files can be given, in a list in <code>annotald.toml</code> or with <code>-s</code> more than once: they are read
+in order, and later ones override earlier ones. So your own changes can go in a short file of their own, after the
+project's.</p>
+
+<h4>Keys</h4>
+<p>Keys are bound in a function <code>customCommands</code>, with the key's code from the browser (65 is <kbd>a</kbd>, 50
+is <kbd>2</kbd>, 191 is <kbd>/</kbd>):</p>
+<pre><code>function customCommands() {
+    addCommand({ keycode: 87 }, setLabel, ["NP-SBJ", "NP-OB1", "NP-OB2"]); // w
+    addCommand({ keycode: 87, shift: true }, setLabel, ["NP-PRD"]);       // W
+    addCommand({ keycode: 69, ctrl: true }, toggleExtension, "LFD");      // Ctrl-e
+    addCommand({ keycode: 77 }, nextQueryMatch);                          // m
+}</code></pre>
+<p><code>shift</code>, <code>ctrl</code> and <code>alt</code> may be combined. What a key can do:</p>
+<table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>setLabel, [labels]</code></td><td>cycle through a list of labels (<a href="#labels">4.4</a>)</td></tr>
+<tr><td><code>toggleExtension, "TAG"</code></td><td>switch a dash tag on or off</td></tr>
+<tr><td><code>makeNode, "XP"</code></td><td>wrap the selection in a new node with that label</td></tr>
+<tr><td><code>leafAfter</code>, <code>leafBefore</code></td><td>insert a leaf or a trace (<a href="#leaves">4.5</a>)</td></tr>
+<tr><td><code>coIndex</code></td><td>coindex, gapping, no index</td></tr>
+<tr><td><code>pruneNode</code></td><td>delete a node</td></tr>
+<tr><td><code>editNode</code></td><td>edit a label, lemma or comment (also called <code>displayRename</code>)</td></tr>
+<tr><td><code>splitWord</code></td><td>split a word, or join its parts</td></tr>
+<tr><td><code>toggleCollapsed</code></td><td>collapse or open a phrase</td></tr>
+<tr><td><code>undo</code>, <code>redo</code></td><td>undo and redo</td></tr>
+<tr><td><code>clearSelection</code></td><td>clear the selection</td></tr>
+<tr><td><code>toggleLemmata</code></td><td>show or hide lemmas</td></tr>
+<tr><td><code>search</code></td><td>search the page</td></tr>
+<tr><td><code>nextValidationError</code></td><td>go to the next problem found by the checks</td></tr>
+<tr><td><code>nextQueryMatch</code></td><td>query mode: go to the next match</td></tr>
+<tr><td><code>toggleContext</code></td><td>query mode: show or hide the context of the tree you are on</td></tr>
+</table>
+
+<h4>Variables</h4>
+<p>A settings file sets these with <code>var</code>:</p>
+<table>
+<tr><th>Variable</th><th>What it sets</th></tr>
+<tr><td><code>extensions</code></td><td>dash tags that are switched on and off, in the order they are written after the category; label keys keep them. Also <code>clause_extensions</code> and <code>leaf_extensions</code> for clauses and words; the menu offers them.</td></tr>
+<tr><td><code>ipnodes</code></td><td>the clause labels shown with a background of their own</td></tr>
+<tr><td><code>commentTypes</code></td><td>the types a comment can have: <code>["COM", "TODO", "MAN"]</code></td></tr>
+<tr><td><code>defaultLeafLabel</code>, <code>defaultLeafText</code></td><td>what <kbd>a</kbd> and <kbd>b</kbd> insert with one node selected</td></tr>
+<tr><td><code>displayCaseMenu</code></td><td><code>true</code>: the menu offers case (<a href="#case">4.6</a>), with <code>caseTags</code> (word labels that take case), <code>casePhrases</code> (phrases whose words get it), <code>caseMarkers</code> (the cases: <code>N</code>, <code>A</code>, <code>D</code>, <code>G</code>) and <code>caseBarriers</code> (phrases the phrase case does not go into)</td></tr>
+<tr><td><code>defaultConMenuGroup</code></td><td>labels the menu offers for a node in no group</td></tr>
+<tr><td><code>testValidLeafLabel</code>, <code>testValidPhraseLabel</code></td><td>a function that says whether a label may be given; <code>basesAndDashes(bases, dashes)</code> makes one from the allowed categories and dash tags</td></tr>
+</table>
+
+<h4>The right-click menu</h4>
+<pre><code>function customConMenuGroups() {
+    addConMenuGroup(["NP-SBJ", "NP-OB1", "NP-OB2", "NP-PRD", "NP-POS"]);
+    addConMenuGroup(["VBPI", "VBPS", "VBDI", "VBDS"]);
+}
+function customConLeafBefore() {
+    addConLeafBefore("NP-SBJ", "*con*");
+    addConLeafBefore("CODE", "{COM:XXX}");
+}</code></pre>
+<p><code>addConMenuGroup</code> makes a group of labels: a node with one of them is offered the others.
+<code>addConMenu(label, labels)</code> gives one label its own list. <code>addConLeafBefore</code> and
+<code>addConLeafAfter</code> add a leaf to the menu.</p>
+
+<h4>Colours</h4>
+<pre><code>styleTag("NP", "color: #8b0000");            // NP, NP-SBJ, NP-1, but not NPR
+styleTags(["VBPI", "VBDI"], "font-weight: bold");
+styleDashTag("FLAG", "color: red");          // every node with -FLAG
+addStyle(".snode { font-size: 15px; }");     // any CSS</code></pre>
+
+<h4>Settings from Annotald 1.x</h4>
+<p>Settings files written for Annotald 1.x work unchanged, and so do those of the IcePaHC version of Annotald, with
+<code>addCommand(65, "leafafter")</code>. If a settings file has an error, the page says which file and which line,
+and the keys may not work until it is corrected and the page reloaded.</p>
+
+<h3 id="examples">10.5 Examples</h3>
+<p><strong>A new corpus</strong>, with checks and its own keys:</p>
+<pre><code>mycorpus/
+  annotald.toml          settings = "settings.js"
+                         checks = "checks"
+                         manifest = "treebankstudio.toml"
+  settings.js            a copy of example-settings.js, changed
+  checks/*.pacql
+  treebankstudio.toml    written by tbs corpus add mycorpus
+  texts/*.psd</code></pre>
+<p><strong>A project's settings, and your own keys after them</strong>, without changing the project's repository: in
+your own <code>config.toml</code>,</p>
+<pre><code>[[project]]
+folder = "~/corpora/mycorpus"
+settings = ["settings.js", "~/my-keys.js"]</code></pre>
+<p>where <code>~/my-keys.js</code> has only what you change, such as one <code>customCommands</code> function. Since a
+later file's <code>customCommands</code> replaces an earlier one's, copy the project's whole function into it and change
+it there.</p>
+
+<!-- ======================================================================= -->
+<h2 id="problems">11. Problems and messages</h2>
+
+<table>
+<tr><th>Message</th><th>What to do</th></tr>
+<tr><td><code>annotald2</code> is not found</td><td>Open a new terminal after installing, so that it sees the newly installed commands.</td></tr>
+<tr><td>The browser says the site can't be reached</td><td>Wait a second and reload; check that Annotald is still running in its terminal.</td></tr>
+<tr><td>Checks off: Treebank Studio not found</td><td>Check that <code>tbs --version</code> works in a new terminal, or say where it is with <code>tbs</code>.</td></tr>
+<tr><td>… is not in UTF-8 (line N)</td><td>Save the file as UTF-8 in your editor (<a href="#reading">6.1</a>).</td></tr>
+<tr><td>… changed on disk since Annotald read it</td><td>Another program changed the file; nothing was written. Reload the page (in query mode: start Annotald again) (<a href="#saving">6.2</a>).</td></tr>
+<tr><td>Not done: that would change the text</td><td>The edit would add, remove or reorder words, and was taken back.</td></tr>
+<tr><td>Cannot move an only daughter</td><td>Move its mother instead.</td></tr>
+<tr><td>Error in the settings (file, line N)</td><td>Correct the settings file there, and reload the page.</td></tr>
+<tr><td>put quotes around the query</td><td>A query given on the command line needs quotes: <code>--query 'IP-SUB idoms NP-SBJ' texts/</code>.</td></tr>
+<tr><td>the query has an error</td><td>The message says where; the PaCQL documentation explains the query language.</td></tr>
+<tr><td>no files match …</td><td>A pattern such as <code>x*.psd</code> found no files.</td></tr>
+<tr><td>unknown key 'setings'</td><td>A config file has a key Annotald does not know; the message suggests the one meant.</td></tr>
+<tr><td>Not saved: server not reachable</td><td>Annotald was stopped. Start it again; the edits on the page are lost, so copy what you need first.</td></tr>
+</table>
+<p>An error that Annotald did not expect is shown as one line, and the details are added to <code>error.log</code> in the
+folder of your own config file (<code>~/.config/annotald2/</code>); <code>--debug</code> also prints them. Please report it
+at <a href="https://github.com/antonkarl/annotald2/issues">github.com/antonkarl/annotald2/issues</a> with those details,
+but look through them first: they name your files and may quote your trees.</p>
+
+<!-- ======================================================================= -->
+<h2 id="options">12. Every option</h2>
+
+<pre><code>annotald2 [options] FILE
+annotald2 --query QUERY [options] FILE-OR-FOLDER ...</code></pre>
+<p>Options given here win over the config files (<a href="#where">section 10.1</a>). Without <code>--tbs</code>, Annotald
+runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else <code>tbs</code>.</p>
+<!-- options:begin -->
+<table class="options">
+<tr><td><code>-h, --help</code></td><td>show this help message and exit</td></tr>
+<tr><td><code>FILE ...</code></td><td>the .psd file to edit (with --query: files and folders to search)</td></tr>
+<tr><td><code>-q, --query QUERY</code></td><td>edit only the trees this PaCQL query finds: a .pacql file, or the query itself (\n for new lines)</td></tr>
+<tr><td><code>-s, --settings SETTINGS</code></td><td>settings.js file; give it again for more (later ones override earlier ones). Default: settings.js next to the file or in the current directory</td></tr>
+<tr><td><code>-p, --port PORT</code></td><td>port to listen on (default 8484; another free one is picked if taken)</td></tr>
+<tr><td><code>--no-renumber</code></td><td>do not renumber coindices (1, 2, 3, ... per tree) when saving</td></tr>
+<tr><td><code>--no-browser</code></td><td>do not open a browser window</td></tr>
+<tr><td><code>--checks CHECKS</code></td><td>folder of .pacql checks (default: a checks/ folder next to the settings or the file)</td></tr>
+<tr><td><code>--tbs TBS</code></td><td>Treebank Studio, to run checks and queries: its folder (a checkout) or a command (default: $ANNOTALD_TBS, or tbs on the PATH)</td></tr>
+<tr><td><code>--manifest MANIFEST</code></td><td>the corpus&#x27;s Treebank Studio manifest, for its format settings (punctuation, CODE, lemmas)</td></tr>
+<tr><td><code>--lemmas</code></td><td>show the Lemmas checkbox (or lemmas = true in a config file)</td></tr>
+<tr><td><code>--lemma-separator SEP</code></td><td>how lemmas are written: &#x27;=&#x27; for word=lemma, &#x27;-&#x27; for word-lemma, &#x27;&#x27; for none (default: as the manifest says, or as found in the file)</td></tr>
+<tr><td><code>--split-word-marker MARK</code></td><td>what marks the parts of a word you split: &#x27;@&#x27; (zu@ @m) or &#x27;$&#x27; (default: as in the file, or &#x27;@&#x27;)</td></tr>
+<tr><td><code>--debug</code></td><td>show the Python traceback of an unexpected error (it is always in the log file)</td></tr>
+<tr><td><code>--version</code></td><td>show the versions of Annotald and Treebank Studio</td></tr>
+</table>
+<!-- options:end -->
+
+<p class="note">Annotald 2 is free software under the GNU General Public License, version 3 or later. Source code:
+<a href="https://github.com/antonkarl/annotald2">github.com/antonkarl/annotald2</a>.</p>
+</main>
+</body>
+</html>

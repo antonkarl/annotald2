@@ -39,7 +39,8 @@ Download `annotald-tbs-v<version>.zip` from the
 
 The installer uses [uv](https://docs.astral.sh/uv/), which brings its own
 Python, so nothing else is needed. `annotald-guide.html` in the download
-takes you from there.
+takes you from there, and `annotald-manual.html`
+([source](packaging/annotald-manual.html)) describes everything.
 
 ## A first file
 
@@ -56,7 +57,7 @@ with Ctrl-C in the terminal. Checks and settings for a corpus go in an
 
 - [Editing](docs/editing.md): selecting, moving, splitting and merging,
   coindexing, saving. The default keys are listed in the download's
-  `annotald-keys.html` ([source](packaging/annotald-keys.html))
+  manual, `annotald-manual.html` ([source](packaging/annotald-manual.html#keys))
 - [Checks and queries](docs/checks-and-queries.md)
 - [Configuration](docs/configuration.md): options, settings files,
   `annotald.toml`

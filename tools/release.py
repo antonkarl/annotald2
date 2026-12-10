@@ -7,10 +7,11 @@
     install-windows.cmd        installs or updates both programs on Windows
     install-linux-mac.sh       the same on Linux and macOS
     annotald-guide.html        getting started (packaging/annotald-guide.html)
+    annotald-manual.html       everything about Annotald, its keys included
+                               (packaging/annotald-manual.html)
     treebankstudio-guide.html  searching corpora, getting started
     treebankstudio-manual.html Treebank Studio's manual (both from
                                treebankstudio/packaging/, the export)
-    annotald-keys.html         the default keys (packaging/annotald-keys.html)
     example-settings.js        a copy of the built-in settings to start from
                                (src/annotald2/default_settings.js)
     example/                   a few trees, two checks and an annotald.toml
@@ -76,7 +77,8 @@ def main():
     windows_text(ROOT / "packaging" / "install-windows.cmd", out / "install-windows.cmd")
     shutil.copy(ROOT / "packaging" / "install-linux-mac.sh", out / "install-linux-mac.sh")
     (out / "install-linux-mac.sh").chmod(0o755)
-    for guide in ("annotald-guide.html", "treebankstudio-guide.html", "treebankstudio-manual.html"):
+    for guide in ("annotald-guide.html", "annotald-manual.html", "treebankstudio-guide.html",
+                  "treebankstudio-manual.html"):
         # Treebank Studio's guides come with its export
         source = (ROOT / "packaging" if guide.startswith("annotald") else TBS / "packaging") / guide
         text = source.read_text(encoding="utf-8")
@@ -84,7 +86,6 @@ def main():
         text = re.sub(r'<(span|div) class="standalone">.*?</\1>', "", text, flags=re.S)
         text = text.replace("{ANNOTALD_VERSION}", __version__).replace("{TBS_VERSION}", tbs_version)
         (out / guide).write_text(text, encoding="utf-8")
-    shutil.copy(ROOT / "packaging" / "annotald-keys.html", out)
     shutil.copy(ROOT / "src" / "annotald2" / "default_settings.js", out / "example-settings.js")
     shutil.copytree(ROOT / "packaging" / "example", out / "example")
     shutil.copy(ROOT / "LICENSE", out / "LICENSE")

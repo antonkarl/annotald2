@@ -1,7 +1,7 @@
 # Editing
 
-The download's `annotald-keys.html` ([source](../packaging/annotald-keys.html))
-lists what each key does. A project's settings file can change any of them
+The download's manual, `annotald-manual.html`
+([source](../packaging/annotald-manual.html#keys)), lists what each key does. A project's settings file can change any of them
 (see [configuration](configuration.md)).
 
 ## Selecting and moving

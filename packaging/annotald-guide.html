@@ -38,6 +38,9 @@
 your browser, on your own computer. Treebank Studio, installed with it, runs your project's checks while
 you edit and finds the trees a query asks for; it also searches whole corpora (see
 <a href="treebankstudio-guide.html">treebankstudio-guide.html</a>).</p>
+<p>This guide gets you started. <a href="annotald-manual.html">The manual</a> (<code>annotald-manual.html</code>,
+next to this file) describes everything: every key, how files are read and saved, query mode, checks and all the
+settings.</p>
 
 <h2>1. Install</h2>
 <ul>
@@ -61,21 +64,22 @@ The red frame goes away. Save with <kbd>Ctrl</kbd>-<kbd>S</kbd>; stop Annotald w
 in the terminal.</p>
 
 <h2>3. Editing</h2>
-<p>The basics are below; <a href="annotald-keys.html">annotald-keys.html</a> lists every key.</p>
+<p>The basics are below; <a href="annotald-manual.html#keys">the manual</a> lists every key.</p>
 <ul>
   <li><strong>Select:</strong> click a node; click a second one to select two (a span of sisters, or a trace and
   its antecedent). <kbd>space</kbd> clears the selection.</li>
   <li><strong>Move:</strong> with a node selected, right-click where it should go.</li>
   <li><strong>Menu:</strong> right-click with nothing selected: labels, leaves to insert, dash tags.</li>
   <li><strong>Keys:</strong> label keys cycle through a list of labels; <kbd>c</kbd> coindexes, <kbd>a</kbd>
-  and <kbd>b</kbd> insert a leaf, <kbd>x</kbd> wraps in an XP, <kbd>z</kbd> undoes. <a href="annotald-keys.html">annotald-keys.html</a>
+  and <kbd>b</kbd> insert a leaf, <kbd>x</kbd> wraps in an XP, <kbd>z</kbd> undoes. <a href="annotald-manual.html#keys">The manual</a>
   lists them all.</li>
   <li><strong>Split a tree:</strong> select its first or last daughter, then right-click the grey area between
   the trees. <strong>Merge:</strong> move a tree's top node into the tree next to it.</li>
 </ul>
 <p>No edit can change or reorder the words. Saving checks the bracketing, keeps the previous version as
 <code>.bak</code>, and rewrites only the trees you changed, in the file's own layout. If the file changed on
-disk after Annotald opened it, Annotald won't overwrite it.</p>
+disk after Annotald opened it, Annotald won't overwrite it. More: <a href="annotald-manual.html#editing">the
+manual, Editing</a> and <a href="annotald-manual.html#files">Files</a>.</p>
 
 <h2>4. Your own corpus</h2>
 <p>Put a file called <code>annotald.toml</code> at the top of the corpus's folder. The <code>example</code>
@@ -103,6 +107,8 @@ lemmas = true                    # words are written word-lemma: show the Lemmas
   the corpus to Treebank Studio, point to that file. If not, copy <code>example/treebankstudio.toml</code> and
   adjust its labels. Without a manifest the checks still run, but punctuation counts as words.</li>
 </ul>
+<p>More: <a href="annotald-manual.html#settings">the manual, Settings</a>, has every key of
+<code>annotald.toml</code> and everything a settings file can do.</p>
 
 <h2>5. Editing what a query finds</h2>
 <pre><code>annotald2 --query example/checks/missing-subject.pacql example
@@ -110,7 +116,8 @@ annotald2 --query 'IP-SUB idoms @NP-SBJ\nNP-SBJ idoms PRO' my-corpus/</code></pr
 <p>Annotald searches all <code>.psd</code> files in the folders you give and opens only the trees with a match,
 from every file. <strong>Show context</strong> above a tree (or <kbd>k</kbd>) shows the trees around it in its file, to read but
 not to edit. Saving writes each tree back into its own file. A check as the query gives you every tree
-with that problem, across the whole corpus.</p>
+with that problem, across the whole corpus. More: <a href="annotald-manual.html#query">the manual, Editing what a
+query finds</a>.</p>
 
 <h2>Update and uninstall</h2>
 <ul>
@@ -130,6 +137,7 @@ with that problem, across the whole corpus.</p>
   <li><em>On Windows, with the corpus in git:</em> add a file <code>.gitattributes</code> with the line
   <code>*.psd text eol=lf</code> at the top of the repository, so that git keeps the line endings Annotald
   writes.</li>
+  <li>Other messages: <a href="annotald-manual.html#problems">the manual, Problems and messages</a>.</li>
 </ul>
 
 <p class="note">Annotald 2 is free software under the GNU General Public License, version 3 or later
