@@ -9,7 +9,11 @@ from annotald2.psd import parse  # noqa: E402
 assert sys.argv[2] == "check-server"
 for line in sys.stdin:
     req = json.loads(line)
+    if "psd" not in req:  # settings_for: as a Treebank Studio too old to answer it
+        print(json.dumps({"error": "KeyError: 'psd'"}), flush=True)
+        continue
     hits = []
+    i = -1
     for i, t in enumerate(parse(req["psd"])):
         first = t.children[0]
         if first.children and first.children[0].label == "NP-SBJ":

@@ -119,6 +119,15 @@ class TbsWorker:
         self.command = command
         self.manifest = manifest
         self.word_format: dict[str, str] = {}  # without a manifest: how the files write words
+        # without a manifest: how Treebank Studio reads the file being
+        # edited (or the first file searched), found as `tbs check` finds it;
+        # asked for once (reading_settings)
+        self.settings_file: Path | None = None
+        self.reading: dict | None = None
+        self.asked = False
+        # what the command line or a config file says about the words, which
+        # goes over what Treebank Studio found
+        self.overrides: dict = {}
         self.tmp: tempfile.TemporaryDirectory | None = None
         self.proc: subprocess.Popen | None = None
         self.lock = threading.Lock()
@@ -126,6 +135,8 @@ class TbsWorker:
     def _manifest(self) -> str | None:
         """The manifest for Treebank Studio. Without one, its defaults, apart
         from how the files write lemmas and split words."""
+        if not self.manifest and (self.reading or self.settings_file and not self.asked):
+            return None  # the settings go with each request ("format")
         if self.manifest:
             text = Path(self.manifest).read_bytes()
             if not text.startswith(b"\xef\xbb\xbf"):
@@ -162,6 +173,49 @@ class TbsWorker:
         problem = manifest_problem(self.manifest)
         if problem:
             raise TbsError(problem)
+        req: dict = {"psd": psd_text, "checks": [list(q) for q in queries]}
+        if base is not None:
+            # where 'define: FILE' in a query is read from
+            req["base"] = str(base)
+        if hints:
+            req["hints"] = hints
+        if fmt := self.reading_format():
+            req["format"] = fmt
+        return self._send(req)
+
+    def reading_settings(self) -> dict | None:
+        """How Treebank Studio reads the files when no manifest is given, as
+        `tbs check` would: {"settings", "how", "kind", "source", "describe",
+        "toml"}. None with a manifest, without a file to ask about, or from a
+        Treebank Studio too old to say (it then reads punctuation as words)."""
+        if self.asked:
+            return self.reading
+        if self.manifest or self.settings_file is None or self.command is None:
+            return None
+        try:
+            res = self._send({"settings_for": str(Path(self.settings_file).resolve())})
+            self.reading = res if isinstance(res.get("settings"), dict) else None
+        except TbsError:
+            self.reading = None
+        self.asked = True
+        if self.reading is None and self.word_format:
+            self._stop()  # started without the manifest that word_format needs
+        return self.reading
+
+    def reading_format(self) -> dict | None:
+        """The settings to send with a request ("format"), or None."""
+        reading = self.reading_settings()
+        if not reading:
+            return None
+        return {**reading["settings"], **self.overrides}
+
+    def _stop(self) -> None:
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        self.proc = None
+
+    def _send(self, req: dict) -> dict:
         with self.lock:
             for attempt in (1, 2):
                 if self.proc is None or self.proc.poll() is not None:
@@ -170,12 +224,6 @@ class TbsWorker:
                     except OSError as e:
                         raise TbsError(f"cannot start Treebank Studio: {e}") from None
                 try:
-                    req = {"psd": psd_text, "checks": [list(q) for q in queries]}
-                    if base is not None:
-                        # where 'define: FILE' in a query is read from
-                        req["base"] = str(base)
-                    if hints:
-                        req["hints"] = hints
                     self.proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
                     self.proc.stdin.flush()
                     line = self.proc.stdout.readline()
@@ -245,6 +293,30 @@ class Checker:
         res["errors"] = {**(res.get("errors") or {}), **unreadable}
         res["notes"] = self.form_notes([(c["name"], c["query"]) for c in checks])
         return res
+
+    def summary(self) -> str:
+        """For the start-up line: how many checks, and which cannot be run
+        (the page says why), e.g. " (12 checks; 1 has an error: ld-wh)"."""
+        unreadable: dict[str, str] = {}
+        checks = load_checks(self.folder, unreadable)
+        queries = [(c["name"], c["query"]) for c in checks]
+        errors = dict(unreadable)
+        notes: dict[str, list[str]] = {}
+        try:
+            res = self.worker.request("", queries, base=self.folder, hints="form")
+            errors.update(res.get("errors") or {})
+            notes = {k: [str(n) for n in v] for k, v in (res.get("notes") or {}).items() if v}
+        except TbsError:
+            pass
+        self.form = (queries, notes)
+        n = len(checks) + len(unreadable)
+        out = f" ({n} check{'s' if n != 1 else ''}"
+        if errors:
+            names = sorted(errors)
+            shown = ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
+            out += (f"; {len(names)} {'has an error' if len(names) == 1 else 'have errors'}: {shown}; "
+                    f"the page says why")
+        return out + ")"
 
     def form_notes(self, queries: list[tuple[str, str]]) -> dict[str, list[str]]:
         """What Treebank Studio says about the checks' queries alone, true

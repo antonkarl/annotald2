@@ -23,6 +23,7 @@ from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manife
 from .errors import InputError, read_input, reason, similar
 from .files import expand
 from .query import QueryError, QuerySession, has_trees, own_files, word_format
+from .save import save
 from .server import Document, serve, settings_js
 
 
@@ -262,6 +263,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     ap.add_argument("--checks", help="folder of .pacql checks (default: a checks/ folder next to the settings or the file)")
     ap.add_argument("--tbs", help="Treebank Studio, to run checks and queries: its folder (a checkout) or a command (default: $ANNOTALD_TBS, or tbs on the PATH)")
+    ap.add_argument("--save", action="store_true",
+                    help="keep with the files what this start found or was given: how Treebank Studio reads them "
+                         "(treebankstudio.toml, when it was guessed) and --checks (annotald.toml); nothing is overwritten")
     ap.add_argument("--manifest", help="the corpus's Treebank Studio manifest, for its format settings (punctuation, CODE, lemmas)")
     ap.add_argument("--lemmas", action="store_true", default=None, help="show the Lemmas checkbox (or lemmas = true in a config file)")
     ap.add_argument("--lemma-separator", metavar="SEP", help="how lemmas are written: '=' for word=lemma, '-' for word-lemma, '' for none (default: as the manifest says, or as found in the file)")
@@ -329,6 +333,16 @@ def run(argv: list[str] | None = None) -> int:
     lemma_given = lemma_option(args.lemma_separator, args.manifest)
     marker_given = marker_option(args.split_word_marker)
     worker = TbsWorker(tbs_command(args.tbs), args.manifest)
+    if args.save and args.query:
+        raise InputError("--save: open one file, not a query (the settings are kept with that file's folder)")
+    # what the command line or a config file says goes over what Treebank
+    # Studio finds in the files
+    if lemma_given is not None:
+        worker.overrides["lemma_separator"] = lemma_given or None
+    if marker_given is not None:
+        worker.overrides["split_word_marker"] = marker_given
+    if not args.query:
+        worker.settings_file = paths[0]
     if args.query:
         try:
             doc = QuerySession(name, text, paths, settings, worker, renumber=not args.no_renumber, base=base,
@@ -361,6 +375,9 @@ def run(argv: list[str] | None = None) -> int:
 
     if checks_dir:
         doc.checker = Checker(checks_dir, tbs_command(args.tbs), args.manifest, worker)
+    # how Treebank Studio reads the files (asked only if it is used)
+    reading = worker.reading_settings() if (doc.checker and not doc.checker.status) or args.query or args.save \
+        else None
     if not args.query:
         doc.show_lemmas = bool(args.lemmas)
         doc.lemma_given = lemma_given
@@ -379,17 +396,30 @@ def run(argv: list[str] | None = None) -> int:
     print(f"Settings: {', '.join(map(str, settings)) or 'built-in defaults'}")
     if doc.checker:
         shown = checks_dir.resolve() if checks_dir else checks_dir
-        print(f"Checks: {shown}" + (f" (off: {doc.checker.status})" if doc.checker.status else ""))
+        if doc.checker.status:
+            print(f"Checks: {shown} (off: {doc.checker.status})")
+        else:
+            print(f"Checks: {shown}{doc.checker.summary()}")
     if args.manifest:
         print(f"Manifest: {args.manifest}" + (" (cannot be read: see above)" if manifest_problem(args.manifest) else ""))
     elif missing_manifest:
         print(f"Manifest: {missing_manifest} (not found: "
-              + ("the checks run without it, so punctuation counts as words in them)" if doc.checker
-                 and not doc.checker.status else "not used)"))
-    elif doc.checker and not doc.checker.status:
+              + ("not used)" if reading or not (doc.checker and not doc.checker.status)
+                 else "the checks run without it, so punctuation counts as words in them)"))
+    if reading:
+        print(f"Reading: {reading['describe']} ({reading['how']})")
+    elif doc.checker and not doc.checker.status and not args.manifest:
         print(MANIFEST_HINT)
     for key, where in sorted(origin.items()):
         print(f"  ({key} from {where})")
+    if args.save:
+        missing_in = origin.get("manifest") if missing_manifest else None
+        missing_in = Path(missing_in) if missing_in and Path(missing_in).name == "annotald.toml" else None
+        for line in save(paths[0], reading, checks_dir, bool(args.checks) and "checks" not in origin, missing_in):
+            print(line)
+    elif reading and not args.query and (reading.get("toml") or args.checks and "checks" not in origin):
+        what = "these settings" if reading.get("toml") else "the checks folder"
+        print(f"  To keep {what} for the files in this folder, add --save to the same command")
     print(f"Open {url}  —  press Ctrl-C to stop", flush=True)
     if not args.no_browser:
         # once the server below is running (and, under WSL, reachable)

@@ -251,6 +251,9 @@ class QuerySession:
         self.marker = markers.most_common(1)[0][0] if markers else ""
         self.word_note = word_note(self.lemma_sep, lemma_given, self.marker)
         worker.word_format = word_format(self)
+        if getattr(worker, "settings_file", "") is None:
+            # how Treebank Studio reads them, as `tbs query` on these files would
+            worker.settings_file = self.docs[0].path
         self.ntrees = sum(len(d.texts) for d in self.docs)
         t0 = time.monotonic()
         progress(f"Searching {len(self.docs)} files ({self.ntrees} trees) ...")

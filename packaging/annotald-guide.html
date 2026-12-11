@@ -103,11 +103,13 @@ lemmas = true                    # words are written word-lemma: show the Lemmas
   folder without an <code>annotald.toml</code>: <code>annotald2 --checks my-checks mytext.psd</code>.</li>
   <li><strong>Manifest:</strong> tells Treebank Studio how to read your files when it runs the checks: which
   label holds the tree IDs, which labels are punctuation and codes rather than words, and whether words have
-  lemmas. It is the same <code>treebankstudio.toml</code> that <code>treebankstudio corpus add</code> writes into
-  a corpus's folder (see <a href="treebankstudio-guide.html">treebankstudio-guide.html</a>): if you have added
-  the corpus to Treebank Studio, point to that file (<code>treebankstudio info CORPUS</code> shows which file it
-  is, on its <code>settings:</code> line). If not, copy <code>example/treebankstudio.toml</code> and
-  adjust its labels. Without a manifest the checks still run, but punctuation counts as words.</li>
+  lemmas. Usually you need none: Treebank Studio finds a <code>treebankstudio.toml</code> in the corpus's
+  folder (<code>treebankstudio corpus add</code> writes one), recognizes the PPCHE corpora, or guesses from the
+  file, and Annotald says on its <code>Reading:</code> line what it found. To keep a guess, run the command once
+  with <code>--save</code>: <code>annotald2 --save --checks my-checks mytext.psd</code> writes the settings and
+  the checks folder next to the file, so that later runs need no options. Name a manifest only for copies of
+  a corpus's files kept elsewhere (<code>treebankstudio info CORPUS</code> shows which file it is, on its
+  <code>settings:</code> line).</li>
 </ul>
 <p>More: <a href="annotald-manual.html#settings">the manual, Settings</a>, has every key of
 <code>annotald.toml</code> and everything a settings file can do.</p>

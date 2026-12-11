@@ -122,7 +122,7 @@ query. Without it, Annotald still edits files, and says that checks are off.</p>
 <pre><code>annotald2 example/sample.psd
 <span class="out">Editing example/sample.psd (5 trees)
 Settings: built-in defaults
-Checks: /home/me/annotald/example/checks
+Checks: /home/me/annotald/example/checks (2 checks)
 Manifest: /home/me/annotald/example/treebankstudio.toml
   (checks from /home/me/annotald/example/annotald.toml)
   (manifest from /home/me/annotald/example/annotald.toml)
@@ -597,29 +597,48 @@ checks = "C:/Users/me/my-checks"     # a full path (on Windows too, write / betw
 config file (<a href="#config-toml">10.3</a>), which leaves the corpus's folder as it is. To try a checks folder once,
 without any config file, name it on the command line, which wins over both:</p>
 <pre><code>annotald2 --checks my-checks mytext.psd</code></pre>
-<p>When Annotald starts, it says which checks folder and which manifest it uses, and which file named them.</p>
+<p>When Annotald starts, it says which checks folder it uses, how many checks there are and which of them have an error,
+how the files are read (9.2), and which file named each.</p>
 
-<h3 id="manifest">9.2 The manifest</h3>
+<h3 id="manifest">9.2 How the files are read</h3>
 <p>A check must mean what the same query means in a search, so Treebank Studio must read the trees the way it reads the
 corpus: which label holds the tree IDs, which labels are punctuation and codes rather than words, and how lemmas are
-written. That is the corpus's <strong>manifest</strong>, <code>treebankstudio.toml</code>, which
-<code>tbs corpus add</code> writes into the corpus's folder (see the <a href="treebankstudio-manual.html">Treebank Studio
-manual</a>). Point to it with <code>manifest</code> in <code>annotald.toml</code>. If the corpus has not been added to
-Treebank Studio, copy <code>example/treebankstudio.toml</code> and adjust its labels. Without a manifest, the checks
-still run, but punctuation counts as words, and Annotald says so when it starts.</p>
-<p>On the command line, the manifest is given with <code>--manifest</code>:</p>
-<pre><code>annotald2 --checks my-checks --manifest mycorpus/treebankstudio.toml mytext.psd</code></pre>
-<p>If in doubt about which file is a corpus's manifest, <code>tbs info CORPUS</code> says, on its
-<code>settings:</code> line (<code>tbs corpus list</code> gives the corpora's names). For the corpora Treebank Studio
-recognizes, the Penn corpora of historical English (PPCHE), the corpus's folder is left as it came, and the settings
-are in Treebank Studio's own folder instead; to run checks on your copies of PPCHE files, give that file:</p>
-<pre><code>tbs info ppceme-r3
+written. Annotald asks Treebank Studio, which finds these settings just as <code>tbs check</code> does (9.4), and says
+what it found when it starts:</p>
+<pre><code>annotald2 --checks my-checks texts/mytext.psd
+<span class="out">Editing texts/mytext.psd (412 trees)
+Settings: built-in defaults
+Checks: /home/me/my-checks (12 checks)
+Reading: lemmas: none; punctuation: , .; ID label: ID (guessed from the files)
+  To keep these settings for the files in this folder, add --save to the same command
+Open http://127.0.0.1:8484/  —  press Ctrl-C to stop</span></code></pre>
+<p>Treebank Studio looks, in this order, for</p>
+<ul>
+  <li>a <code>treebankstudio.toml</code> in the file's folder or a folder above it that covers the file: the one
+  <code>tbs corpus add</code> writes into a corpus's folder, or one that <code>--save</code> wrote;</li>
+  <li>a corpus it recognizes, such as a release of the Penn corpora of historical English (PPCHE), when the file is in
+  its folder;</li>
+  <li>and otherwise it guesses from the file, as on the <code>Reading:</code> line above.</li>
+</ul>
+<p><strong>Keeping the settings: <code>--save</code>.</strong> Run the same command once with <code>--save</code>:</p>
+<pre><code>annotald2 --save --checks my-checks texts/mytext.psd
 <span class="out">...
-settings: ~/.local/share/treebankstudio/configs/ppceme-r3.toml</span>
-annotald2 --checks my-checks --manifest ~/.local/share/treebankstudio/configs/ppceme-r3.toml mytext.psd</code></pre>
-<p>or, for every file in the folder of your copies, in an <code>annotald.toml</code> there:</p>
+Saved: /home/me/texts/treebankstudio.toml (how Treebank Studio reads the files in this folder; `tbs check` and `tbs query` use it too)
+Saved: /home/me/texts/annotald.toml (the checks folder, for the .psd files in this folder and below)</span></code></pre>
+<p>From then on, <code>annotald2 texts/mytext.psd</code> or any other file in that folder needs no options, and
+<code>tbs check</code> reads the files the same way. <code>--save</code> writes the reading settings only when they were
+guessed, and the checks folder only when it was given with <code>--checks</code>; it never overwrites a file, and adds
+the checks line to an <code>annotald.toml</code> that is there already. The settings file has comments: if the guess was
+wrong (a punctuation label missing, say), correct it there.</p>
+<p><strong>The manifest.</strong> A file that says it all, a corpus's <code>treebankstudio.toml</code> elsewhere, can be
+named instead, with <code>manifest</code> in <code>annotald.toml</code> or <code>--manifest</code> on the command line;
+Annotald then uses it and asks nothing. <code>tbs info CORPUS</code> says which file is a corpus's manifest, on its
+<code>settings:</code> line (<code>tbs corpus list</code> gives the corpora's names). This is useful for copies of a corpus's
+files in a folder of your own, such as PPCHE files you are correcting:</p>
 <pre><code>checks = "~/my-checks"
 manifest = "~/.local/share/treebankstudio/configs/ppceme-r3.toml"</code></pre>
+<p>With a Treebank Studio older than 1.0.0b4, nothing is found or guessed: without a manifest, punctuation counts as words
+in the checks, and Annotald says so when it starts.</p>
 
 <h3 id="check-page">9.3 Checks on the page</h3>
 <ul>
@@ -639,7 +658,8 @@ manifest = "~/.local/share/treebankstudio/configs/ppceme-r3.toml"</code></pre>
 <pre><code>tbs check --checks my-checks/ -m treebankstudio.toml texts/*.psd</code></pre>
 <ul>
   <li><code>--checks my-checks/</code>: the folder of checks;</li>
-  <li><code>-m treebankstudio.toml</code>: the corpus's manifest, so that the files are read as when searching;</li>
+  <li><code>-m treebankstudio.toml</code>: the corpus's manifest; without it, the settings are found as in Annotald
+  (9.2), and a note says how;</li>
   <li>then the files to check.</li>
 </ul>
 
@@ -690,8 +710,9 @@ split_word_marker = "$"            # a word you split is written mál$ $inu</cod
 </table>
 <p>A key that Annotald does not know, such as <code>setings</code>, is reported when it starts, with the key it may have
 been meant to be. If the <code>checks</code> folder a config file names is not there, Annotald says that checks are off and opens
-the file. If the <code>manifest</code> it names is not there, the checks run without it, and Annotald says so (so
-punctuation counts as words in them); a manifest that is there but cannot be read turns the checks off until it is
+the file. If the <code>manifest</code> it names is not there, the checks run without it, the settings
+are found as without a manifest (<a href="#manifest">9.2</a>), and Annotald says so (<code>--save</code> comments the line
+out); a manifest that is there but cannot be read turns the checks off until it is
 fixed. If an option on the command line names a folder or file that is not there, Annotald stops.</p>
 
 <h3 id="config-toml">10.3 Your own config file</h3>
@@ -868,6 +889,7 @@ runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else 
 <tr><td><code>--no-browser</code></td><td>do not open a browser window</td></tr>
 <tr><td><code>--checks CHECKS</code></td><td>folder of .pacql checks (default: a checks/ folder next to the settings or the file)</td></tr>
 <tr><td><code>--tbs TBS</code></td><td>Treebank Studio, to run checks and queries: its folder (a checkout) or a command (default: $ANNOTALD_TBS, or tbs on the PATH)</td></tr>
+<tr><td><code>--save</code></td><td>keep with the files what this start found or was given: how Treebank Studio reads them (treebankstudio.toml, when it was guessed) and --checks (annotald.toml); nothing is overwritten</td></tr>
 <tr><td><code>--manifest MANIFEST</code></td><td>the corpus&#x27;s Treebank Studio manifest, for its format settings (punctuation, CODE, lemmas)</td></tr>
 <tr><td><code>--lemmas</code></td><td>show the Lemmas checkbox (or lemmas = true in a config file)</td></tr>
 <tr><td><code>--lemma-separator SEP</code></td><td>how lemmas are written: &#x27;=&#x27; for word=lemma, &#x27;-&#x27; for word-lemma, &#x27;&#x27; for none (default: as the manifest says, or as found in the file)</td></tr>
