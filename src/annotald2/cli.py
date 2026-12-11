@@ -317,6 +317,12 @@ def run(argv: list[str] | None = None) -> int:
         args.manifest = str(Path(args.manifest).expanduser())
         if problem := manifest_problem(args.manifest):
             raise InputError(problem)
+    # a manifest that a config file names but that is not there: the checks
+    # run without it rather than not at all (one that is there but cannot be
+    # read still turns them off, to be fixed)
+    missing_manifest = None
+    if args.manifest and not Path(args.manifest).exists():
+        missing_manifest, args.manifest = args.manifest, None
     checks_dir = find_checks_dir(args.checks, first, settings)
     if args.checks and "checks" not in origin and (problem := checks_problem(checks_dir)):
         raise InputError(f"--checks: {problem}")
@@ -372,9 +378,14 @@ def run(argv: list[str] | None = None) -> int:
         print(doc.word_note)
     print(f"Settings: {', '.join(map(str, settings)) or 'built-in defaults'}")
     if doc.checker:
-        print(f"Checks: {checks_dir}" + (f" (off: {doc.checker.status})" if doc.checker.status else ""))
+        shown = checks_dir.resolve() if checks_dir else checks_dir
+        print(f"Checks: {shown}" + (f" (off: {doc.checker.status})" if doc.checker.status else ""))
     if args.manifest:
-        print(f"Manifest: {args.manifest}")
+        print(f"Manifest: {args.manifest}" + (" (cannot be read: see above)" if manifest_problem(args.manifest) else ""))
+    elif missing_manifest:
+        print(f"Manifest: {missing_manifest} (not found: "
+              + ("the checks run without it, so punctuation counts as words in them)" if doc.checker
+                 and not doc.checker.status else "not used)"))
     elif doc.checker and not doc.checker.status:
         print(MANIFEST_HINT)
     for key, where in sorted(origin.items()):

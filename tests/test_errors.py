@@ -127,6 +127,25 @@ class StartTest(Base):
         self.assertEqual(code, 0)
         self.assertIn("(off: no such folder", out)
 
+    def test_missing_manifest_in_a_config_file(self):
+        # the checks run without it, and the start says so
+        self.write("checks/a.pacql", "# A\nIP.* idoms NP.*\n")
+        self.write("annotald.toml", 'checks = "checks"\nmanifest = "nothere.toml"\n')
+        code, out = self.start("--tbs", "tbs", self.psd)
+        self.assertEqual(code, 0)
+        self.assertNotIn("(off:", out)
+        self.assertIn("nothere.toml (not found: the checks run without it", out)
+        self.assertIn(f"Checks: {(self.dir / 'checks').resolve()}", out)
+
+    def test_broken_manifest_in_a_config_file(self):
+        self.write("checks/a.pacql", "# A\nIP.* idoms NP.*\n")
+        self.write("m.toml", "x = [\n")
+        self.write("annotald.toml", 'checks = "checks"\nmanifest = "m.toml"\n')
+        code, out = self.start("--tbs", "tbs", self.psd)
+        self.assertEqual(code, 0)
+        self.assertIn("(off: the manifest", out)
+        self.assertIn("m.toml (cannot be read: see above)", out)
+
     def test_unknown_key(self):
         self.write("annotald.toml", 'setings = "s.js"\n')
         code, out = self.start(self.psd)

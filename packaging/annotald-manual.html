@@ -689,8 +689,10 @@ split_word_marker = "$"            # a word you split is written mál$ $inu</cod
 <tr><td><code>split_word_marker</code></td><td>the mark on the parts of a word you split: <code>"@"</code> or <code>"$"</code> (<a href="#split">7.2</a>)</td></tr>
 </table>
 <p>A key that Annotald does not know, such as <code>setings</code>, is reported when it starts, with the key it may have
-been meant to be. If the <code>checks</code> folder or the <code>manifest</code> a config file names is not there, Annotald
-says that checks are off and opens the file; if an option on the command line names it, Annotald stops.</p>
+been meant to be. If the <code>checks</code> folder a config file names is not there, Annotald says that checks are off and opens
+the file. If the <code>manifest</code> it names is not there, the checks run without it, and Annotald says so (so
+punctuation counts as words in them); a manifest that is there but cannot be read turns the checks off until it is
+fixed. If an option on the command line names a folder or file that is not there, Annotald stops.</p>
 
 <h3 id="config-toml">10.3 Your own config file</h3>
 <p>Your own settings, for every project, are in <code>~/.config/annotald2/config.toml</code> (on Windows
