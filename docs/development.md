@@ -82,3 +82,40 @@ v<version> ... --notes-file release-notes/v<version>.md`; GitHub does not
 show the comment), and the website's release notes page is made from the
 folder. The notes use only paragraphs, lists, bold, code, code blocks and
 links.
+
+## Release order
+
+The download carries Treebank Studio's package, and that package carries
+the website's release notes page and both manuals for an installed copy.
+So these must be made for the coming release before Treebank Studio is
+tagged, and Annotald's part comes first:
+
+1. **Here:** the code, the manual (`packaging/annotald-manual.html`) and
+   `release-notes/v<version>.md` are final, `__version__` in
+   `src/annotald2/__init__.py` is raised, and all of it is pushed to `main`;
+   not tagged. The notes' first line names the date and the version
+   Treebank Studio's release will have.
+2. **In Treebank Studio:** raise its version, then `tools/release_notes.py
+   --upcoming <version>` and `tools/manuals.py --upcoming <version>` (this
+   repository's version). They read `main` here and refuse unless its
+   version is `<version>`, not yet tagged, and the notes name Treebank
+   Studio's version; a test there refuses a package whose pages are of
+   another version.
+3. **In Treebank Studio:** build, commit and tag it, then `tools/export_core.py
+   --tag v<its version> --verify` writes it into `treebankstudio/` here,
+   committed as "Treebank Studio <its version>".
+4. **Here:** `python3 tools/release.py --force`, the tests and a practice
+   install; commit, rebuild the zip from that commit, tag `v<version>`, push
+   `main` and the tag, and `gh release create v<version>
+   dist/annotald-tbs-v<version>.zip --title "Annotald <version>" --notes-file
+   release-notes/v<version>.md` (`--prerelease` for a beta).
+5. **The website** is then deployed from Treebank Studio, whose pages are
+   already the release's, and the download page's link is updated.
+
+Between steps 1 and 4, change nothing here but the export: Treebank
+Studio's package already holds the manual and notes from step 1. A
+correction after step 3 reaches the website (both scripts take `--ref
+origin/main` when only documentation changed since the tag) but not the
+package already built. A local Treebank Studio server shows, in place of
+the download link on its download page, which versions are installed and
+where to find the newest.
