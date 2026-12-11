@@ -1,6 +1,6 @@
 [project]
 name = "treebankstudio"
-version = "1.0.0b3"
+version = "1.0.0b4"
 description = "Fast search for Penn-style parsed historical corpora (PaCQL)"
 readme = "README.md"
 license = "GPL-3.0-or-later"

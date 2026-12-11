@@ -89,6 +89,69 @@ def gather(args: list[str], recursive: bool = False,
     return [found[k] for k in sorted(found, key=file_order)], folders
 
 
+# How much of a folder is looked at to find how to read it (reading_settings,
+# for tbs check FOLDER and Annotald's settings_for): the walk stops after
+# WALK_FILES files with trees or WALK_FOLDERS folders (a home folder must not
+# make every start slow), and a guess reads GUESS_FILES of them, spread over
+# their folders. About 1.4 s for 40 IcePaHC files (33 MB for all 61).
+WALK_FILES = 5000
+WALK_FOLDERS = 2000
+GUESS_FILES = 40
+
+
+def walk_files(folder: Path, recursive: bool = False) -> list[Path]:
+    """The files with trees in a folder as gather() finds them (the folder's
+    own, else those in its subfolders down to the first folder with trees in
+    each branch; `recursive`: all), in file order, but only up to WALK_FILES
+    files and WALK_FOLDERS folders."""
+    from .local import _tree_files
+    for suffix in (".psd", ".txt"):
+        found: list[Path] = []
+        seen: set[Path] = set()
+        stack = [folder]
+        while stack and len(found) < WALK_FILES and len(seen) < WALK_FOLDERS:
+            d = stack.pop()
+            real = d.resolve()
+            if real in seen:                      # a link back up
+                continue
+            seen.add(real)
+            files = _tree_files(d, suffix)
+            found += files[:WALK_FILES - len(found)]
+            if files and not recursive:
+                continue
+            try:
+                below = sorted((x for x in d.iterdir() if x.is_dir() and not x.name.startswith(".")),
+                               key=file_order)
+            except OSError:
+                continue
+            stack += reversed(below)              # depth first, in order, as gather()
+        if found:
+            return sorted(found, key=file_order)
+    return []
+
+
+def spread(files: list[Path], n: int = GUESS_FILES) -> list[Path]:
+    """Up to n of the files, spread over their folders (as many from each as
+    can be, in turn) and within a folder evenly (not only its first files)."""
+    if len(files) <= n:
+        return list(files)
+    by_folder: dict[Path, list[Path]] = {}
+    for f in files:
+        by_folder.setdefault(f.parent, []).append(f)
+    quota = dict.fromkeys(by_folder, 0)
+    left = n
+    while left:
+        for d, fs in by_folder.items():
+            if left and quota[d] < len(fs):
+                quota[d] += 1
+                left -= 1
+    out = []
+    for d, fs in by_folder.items():
+        k = quota[d]
+        out += [fs[round(i * (len(fs) - 1) / (k - 1))] for i in range(k)] if k > 1 else fs[:k]
+    return sorted(out, key=file_order)
+
+
 def not_read_note(folders: list[Path]) -> str:
     """The note about the folders gather left out."""
     shown = ", ".join(str(f) for f in folders[:5]) + (f" and {len(folders) - 5} more" if len(folders) > 5 else "")
@@ -185,23 +248,187 @@ def read_format(text: str) -> dict | None:
         return None
 
 
-def of_folder(paths: list[Path], folders: list[Path]) -> tuple[dict, Path] | None:
-    """The settings of a corpus folder searched: the folders given, then
-    those the files are in. A folder's own treebankstudio.toml (corpus add
-    writes one), or the description of a corpus Treebank Studio recognizes."""
-    from .local import CONFIG_NAME, KNOWN_DIR, known_corpus
-    seen = []
-    for f in list(folders) + [p.parent.resolve() for p in paths]:
-        if f in seen:
+def _match(rel: str, pattern: str) -> bool:
+    """A path relative to a corpus folder ('psd/a.psd') against one of its
+    file patterns ('psd/*.psd', '**/*.psd'): '*' within one folder, '**'
+    any number of folders."""
+    import fnmatch
+    if "**" in pattern:
+        return fnmatch.fnmatchcase(rel, pattern) or fnmatch.fnmatchcase(rel, pattern.replace("**/", ""))
+    parts, pats = rel.split("/"), pattern.split("/")
+    return len(parts) == len(pats) and all(fnmatch.fnmatchcase(a, b) for a, b in zip(parts, pats))
+
+
+def _covers(root: Path, files_glob, exclude, path: Path) -> bool:
+    """Whether a corpus in `root` with these file patterns has this file."""
+    try:
+        rel = path.relative_to(root).as_posix()
+    except ValueError:
+        return False
+    patterns = [files_glob] if isinstance(files_glob, str) else list(files_glob)
+    return any(_match(rel, x) for x in patterns) and not any(_match(rel, x) for x in exclude)
+
+
+def read_config(config: Path) -> tuple[dict, bool]:
+    """The reading settings in a treebankstudio.toml, and whether it is only
+    that: a file with a [format] table and no [corpus] (written for Annotald
+    with 'annotald2 --save', format_toml), which holds for the files in its
+    folder. Any other file is a corpus description (corpus add writes one)."""
+    try:
+        data = tomllib.loads(read_text(config, FileSearchError))     # without a byte order mark
+    except tomllib.TOMLDecodeError as e:
+        raise FileSearchError(f"{config} is not a valid settings file (.toml): {e}") from None
+    if "corpus" in data:
+        return of_manifest(Manifest.load(config)), False
+    fmt = data.get("format")
+    if not isinstance(fmt, dict) or set(data) - {"format"}:
+        raise FileSearchError(f"{config}: a settings file needs a [format] table (and [corpus], to add the "
+                              "folder as a corpus)")
+    unknown = set(fmt) - set(FORMAT_KEYS)
+    if unknown:
+        raise FileSearchError(f"{config}: unknown setting(s) in [format]: {', '.join(sorted(unknown))}")
+    return _complete(fmt), True
+
+
+def reading_settings(paths: list[Path], folders: list[Path] = (), recursive: bool = False) -> dict:
+    """How to read files that have no index, when no settings are given (-m,
+    --like): tbs query FILES, tbs check, and the check server for Annotald
+    (settings_for), all the same way. In this order:
+
+    - "folder": a treebankstudio.toml: in a folder given, or the nearest one
+      above a file that has the file (a corpus description whose file
+      patterns match it, or a [format]-only file, which holds for its folder
+      and the folders below it);
+    - "known": a corpus Treebank Studio recognizes (PPCHE), in a folder given
+      or above a file, whose file patterns match it; or, wherever the files
+      are, from the files themselves: their names and tree IDs are those of
+      that corpus (local.known_files);
+    - "header": the header of a file tbs query wrote;
+    - "guessed": guessed from the files.
+
+    A folder given is the files in it (walk_files, bounded), and only a
+    sample of them is read (spread), so that the answer is the same however
+    many of them a command names: tbs check FOLDER and settings_for(FOLDER)
+    agree. Returns {"settings", "how" (for 'note: reading the files with
+    ...'), "source" (the settings file, or None), "kind"}."""
+    from .local import CONFIG_NAME, KNOWN_DIR, known_corpus, known_files
+
+    def found(settings, config, kind, how):
+        return {"settings": settings, "how": how, "source": config, "kind": kind}
+
+    def at(folder: Path, path: Path | None):
+        """The settings in this folder that hold for `path` (any, for a
+        folder given: path None)."""
+        config = folder / CONFIG_NAME
+        if config.is_file():
+            settings, format_only = read_config(config)
+            if path is None or (folder in path.parents if format_only else
+                                _covers(folder, *_patterns(config), path)):
+                return found(settings, config, "folder", f"as {config} says")
+        cid = known_corpus(folder)
+        if cid:
+            known = KNOWN_DIR / f"{cid}.toml"
+            if path is None or _covers(folder, *_patterns(known), path):
+                return found(of_manifest(Manifest.load(known)), known, "known",
+                             f"as Treebank Studio's description of {cid} says, for {folder}")
+        return None
+
+    folders = [Path(f).resolve() for f in folders]
+    for f in folders:
+        if r := at(f, None):
+            return r
+    # the files: a folder's as walk_files finds them, and those given that are
+    # in none of the folders
+    alone = [Path(p) for p in paths if not any(f in Path(p).resolve().parents for f in folders)]
+    paths = [x for f in folders for x in walk_files(f, recursive)] + alone
+    sample = spread(paths)
+    # above a folder given (not the settings of some folder below it: the
+    # answer is for the folder), and above each file given
+    for f in folders:
+        theirs = [x.resolve() for x in sample if f in x.resolve().parents]
+        for folder in f.parents:
+            if theirs and (r := next((r for x in theirs if (r := at(folder, x))), None)):
+                return r
+    walked = set()                    # once per folder of files: the same answer for its files
+    for p in alone:
+        p = p.resolve()
+        if p.parent in walked:
             continue
-        seen.append(f)
-        config = f / CONFIG_NAME
-        if not config.is_file():
-            cid = known_corpus(f)
-            config = KNOWN_DIR / f"{cid}.toml" if cid else None
-        if config:
-            return of_manifest(Manifest.load(config)), config
-    return None
+        walked.add(p.parent)
+        for folder in p.parents:
+            if r := at(folder, p):
+                return r
+    if paths and (rec := known_files(paths)):
+        cid, theirs, others = rec
+        known = KNOWN_DIR / f"{cid}.toml"
+        how = (f"as Treebank Studio's description of {cid} says: "
+               f"{'one' if len(theirs) == 1 else len(theirs)} of its files{' here' if len(theirs) > 1 else ''}")
+        if others:
+            names = [o.name for o in others]
+            how += "; read the same way: " + ", ".join(names[:5]) + (
+                f" and {len(names) - 5} more" if len(names) > 5 else "")
+        return found(of_manifest(Manifest.load(known)), known, "known", how)
+    for p in sample:
+        settings = read_format(read_text(p))
+        if settings:
+            return found(settings, None, "header", f"as the header of {Path(p).name} says")
+    from .guess import guess
+    if len(folders) == 1 and not alone:
+        how = f"guessed from the files in {folders[0]}"
+    elif not folders and len(paths) == 1:
+        how = f"guessed from {Path(paths[0]).resolve()}"
+    elif not folders and paths and len({Path(p).resolve().parent for p in paths}) == 1:
+        how = f"guessed from the files in {Path(paths[0]).resolve().parent}"
+    else:
+        how = "guessed from the files"
+    return found(of_guess(guess(sample)), None, "guessed", how)
+
+
+def _patterns(config: Path):
+    """A corpus description's file patterns and the ones left out."""
+    c = tomllib.loads(read_text(config, FileSearchError)).get("corpus", {})
+    return c.get("files", []), list(c.get("exclude", []))
+
+
+def format_toml(settings: dict, how: str, copy_of: str | None = None) -> str:
+    """A treebankstudio.toml with only these reading settings ([format]), for
+    a folder of .psd files (annotald2 --save writes it): tbs check, tbs query
+    and Annotald then read the files there with them, and 'tbs corpus add' of
+    the folder keeps them and adds the rest."""
+    s = _complete(settings)
+    found = ([f"# A copy of how Treebank Studio's description of {copy_of} reads its trees,",
+              "# for the files in this folder and the folders below it, for Annotald's checks,",
+              "# tbs check and tbs query; written for Annotald (annotald2 --save). Change it as"]
+             if copy_of else
+             ["# How Treebank Studio reads the trees in this folder and the folders below it,",
+              "# for Annotald's checks, tbs check and tbs query; written for Annotald",
+              f"# (annotald2 --save) with the settings {how}. Edit as"])
+    lines = found + [
+        "# needed: 'treebankstudio corpus add' of this folder keeps these settings and",
+        "# adds the rest.",
+        "",
+        "[format]",
+        "# the label of the tree IDs",
+        f"id_label = {json.dumps(s['id_label'], ensure_ascii=False)}",
+        "# terminals under these labels are not words (word counts, strings); they are",
+        "# also skipped by idomsfirst/idomslast/idomsonly",
+        f"punctuation_labels = {json.dumps(s['punctuation_labels'], ensure_ascii=False)}",
+        f"code_labels = {json.dumps(s['code_labels'], ensure_ascii=False)}",
+    ]
+    if s["ignore_labels"] != s["punctuation_labels"] + s["code_labels"]:
+        lines += ["# labels that queries look past (default: the two above)",
+                  f"ignore_labels = {json.dumps(s['ignore_labels'], ensure_ascii=False)}"]
+    if s["skip_root_labels"]:
+        lines += ["# trees that consist only of one of these are bookkeeping, not sentences",
+                  f"skip_root_labels = {json.dumps(s['skip_root_labels'], ensure_ascii=False)}"]
+    if s["lemma_separator"]:
+        lines += [f"# words are written word{s['lemma_separator']}lemma",
+                  f"lemma_separator = {json.dumps(s['lemma_separator'], ensure_ascii=False)}"]
+    if s["split_word_marker"]:
+        m = s["split_word_marker"]
+        lines += [f"# a word split in two is written zu{m} {m}m",
+                  f"split_word_marker = {json.dumps(m, ensure_ascii=False)}"]
+    return "\n".join(lines) + "\n"
 
 
 def describe(settings: dict) -> str:

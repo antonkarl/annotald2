@@ -1,0 +1,47 @@
+/* the manuals of the download (docs/annotald-manual, docs/treebankstudio-manual;
+   made by tools/manuals.py): what their own styles had, in the site's colours */
+main.manual .sub { color: var(--muted); margin: -6px 0 6px; }
+main.manual .manual-links { font-size: 14px; color: var(--ink-2); margin: 0 0 18px; padding-bottom: 12px;
+  border-bottom: 1px solid var(--hairline); }
+main.manual h2 { border-top: 1px solid var(--hairline); padding-top: 18px; margin-top: 40px; scroll-margin-top: 12px; }
+main.manual h3, main.manual h4 { scroll-margin-top: 12px; }
+main.manual h4 { font-size: 15px; margin: 18px 0 4px; }
+
+/* commands and their output: <pre><code>, the output in <span class="out"> */
+main.manual pre {
+  font: 13.5px/1.55 var(--mono); background: var(--surface); border: 1px solid var(--hairline);
+  border-radius: 6px; padding: 10px 12px; overflow-x: auto; margin: 10px 0;
+}
+main.manual pre .out { color: var(--muted); }
+
+/* keys */
+main.manual kbd {
+  display: inline-block; min-width: 1.5em; padding: 0 5px; font: 600 12.5px/1.6 var(--mono); text-align: center;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-bottom-width: 2px;
+  border-radius: 4px;
+}
+
+/* tables of keys, settings and options: the full width, a header row */
+main.manual table { width: 100%; margin: 8px 0 14px; }
+main.manual table th { text-align: left; padding: 4px 14px 4px 0; border-bottom: 1px solid var(--axis); }
+main.manual table td:first-child { white-space: nowrap; }
+main.manual table.options td:first-child { width: 30%; }
+@media (max-width: 640px) { main.manual table td:first-child { white-space: normal; } }
+
+main.manual .note { color: var(--muted); font-size: 14.5px; }
+main.manual .tip { background: var(--surface); border-left: 3px solid var(--accent); padding: 8px 12px; margin: 10px 0;
+  border-radius: 0 6px 6px 0; }
+
+/* the contents: two columns */
+main.manual nav.toc { font-size: 15px; color: var(--ink); line-height: 1.6; }
+main.manual nav.toc ol { columns: 2; column-gap: 28px; margin: 6px 0 0; }
+main.manual nav.toc li { break-inside: avoid; margin: 2px 0; }
+@media (max-width: 640px) { main.manual nav.toc ol { columns: 1; } }
+
+/* the key finder of the Annotald manual (annotald-manual.js) */
+main.manual .keyfinder { background: var(--surface); border: 1px solid var(--hairline); border-radius: 6px;
+  padding: 10px 14px; margin: 12px 0; }
+main.manual .keyfinder input { width: 100%; box-sizing: border-box; font: 15px var(--mono); padding: 6px 8px;
+  border: 1px solid var(--axis); border-radius: 4px; background: var(--page); color: var(--ink); }
+main.manual .keyfinder input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+main.manual .keyresult { min-height: 1.55em; margin: 8px 0; }

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release notes: Annotald 2 and Treebank Studio · Treebank Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><a href="/">Treebank Studio</a><small>Documentation</small></div>
+    <nav class="links"><a href="/">Search</a> <a href="/docs">Documentation</a></nav>
+  </div>
+</header>
+<main class="wrap doc">
+<h1>Release notes: Annotald 2 and Treebank Studio</h1>
+
+<p>What is new in each release of the download of Annotald 2 with Treebank Studio, newest first.
+To download the latest release, see <a href="/docs/local">Treebank Studio on your own computer, with
+Annotald 2</a>. Everything the programs do is described in the manuals:
+<a href="/docs/annotald-manual">the Annotald manual</a> and
+<a href="/docs/treebankstudio-manual">the local Treebank Studio manual</a>.</p>
+
+<ul>
+  <li><a href="#v2.0.0b9">Annotald 2.0.0b9 with Treebank Studio 1.0.0b4</a> (11 December 2026)</li>
+  <li><a href="#v2.0.0b8">Annotald 2.0.0b8 with Treebank Studio 1.0.0b3</a> (10 December 2026)</li>
+  <li><a href="#v2.0.0b7">Annotald 2.0.0b7 with Treebank Studio 0.4.5</a> (8 December 2026)</li>
+  <li><a href="#v2.0.0b6">Annotald 2.0.0b6 with Treebank Studio 0.4.4</a> (7 December 2026)</li>
+  <li><a href="#v2.0.0b5">Annotald 2.0.0b5 with Treebank Studio 0.4.2</a> (1 December 2026)</li>
+</ul>
+
+<h2 id="v2.0.0b9">Annotald 2.0.0b9 with Treebank Studio 1.0.0b4 — 11 December 2026</h2>
+
+<p>The fifth public beta of Annotald 2. The download installs Annotald 2.0.0b9 and Treebank Studio 1.0.0b4.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b9/annotald-tbs-v2.0.0b9.zip"><code>annotald-tbs-v2.0.0b9.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder. Your settings, corpora and search indexes are kept. The manual's section 2 now describes installing, updating and uninstalling.</p>
+<p><strong>New in Annotald</strong></p>
+<ul>
+  <li><strong>Checks read the files as <code>tbs check</code> does.</strong> Without a manifest, Annotald asks Treebank Studio how the files are read, and Annotald and <code>tbs check</code> now report the same problems. Treebank Studio looks for a <code>treebankstudio.toml</code> in the folder or above it, then for a corpus it recognizes, and otherwise guesses from the files. When Annotald starts, a <code>Reading:</code> line says what was found and how (for example "guessed from the files"). Options for lemmas and split words still take precedence.</li>
+  <li><strong>The settings are for a whole folder,</strong> as for <code>tbs check FOLDER</code>: the folder the command names, or else the folder of the <code>annotald.toml</code> that applies (the project's top folder), or else the file's own folder.</li>
+  <li><strong><code>--save</code> keeps what was found.</strong> Run the same command once with <code>--save</code>: guessed settings go into a <code>treebankstudio.toml</code> in that folder, and a <code>--checks</code> folder into <code>annotald.toml</code> (created, or a line added). Nothing is overwritten. When Annotald starts, a hint names what <code>--save</code> would keep and where; it appears only for guessed settings and <code>--checks</code>. For a corpus Treebank Studio recognizes, <code>--save</code> writes an editable copy of its settings. <code>--save</code> also works in query mode.</li>
+  <li><strong>Copies of the Penn corpora (PPCHE)</strong> in a folder of your own are recognized by their file names and tree IDs, and read with the corpus's settings. A few files of your own among them, such as a text in progress, are read the same way, and the <code>Reading:</code> line names them. Manual 9.2 explains this.</li>
+  <li><strong>The <code>Checks:</code> line</strong> gives the checks folder's full path, counts the checks and names any that have an error.</li>
+  <li><strong>A missing manifest no longer turns the checks off.</strong> If a config file names a manifest that is not there, the checks run without it, and the <code>Manifest:</code> line says so. <code>--save</code> comments that line out. A manifest that is there but cannot be read still turns the checks off.</li>
+</ul>
+<p><strong>New in Treebank Studio 1.0.0b4</strong></p>
+<ul>
+  <li><strong>Reading settings for Annotald:</strong> Treebank Studio tells Annotald how it reads a folder or a file, the same way <code>tbs check</code> reads it.</li>
+  <li><strong>PPCHE copies recognized</strong> wherever they are, by their file names and the IDs of their first trees.</li>
+  <li><strong>The ID label is always <code>ID</code>.</strong> The guess no longer chooses another label in files without tree IDs. A corpus's settings can still set <code>id_label</code>.</li>
+  <li><strong>The manuals and these release notes</strong> are on the website, and the download page links to the manuals. On a local Treebank Studio, the download page tells you which versions are installed.</li>
+</ul>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
+
+<h2 id="v2.0.0b8">Annotald 2.0.0b8 with Treebank Studio 1.0.0b3 — 10 December 2026</h2>
+
+<p>The fourth public beta of Annotald 2. The download installs Annotald 2.0.0b8 and Treebank Studio 1.0.0b3.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b8/annotald-tbs-v2.0.0b8.zip"><code>annotald-tbs-v2.0.0b8.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder. Your settings, corpora and search indexes are kept, and the indexes keep working without being rebuilt.</p>
+<p><strong>A manual for each program</strong></p>
+<ul>
+  <li><code>annotald-manual.html</code> describes everything about Annotald: the page and every key, how files are read and saved and what Annotald finds out from them, editing what a query finds, checks, every setting, and the messages you may meet. It replaces <code>annotald-keys.html</code>.</li>
+  <li>The manual has a box that tells you a key's code: press a key and it gives the line to put in your settings file.</li>
+  <li><code>treebankstudio-manual.html</code> does the same for Treebank Studio: corpora, settings files, searching in the terminal, and every command.</li>
+  <li>The guides stay short introductions and link to the manuals.</li>
+</ul>
+<p><strong>New in Annotald</strong></p>
+<ul>
+  <li><strong>Split words in the file's own style.</strong> A word you split gets the mark the file's other split words have: <code>mál$ $inu</code> in IcePaHC, <code>zu@ @m</code> elsewhere. If the guess is wrong, <code>split_word_marker</code> in <code>annotald.toml</code> sets it.</li>
+  <li><strong>Joining split words.</strong> Select the two parts of a split word and press <code>@</code>, the key that splits it, to join them again.</li>
+  <li><strong>The same order on every computer.</strong> Query results come in the same order on Windows, macOS and Linux, whatever the language settings, and whether you give a folder, <code>*.psd</code> or a list of files. On Windows, Annotald now expands <code>*.psd</code> itself.</li>
+  <li><strong>Which folders a query searches.</strong> A folder is searched the way Treebank Studio reads a corpus's folder: not below a folder that already has trees, where older versions and drafts usually are. Annotald says which folders it leaves out, and <code>--recursive</code> searches every folder below.</li>
+  <li><strong>Hints about the query.</strong> In query mode, Treebank Studio judges the query by all the files searched and says when a pattern may not mean what was meant, most often one written as in CorpusSearch: in PaCQL, <code>NP-SBJ*</code> matches only <code>NP-SBJ</code>, and CorpusSearch's <code>NP-SBJ*</code> is written <code>NP-SBJ.*</code>. A note appears in the terminal and under the results; a pattern that matches no label at all stops the search with an explanation.</li>
+  <li><strong>Notes and errors about checks.</strong> A check with a mistake shows an error in the side panel, saying where and how to fix it, for example a trace written as a node (<code>NP-OB1.* idoms \*T\*.*</code>), which used to find nothing without a word. A check that runs but may not mean what was meant gets a note there, once, most often a pattern written with CorpusSearch's <code>*</code>, such as <code>IP-INF*</code> for <code>IP-INF.*</code>.</li>
+  <li><strong>Which manifest the checks use.</strong> When Annotald starts, it names the checks folder and the manifest it uses. Without a manifest, it says that punctuation then counts as words in the checks, and how to find a corpus's settings file. The manual explains how to name a checks folder in <code>annotald.toml</code> or on the command line, and how to run checks on copies of the Penn corpora (PPCHE).</li>
+  <li><strong>Saving in query mode:</strong> if one file can't be saved, the others are still saved, and Annotald says which and why. When trees are merged, the ID is kept even if it was on the part merged in, and comments between identical trees stay with their own tree.</li>
+</ul>
+<p><strong>New in Treebank Studio 1.0.0b1 to 1.0.0b3</strong></p>
+<ul>
+  <li><strong>Searching files without an index.</strong> <code>tbs query</code> can search files and folders that are not an added corpus, including the output of an earlier search.</li>
+  <li><strong>Output with each tree once.</strong> <code>-f trees</code> writes each tree once, with its results listed, as CorpusSearch does. The old output, one entry per result, is <code>-f treematches</code>.</li>
+  <li><strong>Sharing a corpus.</strong> <code>tbs corpus export</code> writes a corpus into a single file that someone else can add with <code>tbs corpus import</code>. The file states the corpus's license and how to cite it.</li>
+  <li><strong>Licenses.</strong> A corpus's settings can give its license, and <code>tbs info</code> shows it.</li>
+  <li><strong>Starting a corpus over.</strong> <code>tbs corpus add --fresh</code> guesses its settings again; the old settings file is renamed, not deleted.</li>
+  <li><strong>Better guesses:</strong> lemmas written <code>word-lemma</code> are found in corpora where only some texts have them, and numerals with a lemma, such as <code>1777-1777</code> or <code>iii-3</code>, are read as word and lemma. The second takes effect when a corpus is indexed again.</li>
+  <li><strong>Windows:</strong> no empty console window stays open while the search page runs.</li>
+  <li><strong><code>tbs check</code> on folders.</strong> It takes files, folders and patterns as <code>tbs query</code> does, says which subfolders it leaves out (<code>--recursive</code> reads them), and reads the files as the folder's settings say. A check with a mistake is reported once, and the run ends with status 1.</li>
+  <li><strong>Clearer messages about queries.</strong> Several patterns written with CorpusSearch's <code>*</code> get one note, a node marked with <code>@</code> included. A misspelled relation gets the nearest name ("unknown relation 'idom': did you mean 'idoms'?"), and a trace written as a node is an error that says to use <code>idomsempty</code>.</li>
+  <li><strong>Tree IDs in <code>tbs check</code>.</strong> Each problem line gives the tree's ID, if it has one, next to its number in the file, so problems are easy to find in a large file.</li>
+  <li><strong>Where a corpus's settings are.</strong> <code>tbs info</code> has a <code>settings:</code> line with the corpus's settings file, also for the Penn corpora, whose settings Treebank Studio keeps in its own folder.</li>
+  <li><strong>File order:</strong> files are sorted by the same rule as in Annotald, so the order is the same on every computer.</li>
+</ul>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
+
+<h2 id="v2.0.0b7">Annotald 2.0.0b7 with Treebank Studio 0.4.5 — 8 December 2026</h2>
+
+<p>The third public beta of Annotald 2. The download installs Annotald 2.0.0b7 and Treebank Studio 0.4.5.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b7/annotald-tbs-v2.0.0b7.zip"><code>annotald-tbs-v2.0.0b7.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder. Your settings, corpora and search indexes are kept, and the indexes do not need to be rebuilt.</p>
+<p><strong>Query mode opens much faster</strong></p>
+<ul>
+  <li>Most queries on a large corpus now open in a few seconds. For the 73,000 trees of IcePaHC, most take about 5 seconds instead of 20 to 30. Queries that find thousands of trees, or count words, can still take half a minute.</li>
+  <li>The results are the same as before, and so is the way files are saved.</li>
+</ul>
+<p><strong>Also new in Annotald</strong></p>
+<ul>
+  <li>After saving, the message about tree IDs counts only the IDs that changed. If trees have no ID, for example after a split in a corpus with its own kind of IDs, Annotald says how many.</li>
+</ul>
+<p><strong>Also new in Treebank Studio</strong></p>
+<ul>
+  <li>Words with raised digits (such as <code>¹</code>) and very long numbers no longer stop the indexing or a search, and a very deep tree no longer stops the indexing.</li>
+  <li>The Relations page in the documentation has more explanations and examples.</li>
+  <li>The guide explains how the years of texts are taken from the file names, and what to do if they are wrong.</li>
+</ul>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
+
+<h2 id="v2.0.0b6">Annotald 2.0.0b6 with Treebank Studio 0.4.4 — 7 December 2026</h2>
+
+<p>The second public beta of Annotald 2. The download installs Annotald 2.0.0b6 and Treebank Studio 0.4.4.</p>
+<p><strong>Please update if your trees have no outer bracket</strong>, that is, if they are written <code>(IP-MAT ...)</code> and not <code>( (IP-MAT ...) (ID ...))</code>. 2.0.0b5 could lose labels when saving such files. This is fixed.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b6/annotald-tbs-v2.0.0b6.zip"><code>annotald-tbs-v2.0.0b6.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder.</p>
+<p><strong>New in Annotald</strong></p>
+<ul>
+  <li>Support for corpus files with a <code>.txt</code> extension (in addition to the usual <code>.psd</code>, if they are formatted the same as <code>.psd</code> files used by Treebank Studio and CorpusSearch), both when you open a file and when you search a folder with a query.</li>
+  <li>Lemmas written <code>word=lemma</code>, as well as <code>word-lemma</code>. Annotald detects which one a file uses, and tells you when it finds <code>=</code>.</li>
+  <li>Query mode: <strong>Show context</strong> (or the key <code>k</code>) shows the trees before and after a result in its file.</li>
+  <li>Saving keeps Windows line endings, byte order marks and trees without the outer bracket as they are in the file.</li>
+  <li>Clearer messages: where a bracket is missing, which line of a settings file has an error, which setting is misspelled. The details of unexpected errors go to a log file that you can use in a report.</li>
+</ul>
+<p><strong>New in Treebank Studio</strong></p>
+<ul>
+  <li>Search by tree ID: <code>1150.* inid</code> finds the trees whose ID starts with 1150. This also works in Annotald's query mode.</li>
+  <li><code>corpus add</code> supports both <code>.psd</code> and <code>.txt</code> file extensions (with the same format). It can index subfolders and recognizes <code>word=lemma</code> and words split with <code>@</code>.</li>
+  <li>If an update needs the indexes rebuilt, Treebank Studio offers to do it.</li>
+</ul>
+<p><strong>If you have your own settings file</strong>, add this line to its <code>customCommands</code> function to get the <code>k</code> key:</p>
+<pre><code class="language-js">addCommand({ keycode: 75 }, toggleContext);</code></pre>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
+
+<h2 id="v2.0.0b5">Annotald 2.0.0b5 with Treebank Studio 0.4.2 — 1 December 2026</h2>
+
+<p>The first public release of Annotald 2, a beta. The download installs Annotald 2.0.0b5 and Treebank Studio 0.4.2.</p>
+<p><strong>Install:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b5/annotald-tbs-v2.0.0b5.zip"><code>annotald-tbs-v2.0.0b5.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). The installer uses <a href="https://docs.astral.sh/uv/">uv</a>, which brings its own Python. Then open <code>annotald-guide.html</code> in the folder: it takes you through an example in a few minutes.</p>
+<p><strong>What's in it</strong></p>
+<ul>
+  <li>Annotald 2: a keyboard-first editor for Penn-style <code>.psd</code> treebanks that runs in your browser. Settings files written for Annotald 1.x work unchanged.</li>
+  <li>No edit can change or reorder the words, and saving rewrites only the trees you changed, in the file's own layout.</li>
+  <li>Live checks: a corpus's sanity checks, written as PaCQL queries, run on the trees as you edit.</li>
+  <li>Query mode: open only the trees a query finds, across a whole folder, and save each one back into its own file.</li>
+  <li>Treebank Studio on your own computer: index and search your corpora with PaCQL, and write the results as a <code>.psd</code> file that Annotald opens.</li>
+</ul>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
+
+</main>
+<script src="/static/docs.js"></script>
+</body>
+</html>

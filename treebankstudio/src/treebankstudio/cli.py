@@ -348,20 +348,12 @@ def _files_settings(args, paths, folders):
             raise UserError(f"--like: {e}") from None
         with Corpus(index) as c:
             settings = filesearch.of_index(c.info)
-    elif found := filesearch.of_folder(paths, folders):
-        settings, config = found
-        how = f"as {config} says"
     else:
-        settings = None
-        for p in paths:
-            settings = filesearch.read_format(read_text(p))
-            if settings:
-                how = f"as the header of {p.name} says"
-                break
-        if settings is None:
-            from .guess import guess
-            settings = filesearch.of_guess(guess(paths))
-            how = "guessed from the files; to set it, give --like CORPUS or -m CORPUS.toml"
+        # the same as the check server's settings_for (Annotald)
+        found = filesearch.reading_settings(paths, folders, getattr(args, "recursive", False))
+        settings, how = found["settings"], found["how"]
+        if found["kind"] == "guessed":
+            how += "; to set it, give --like CORPUS or -m CORPUS.toml"
     if how and not args.quiet:
         print(f"note: reading the files with {filesearch.describe(settings)} ({how})", file=sys.stderr)
     return settings

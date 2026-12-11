@@ -521,12 +521,18 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
                         f"{body}</urlset>\n", media_type="application/xml",
                         headers={"Cache-Control": "max-age=3600"})
 
+    # a local server: the versions installed, for the pages that would
+    # otherwise offer an older download (docpages.for_installed)
+    installed = docpages.installed_versions() if local is not None else None
+
     async def docs_page(request):
         name = request.path_params.get("page") or "index"
         path = STATIC / "docs" / f"{name}.html"
         if not name.replace("-", "").isalnum() or not path.exists():
             return Response("Not found", status_code=404)
         text = path.read_text(encoding="utf-8")
+        if installed is not None:
+            text = docpages.for_installed(name, text, *installed)
         if not drafts:
             # unfinished pages and the author's memos stay off the public
             # site; tbs serve --drafts shows them

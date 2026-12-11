@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treebank Studio manual</title>
+<title>Local Treebank Studio manual</title>
 <style>
   :root {
     --page: #d2b48c; --edit: #feedd5; --edit-border: #857259; --surface: #fef6ea;
@@ -43,7 +43,7 @@
 </head>
 <body>
 <main>
-<h1>Treebank Studio manual</h1>
+<h1>Local Treebank Studio manual</h1>
 <p class="sub">Treebank Studio {TBS_VERSION}, on your own computer</p>
 
 <p>This manual explains how to use Treebank Studio on your own computer: adding and looking after corpora, the
@@ -551,10 +551,21 @@ Treebank Studio takes the first of these that it finds, and the note on the firs
 <ol>
   <li><code>-m settings.toml</code>: these settings;</li>
   <li><code>--like ID</code>: as the corpus you added under that id is read;</li>
-  <li>a <code>treebankstudio.toml</code> in the folder given, or the folder of the files;</li>
+  <li>a <code>treebankstudio.toml</code> in the folder given; otherwise the nearest one in the folder of the files
+  or a folder above it that has the files (a corpus's settings, whose <code>files</code> pattern matches them, or a
+  file with only a <code>[format]</code> table, for the files in its folder and the folders below it);</li>
+  <li>a corpus that Treebank Studio recognizes (PPCME2, PPCEME, PPCMBE2: <a href="#add">section 2</a>), also from a
+  file in one of its subfolders; or, wherever the files are, from the files themselves, when their names and tree
+  IDs are those of the corpus (<code>alhatton-e3-h.psd</code> with IDs <code>ALHATTON-E3-H,1.5</code>, …), as for a
+  copy of some of its texts in a folder of your own. A few files of your own among them (at least 90% must be the
+  corpus's, and at least 3) are read the same way, and the note names them;</li>
   <li>the header of a results file that <code>tbs query</code> wrote;</li>
-  <li>otherwise, guessed from the files, as <code>corpus add</code> would.</li>
+  <li>otherwise, guessed from the files, as <code>corpus add</code> would, and the note says from which folder.</li>
 </ol>
+<p>For a folder, the settings are for the whole folder: its files are read alike, whichever of them you name.
+Settings files in folders below it are not used for it. To guess, Treebank Studio reads up to 40 of its files,
+spread over its subfolders (about a second and a half for 40 IcePaHC files), and it stops looking for files after
+5,000 files or 2,000 folders, so that a very large folder does not make it slow.</p>
 <p><strong>Differences from an added corpus:</strong></p>
 <ul>
   <li><strong>No text attributes.</strong> Only how to read the trees is taken from the settings, not
@@ -640,11 +651,12 @@ checks directly in the folder run, not those in subfolders.</p>
 <pre><code>tbs check --checks my-checks/ -m treebankstudio.toml psd/</code></pre>
 <ul>
   <li><code>--checks my-checks/</code>: the folder of checks;</li>
-  <li><code>-m treebankstudio.toml</code>: the corpus's settings, so that the files are read as when searching.
-  <code>tbs info ID</code> says where a corpus's settings file is (its <code>settings</code> line,
-  <a href="#list">section 5</a>). That is also the file for a copy of the corpus you are editing. Without
-  <code>-m</code>, the files are read as for <code>tbs query</code> on files: <code>--like ID</code>, the folder's
-  <code>treebankstudio.toml</code>, or as the files look (<a href="#query-files">7.2</a>), and a note says which;</li>
+  <li><code>-m treebankstudio.toml</code> (usually not needed): the settings to read the files with. Without it,
+  the files are read as for <code>tbs query</code> on files (<a href="#query-files">7.2</a>): the
+  <code>treebankstudio.toml</code> of their folder or of a corpus folder above them, a corpus Treebank Studio
+  recognizes, or as the files look; a note says which. Give <code>-m</code> (or <code>--like ID</code>) only when
+  that is wrong, for example for a copy of a corpus you added, whose settings file <code>tbs info ID</code> names
+  (its <code>settings</code> line, <a href="#list">section 5</a>);</li>
   <li>then what to check: files, folders or patterns (<code>'psd/1[0-4]*.psd'</code>), as for <code>tbs
   query</code>. A folder is read as <code>corpus add</code> reads one, and <code>--recursive</code> reads all its
   subfolders.</li>
@@ -671,7 +683,25 @@ that could not be checked, or checks that failed.</p>
 </ul>
 <p><code>-q</code> leaves out the notes.</p>
 <p>These are the same checks Annotald runs while you annotate (the <code>checks</code> folder named in a project's
-<code>annotald.toml</code>).</p>
+<code>annotald.toml</code>), and Annotald reads the files the same way, so both find the same problems: it asks
+about the folder of the corpus you are working on (the folder of its <code>annotald.toml</code>, or else the
+folder of the file), as <code>tbs check FOLDER</code> does. When it starts, Annotald prints how the files are read
+and why, in the words of the note above (for example <code>lemmas: none; punctuation: , .; ID label: ID (guessed
+from the files in /Users/me/texts)</code>).</p>
+<p><strong>Keeping the settings with the files.</strong> When the settings are guessed, or are those of a corpus
+Treebank Studio recognizes, they can be written into the folder as a <code>treebankstudio.toml</code> with only a
+<code>[format]</code> table (Annotald does this with <code>annotald2 --save</code>; it can also be written by
+hand):</p>
+<pre><code># How Treebank Studio reads the trees in this folder and the folders below it, ...
+[format]
+id_label = "ID"
+punctuation_labels = [",", "."]
+code_labels = ["CODE"]</code></pre>
+<p>From then on <code>tbs check</code>, <code>tbs query</code> and Annotald read the files in that folder and the
+folders below it with these settings (unless a folder below has a <code>treebankstudio.toml</code> of its own), and
+you can correct them there. A later <code>tbs corpus add</code> of the folder keeps them and
+adds the rest (the corpus's id and name, <code>texts.tsv</code>), and says so: "Completed treebankstudio.toml: its
+reading settings ([format]) kept, ...".</p>
 
 <!-- ======================================================================= -->
 <h2 id="running">9. Starting and stopping</h2>

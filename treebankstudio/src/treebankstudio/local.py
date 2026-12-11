@@ -157,7 +157,7 @@ def license_file_in(folder: Path) -> Path | None:
 
 
 def write_config(folder: Path, corpus_id: str, name: str, files_glob: str | list[str], g,
-                 txt: bool = False, century: bool = False) -> Path:
+                 txt: bool = False, century: bool = False, ignore_labels: list[str] | None = None) -> Path:
     lines = [
         "# How Treebank Studio reads this corpus. Written by 'treebankstudio corpus add'",
         f"# ({datetime.now():%Y-%m-%d}) from what it found in the files; edit as needed and",
@@ -183,6 +183,9 @@ def write_config(folder: Path, corpus_id: str, name: str, files_glob: str | list
         f"punctuation_labels = {_toml_list(g.punctuation_labels)}",
         f"code_labels = {_toml_list(g.code_labels)}",
     ]
+    if ignore_labels is not None and ignore_labels != list(g.punctuation_labels) + list(g.code_labels):
+        lines += ["# labels that queries look past (default: the two above)",
+                  f"ignore_labels = {_toml_list(ignore_labels)}"]
     if g.skip_root_labels:
         lines += ["# trees that consist only of one of these are bookkeeping, not sentences",
                   f"skip_root_labels = {_toml_list(g.skip_root_labels)}"]
@@ -228,6 +231,68 @@ def known_corpus(folder: Path) -> str | None:
     if cid and (folder / "corpus" / "psd").is_dir() and (KNOWN_DIR / f"{cid}.toml").is_file():
         return cid
     return None
+
+
+FIRST_ID = re.compile(r"\(ID\s+([^\s()]+)\s*\)")
+
+
+def _name_patterns() -> dict[str, re.Pattern]:
+    """The file-name pattern of each recognized corpus (its description's
+    filename_pattern)."""
+    out = {}
+    for config in sorted(KNOWN_DIR.glob("*.toml")):
+        pattern = tomllib.loads(config.read_text(encoding="utf-8")).get("metadata", {}).get("filename_pattern")
+        if pattern:
+            out[config.stem] = re.compile(pattern)
+    return out
+
+
+# a folder of copies of one recognized corpus's texts is read as that corpus
+# when at least this share of its files are its own (and at least KNOWN_MIN of
+# them, unless all are): the others, say drafts of new texts, are read the same way
+KNOWN_SHARE = 0.9
+KNOWN_MIN = 3
+
+
+def _known_file(path: Path, patterns: dict[str, re.Pattern]) -> str | None:
+    """The recognized corpus this file is one of: named as it names its
+    files, and its first tree ID the name in capitals and a comma."""
+    cid = next((c for c, pat in patterns.items() if pat.match(path.name)), None)
+    if cid is None:
+        return None
+    head, m = "", None
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            while not m and len(head) < 50_000 and (more := f.read(4096)):   # the first tree, as a rule
+                head += more
+                m = FIRST_ID.search(head)
+    except OSError:
+        return None
+    return cid if m and m.group(1).upper().startswith(path.stem.upper() + ",") else None
+
+
+def known_files(paths: list[Path]) -> tuple[str, list[Path], list[Path]] | None:
+    """(corpus id, its files, the others) when the files are copies of the
+    texts of one corpus Treebank Studio recognizes, wherever they are: each
+    named as that corpus names its files, and its first tree ID the file's
+    name in capitals and a comma (alhatton-e3-h.psd, ALHATTON-E3-H,1.5), as
+    in every file of the PPCHE releases. Either alone could be a coincidence
+    (letter-m2.psd); both, hardly. Recognized when all the files are its
+    own, or at least KNOWN_MIN and KNOWN_SHARE of them are; not when files
+    of two such corpora are there."""
+    patterns = _name_patterns()
+    if not patterns or not paths:
+        return None
+    by: dict[str | None, list[Path]] = {}
+    for path in paths:
+        by.setdefault(_known_file(Path(path), patterns), []).append(Path(path))
+    others = by.pop(None, [])
+    if len(by) != 1:
+        return None
+    cid, theirs = next(iter(by.items()))
+    if others and (len(theirs) < KNOWN_MIN or len(theirs) / len(paths) < KNOWN_SHARE):
+        return None
+    return cid, theirs, others
 
 
 def known_corpora_in(folder: Path) -> list[tuple[Path, str]]:
@@ -586,7 +651,16 @@ def _id_taken(corpus_id: str) -> LocalError:
 def _add(folder, config, name, corpus_id, quiet, out, recursive, replace, confirm):
     reg = registry()
     before = None                              # the description, if its id or name is changed here
+    given = None                               # reading settings in a [format]-only file (annotald2 --save)
     if config.exists():
+        from .filesearch import FileSearchError, read_config
+        try:
+            settings, format_only = read_config(config)
+        except FileSearchError as e:
+            raise LocalError(str(e)) from None
+        if format_only:
+            given = settings
+    if config.exists() and given is None:
         from .manifest import Manifest
         print(f"Using the existing {config}", file=out)
         m = Manifest.load(config)
@@ -635,6 +709,11 @@ def _add(folder, config, name, corpus_id, quiet, out, recursive, replace, confir
                     corpus_id, k = f"{base}-{k}", k + 1
         print(f"Looking at {len(files)} files ...", file=out)
         g = guessing.guess(files)
+        if given is not None:
+            # the reading settings are as the file says; the rest is guessed
+            for k in ("id_label", "punctuation_labels", "code_labels", "skip_root_labels", "lemma_separator"):
+                setattr(g, k, given[k])
+            g.split_word_marker = given["split_word_marker"] or "$"
         for n in g.notes:
             print(f"  note: {n}", file=out)
         texts = folder / TEXTS_NAME
@@ -645,8 +724,11 @@ def _add(folder, config, name, corpus_id, quiet, out, recursive, replace, confir
         # a column of the same name is the user's
         g.code_markers = [m for m in g.code_markers if not any(m[0] in r for r in rows)]
         write_config(folder, corpus_id, name or folder_label(folder), pattern, g, txt=suffix == ".txt",
-                     century=any(r.get("year") for r in rows) and not any("century" in r for r in rows))
-        print(f"Wrote {config.name} (ID label {g.id_label}; punctuation "
+                     century=any(r.get("year") for r in rows) and not any("century" in r for r in rows),
+                     ignore_labels=given["ignore_labels"] if given else None)
+        print(("Completed" if given else "Wrote") + f" {config.name}"
+              + (": its reading settings ([format]) kept, the corpus's description added" if given else "")
+              + f" (ID label {g.id_label}; punctuation "
               f"{', '.join(g.punctuation_labels) or 'none'}; codes {', '.join(g.code_labels)}; "
               f"{'lemmas' if g.lemma_separator else 'no lemmas'})", file=out)
         if g.code_markers:

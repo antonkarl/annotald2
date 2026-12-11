@@ -1,7 +1,7 @@
 """A first description of a corpus from its files, for `tbs corpus add`.
 
-Reads the files once and guesses what a manifest needs: the label of
-the ID node, which labels hold punctuation and which codes, whether words
+Reads the files once and guesses what a manifest needs (the ID label is
+always ID): which labels hold punctuation and which codes, whether words
 carry lemmas (word-lemma, word=lemma), how a word split in two is marked
 (zu@ @m), whether trees that consist only of a code are bookkeeping, and
 which codes count pages or lines (<P_12>). From the file names it fills a starting table of texts
@@ -87,17 +87,6 @@ def _phrases(node):
             yield from _phrases(c)
 
 
-def _id_label(raw_trees) -> str:
-    """The label of the wrapper's child that holds one word, such as
-    (ID 1918E-HIRSHBEYN.NAR-BIO.YID,.1), most often."""
-    seen = Counter()
-    for raw in raw_trees:
-        if raw and raw[0] == "":
-            for c in raw[1:]:
-                if isinstance(c, list) and len(c) == 2 and isinstance(c[1], str):
-                    seen[c[0]] += 1
-    return seen.most_common(1)[0][0] if seen else "ID"
-
 
 def guess(files: list[Path], sample: int = 400) -> Guess:
     """Up to `sample` trees per file are looked at; only for rare punctuation
@@ -128,7 +117,10 @@ def guess(files: list[Path], sample: int = 400) -> Guess:
         both = sum(1 for w in words if re.fullmatch(r"[^=]+=[^=]+", w))
         lemmatized = lemmatized or (both >= 3 and both / len(words) > 0.5)
     g.code_markers = _code_markers(marks)
-    g.id_label = _id_label(raws)
+    # the ID label is not guessed: every corpus known uses ID, and in files
+    # without IDs (just parsed) the most common one-word child of a tree's
+    # wrapper is a code, (CODE <P_12>); a description may set another
+    g.id_label = "ID"
     if lemmatized:
         g.lemma_separator = "="
     words_by_label: dict[str, Counter] = {}

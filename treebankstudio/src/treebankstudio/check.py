@@ -50,7 +50,7 @@ from pathlib import Path
 
 from . import cleanup
 from .engine import Corpus, check_form, form_notes, query_notes, tree_id_notes, unmatched_notes
-from .errors import read_text
+from .errors import UserError, read_text
 from .files import file_order
 from .indexer import _text_stats, build_index
 from .manifest import Manifest
@@ -299,12 +299,76 @@ def _run(psd_text: str, checks: list[tuple], manifest: Manifest | None, timeout:
     return out
 
 
+def settings_for(path: str, manifest: Manifest | None = None) -> dict:
+    """{"settings_for": FILE or FOLDER}: how the trees are read, found as
+    tbs check FILE or tbs check FOLDER finds it without -m
+    (filesearch.reading_settings), or the server's own manifest. "folder":
+    the folder the answer is for (a file's own folder), where "toml" is to
+    be saved: a treebankstudio.toml with these settings (annotald2 --save),
+    when they were not read from a file of the user's (kind "known",
+    "header" or "guessed"); else null."""
+    from . import filesearch
+    p = Path(path).expanduser()
+    if manifest is not None:
+        settings = filesearch.of_manifest(manifest)
+        found = {"settings": settings, "how": f"as {manifest.path} says", "source": str(manifest.path),
+                 "kind": "manifest"}
+    else:
+        if not p.is_absolute():
+            raise UserError(f"settings_for needs a full path, not {path!r}")
+        if p.is_dir():
+            if not filesearch.walk_files(p):
+                raise UserError(f"no .psd files in {path} or the folders below it")
+            found = filesearch.reading_settings([], [p])
+        elif p.is_file():
+            found = filesearch.reading_settings([p])
+        else:
+            raise UserError(f"no such file or folder: {path}")
+        found["source"] = str(found["source"]) if found["source"] else None
+    found["folder"] = str(p.resolve() if p.is_dir() else p.resolve().parent)
+    found["describe"] = filesearch.describe(found["settings"])
+    copy_of = Path(found["source"]).stem if found["kind"] == "known" else None
+    found["toml"] = (filesearch.format_toml(found["settings"], found["how"], copy_of)
+                     if found["kind"] in ("known", "header", "guessed") else None)
+    return found
+
+
+def _request_manifest(fmt) -> Manifest:
+    """A request's "format" (settings_for's "settings") as a Manifest."""
+    from . import filesearch
+    if not isinstance(fmt, dict):
+        raise UserError('"format" must be an object of reading settings (settings_for gives one)')
+    unknown = set(fmt) - set(filesearch.FORMAT_KEYS)
+    if unknown:
+        raise UserError(f'unknown key(s) in "format": {", ".join(sorted(unknown))}')
+    return filesearch.manifest_of(filesearch._complete(fmt))
+
+
+def answer(req: dict, manifest: Manifest | None = None) -> dict:
+    """One request of the check server (serve_stdio)."""
+    if "settings_for" in req:
+        return settings_for(req["settings_for"], manifest)
+    m = manifest
+    if m is None and req.get("format") is not None:
+        m = _request_manifest(req["format"])
+    hints = req.get("hints")
+    return check_text(req.get("psd", ""), [tuple(c) for c in req["checks"]], m, base=req.get("base"),
+                      hints="form" if hints == "form" else bool(hints))
+
+
 def serve_stdio(manifest: Manifest | None = None) -> None:
     """Answer requests, one JSON object per line on stdin:
     {"psd": "...", "checks": [[name, query], ...]} -> check_text's result
     (plus "error" if the request failed), one JSON object per line. A check
     may be [name, query, folder], and the request may have "base": the
     folder that 'define: FILE' is read from.
+
+    "format": {...} (settings_for's "settings"): read the trees with these
+    settings, when the server was started without a manifest (with one, the
+    manifest is used and "format" is not).
+
+    {"settings_for": "/full/path/file.psd"}: how that file is read, found as
+    tbs check finds it without -m (settings_for).
 
     "hints": "form" (when the checks are read, for a side panel): what can
     be said of each query alone, with no trees needed ("psd" may be empty):
@@ -322,10 +386,7 @@ def serve_stdio(manifest: Manifest | None = None) -> None:
         if not line.strip():
             continue
         try:
-            req = json.loads(line)
-            hints = req.get("hints")
-            res = check_text(req.get("psd", ""), [tuple(c) for c in req["checks"]], manifest, base=req.get("base"),
-                             hints="form" if hints == "form" else bool(hints))
+            res = answer(json.loads(line), manifest)
         except Exception as e:
             res = {"error": f"{type(e).__name__}: {e}"}
         sys.stdout.write(json.dumps(res, ensure_ascii=False) + "\n")
