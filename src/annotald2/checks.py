@@ -123,6 +123,9 @@ class TbsWorker:
         # edited (or the first file searched), found as `tbs check` finds it;
         # asked for once (reading_settings)
         self.settings_file: Path | None = None
+        # the folder the settings belong to (the one the command names, or
+        # the project's): asked about first, as `tbs check FOLDER` reads it
+        self.settings_folder: Path | None = None
         self.reading: dict | None = None
         self.asked = False
         # what the command line or a config file says about the words, which
@@ -135,7 +138,7 @@ class TbsWorker:
     def _manifest(self) -> str | None:
         """The manifest for Treebank Studio. Without one, its defaults, apart
         from how the files write lemmas and split words."""
-        if not self.manifest and (self.reading or self.settings_file and not self.asked):
+        if not self.manifest and (self.reading or (self.settings_file or self.settings_folder) and not self.asked):
             return None  # the settings go with each request ("format")
         if self.manifest:
             text = Path(self.manifest).read_bytes()
@@ -190,13 +193,21 @@ class TbsWorker:
         Treebank Studio too old to say (it then reads punctuation as words)."""
         if self.asked:
             return self.reading
-        if self.manifest or self.settings_file is None or self.command is None:
+        targets = [Path(t).resolve() for t in (self.settings_folder, self.settings_file) if t is not None]
+        if self.manifest or not targets or self.command is None:
             return None
-        try:
-            res = self._send({"settings_for": str(Path(self.settings_file).resolve())})
-            self.reading = res if isinstance(res.get("settings"), dict) else None
-        except TbsError:
-            self.reading = None
+        self.reading = None
+        # the folder first; a Treebank Studio that answers only for files is
+        # asked about the file
+        for target in targets:
+            try:
+                res = self._send({"settings_for": str(target)})
+            except TbsError:
+                continue
+            if isinstance(res.get("settings"), dict):
+                res = {"folder": str(target if target.is_dir() else target.parent), **res}
+                self.reading = res
+                break
         self.asked = True
         if self.reading is None and self.word_format:
             self._stop()  # started without the manifest that word_format needs

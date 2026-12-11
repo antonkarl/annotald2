@@ -23,7 +23,7 @@ from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manife
 from .errors import InputError, read_input, reason, similar
 from .files import expand
 from .query import QueryError, QuerySession, has_trees, own_files, word_format
-from .save import save
+from .save import save, settings_folder
 from .server import Document, serve, settings_js
 
 
@@ -333,14 +333,15 @@ def run(argv: list[str] | None = None) -> int:
     lemma_given = lemma_option(args.lemma_separator, args.manifest)
     marker_given = marker_option(args.split_word_marker)
     worker = TbsWorker(tbs_command(args.tbs), args.manifest)
-    if args.save and args.query:
-        raise InputError("--save: open one file, not a query (the settings are kept with that file's folder)")
     # what the command line or a config file says goes over what Treebank
     # Studio finds in the files
     if lemma_given is not None:
         worker.overrides["lemma_separator"] = lemma_given or None
     if marker_given is not None:
         worker.overrides["split_word_marker"] = marker_given
+    # the folder the reading settings are for, asked about first
+    home = settings_folder(paths)
+    worker.settings_folder = home
     if not args.query:
         worker.settings_file = paths[0]
     if args.query:
@@ -415,11 +416,14 @@ def run(argv: list[str] | None = None) -> int:
     if args.save:
         missing_in = origin.get("manifest") if missing_manifest else None
         missing_in = Path(missing_in) if missing_in and Path(missing_in).name == "annotald.toml" else None
-        for line in save(paths[0], reading, checks_dir, bool(args.checks) and "checks" not in origin, missing_in):
+        for line in save(home, reading, checks_dir, bool(args.checks) and "checks" not in origin, missing_in):
             print(line)
-    elif reading and not args.query and (reading.get("toml") or args.checks and "checks" not in origin):
-        what = "these settings" if reading.get("toml") else "the checks folder"
-        print(f"  To keep {what} for the files in this folder, add --save to the same command")
+    elif reading and reading.get("toml"):
+        where = Path(reading.get("folder") or home) / "treebankstudio.toml"
+        print(f"  To keep these settings in {where}, add --save to the same command")
+    elif reading and args.checks and "checks" not in origin:
+        where = config.find_project_file(home / "x.psd") or home / "annotald.toml"
+        print(f"  To keep the checks folder in {where}, add --save to the same command")
     print(f"Open {url}  —  press Ctrl-C to stop", flush=True)
     if not args.no_browser:
         # once the server below is running (and, under WSL, reachable)

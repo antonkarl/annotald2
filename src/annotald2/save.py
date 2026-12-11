@@ -1,11 +1,15 @@
 """annotald2 --save: keep what was found or given at start-up with the files,
 so that later runs need no options. Nothing is ever overwritten.
 
+Where: the folder the settings belong to (settings_folder): the one the
+command names, or the folder of the annotald.toml that applies, or the
+file's own folder. The start-up says which before anything is saved.
+
 - how Treebank Studio reads the files, when it was guessed (or read from a
-  file's header): treebankstudio.toml in the .psd file's folder, holding
-  only [format], which `tbs check` and `tbs query` then use too;
-- the checks folder given with --checks: annotald.toml in the .psd file's
-  folder, or a line added to the annotald.toml that applies to the file;
+  file's header): treebankstudio.toml in that folder, holding only
+  [format], which `tbs check` and `tbs query` then use too;
+- the checks folder given with --checks: annotald.toml in that folder, or a
+  line added to the annotald.toml that applies;
 - a manifest line in that annotald.toml naming a file that is not there is
   commented out, since the settings are now found without it.
 """
@@ -26,6 +30,17 @@ PROJECT_HEADER = """\
 CHECKS_COMMENT = "# a folder: the checks, one .pacql file each; they run while you edit\n"
 
 
+def settings_folder(paths: list[Path]) -> Path:
+    """The folder whose files the reading settings are for: a folder the
+    command names (the first), else the folder of the file; but the folder
+    of an annotald.toml at or above it wins, since it marks the project's
+    top folder."""
+    named = next((p for p in paths if p.is_dir()), None)
+    base = (named or paths[0].parent).resolve()
+    project = find_project_file(base / "x.psd")
+    return project.parent if project is not None else base
+
+
 def _relative(target: Path, folder: Path) -> str:
     """target as written in a config file in folder: relative when it is in
     that folder or next to it (so the two can be moved together), else the
@@ -42,26 +57,28 @@ def _relative(target: Path, folder: Path) -> str:
         return target.as_posix()
 
 
-def save(psd: Path, reading: dict | None, checks_dir: Path | None, checks_given: bool,
+def save(folder: Path, reading: dict | None, checks_dir: Path | None, checks_given: bool,
          missing_manifest_in: Path | None) -> list[str]:
     """Write what can be kept; the lines to print, saying what was done.
     missing_manifest_in: the annotald.toml whose manifest line names a file
     that is not there."""
     out: list[str] = []
-    folder = psd.resolve().parent
+    folder = folder.resolve()
     if reading and reading.get("toml"):
-        target = folder / "treebankstudio.toml"
+        # where Treebank Studio found them for (a Treebank Studio that answers
+        # only for files: the file's folder, which is all its file covers)
+        target = Path(reading.get("folder") or folder) / "treebankstudio.toml"
         if target.exists():
             out.append(f"Not saved: {target} is there already (it is not for these files: "
                        f"Treebank Studio did not read them with it)")
         else:
             target.write_text(reading["toml"], encoding="utf-8")
-            out.append(f"Saved: {target} (how Treebank Studio reads the files in this folder; "
+            out.append(f"Saved: {target} (how Treebank Studio reads the files in this folder and below; "
                        f"`tbs check` and `tbs query` use it too)")
     elif reading:
         out.append(f"Reading settings: nothing to save, they are read {reading['how']}")
 
-    project = find_project_file(psd.resolve())
+    project = find_project_file(folder / "x.psd")
     if checks_given and checks_dir is not None:
         checks = checks_dir.resolve()
         if project is None:

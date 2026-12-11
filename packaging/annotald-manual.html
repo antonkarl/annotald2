@@ -610,7 +610,7 @@ what it found when it starts:</p>
 Settings: built-in defaults
 Checks: /home/me/my-checks (12 checks)
 Reading: lemmas: none; punctuation: , .; ID label: ID (guessed from the files)
-  To keep these settings for the files in this folder, add --save to the same command
+  To keep these settings in /home/me/texts/treebankstudio.toml, add --save to the same command
 Open http://127.0.0.1:8484/  —  press Ctrl-C to stop</span></code></pre>
 <p>Treebank Studio looks, in this order, for</p>
 <ul>
@@ -623,10 +623,14 @@ Open http://127.0.0.1:8484/  —  press Ctrl-C to stop</span></code></pre>
 <p><strong>Keeping the settings: <code>--save</code>.</strong> Run the same command once with <code>--save</code>:</p>
 <pre><code>annotald2 --save --checks my-checks texts/mytext.psd
 <span class="out">...
-Saved: /home/me/texts/treebankstudio.toml (how Treebank Studio reads the files in this folder; `tbs check` and `tbs query` use it too)
+Saved: /home/me/texts/treebankstudio.toml (how Treebank Studio reads the files in this folder and below; `tbs check` and `tbs query` use it too)
 Saved: /home/me/texts/annotald.toml (the checks folder, for the .psd files in this folder and below)</span></code></pre>
 <p>From then on, <code>annotald2 texts/mytext.psd</code> or any other file in that folder needs no options, and
-<code>tbs check</code> reads the files the same way. <code>--save</code> writes the reading settings only when they were
+<code>tbs check</code> reads the files the same way. The settings are for a whole folder, and the hint names it before
+anything is saved: the folder the command names (<code>annotald2 --save --query QUERY mycorpus</code>), or else the
+folder of the <code>annotald.toml</code> that applies to the file, since that marks the project's top folder, or else
+the file's own folder. For a corpus in several subfolders, run it on the corpus's top folder, or put an
+<code>annotald.toml</code> there first. <code>--save</code> writes the reading settings only when they were
 guessed, and the checks folder only when it was given with <code>--checks</code>; it never overwrites a file, and adds
 the checks line to an <code>annotald.toml</code> that is there already. The settings file has comments: if the guess was
 wrong (a punctuation label missing, say), correct it there.</p>

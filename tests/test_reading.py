@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from annotald2.checks import TbsError, TbsWorker
-from annotald2.save import save
+from annotald2.save import save, settings_folder
 
 READING = {"settings": {"id_label": "ID", "punctuation_labels": [",", "."], "code_labels": ["CODE"],
                         "ignore_labels": [",", ".", "CODE"], "skip_root_labels": [],
@@ -83,6 +83,53 @@ class ReadingTest(unittest.TestCase):
             w.close()
 
 
+class FolderTest(unittest.TestCase):
+    """Which folder the reading settings are for, and asking about it."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp()).resolve()
+        (self.dir / "corpus" / "part1").mkdir(parents=True)
+        self.psd = self.dir / "corpus" / "part1" / "a.psd"
+        self.psd.write_text("( (IP (N x)) (ID a,1))\n", encoding="utf-8")
+
+    def test_the_file_s_folder(self):
+        self.assertEqual(settings_folder([self.psd]), self.dir / "corpus" / "part1")
+
+    def test_a_folder_named(self):
+        self.assertEqual(settings_folder([self.dir / "corpus"]), self.dir / "corpus")
+        self.assertEqual(settings_folder([self.psd, self.dir / "corpus"]), self.dir / "corpus")
+
+    def test_the_project_s_top_folder_wins(self):
+        (self.dir / "corpus" / "annotald.toml").write_text('checks = "checks"\n', encoding="utf-8")
+        self.assertEqual(settings_folder([self.psd]), self.dir / "corpus")
+        self.assertEqual(settings_folder([self.dir / "corpus" / "part1"]), self.dir / "corpus")
+
+    def test_the_folder_is_asked_about_first(self):
+        w = Worker()
+        w.settings_folder = self.dir / "corpus"
+        w.settings_file = self.psd
+        self.assertEqual(w.reading_settings()["folder"], str(self.dir / "corpus"))
+        self.assertEqual([r["settings_for"] for r in w.sent], [str(self.dir / "corpus")])
+
+    def test_a_treebank_studio_that_answers_only_for_files(self):
+        class FilesOnly(Worker):
+            def _send(self, req):
+                if Path(req.get("settings_for", "/")).is_dir():
+                    self.sent.append(req)
+                    raise TbsError(f"UserError: no such file: {req['settings_for']}")
+                return super()._send(req)
+        w = FilesOnly()
+        w.settings_folder = self.dir / "corpus"
+        w.settings_file = self.psd
+        reading = w.reading_settings()
+        self.assertEqual(reading["folder"], str(self.psd.parent))
+        self.assertEqual([r["settings_for"] for r in w.sent], [str(self.dir / "corpus"), str(self.psd)])
+        # --save then writes where that answer holds: the file's own folder
+        save(self.dir / "corpus", {**reading}, None, False, None)
+        self.assertTrue((self.psd.parent / "treebankstudio.toml").is_file())
+        self.assertFalse((self.dir / "corpus" / "treebankstudio.toml").exists())
+
+
 class SaveTest(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
@@ -93,7 +140,7 @@ class SaveTest(unittest.TestCase):
         self.checks.mkdir()
 
     def test_a_new_project_file(self):
-        lines = save(self.psd, READING, self.checks, True, None)
+        lines = save(self.psd.parent, READING, self.checks, True, None)
         self.assertEqual((self.dir / "texts" / "treebankstudio.toml").read_text(encoding="utf-8"), READING["toml"])
         project = (self.dir / "texts" / "annotald.toml").read_text(encoding="utf-8")
         self.assertIn('checks = "../checks"', project)
@@ -103,21 +150,21 @@ class SaveTest(unittest.TestCase):
     def test_nothing_is_overwritten(self):
         own = self.dir / "texts" / "treebankstudio.toml"
         own.write_text("# mine\n", encoding="utf-8")
-        lines = save(self.psd, READING, None, False, None)
+        lines = save(self.psd.parent, READING, None, False, None)
         self.assertEqual(own.read_text(encoding="utf-8"), "# mine\n")
         self.assertIn("Not saved", lines[0])
 
     def test_settings_from_a_file_are_not_saved(self):
         reading = {**READING, "toml": None, "kind": "known",
                    "how": "as Treebank Studio's description of ppceme-r3 says"}
-        lines = save(self.psd, reading, None, False, None)
+        lines = save(self.psd.parent, reading, None, False, None)
         self.assertFalse((self.dir / "texts" / "treebankstudio.toml").exists())
         self.assertIn("nothing to save", lines[0])
 
     def test_checks_added_to_a_project_file(self):
         project = self.dir / "annotald.toml"
         project.write_text("# my project\nsettings = \"s.js\"", encoding="utf-8")
-        save(self.psd, None, self.checks, True, None)
+        save(self.psd.parent, None, self.checks, True, None)
         text = project.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("# my project\nsettings = \"s.js\"\n"))
         self.assertIn('checks = "checks"', text)
@@ -125,17 +172,17 @@ class SaveTest(unittest.TestCase):
     def test_a_project_file_with_checks(self):
         project = self.dir / "annotald.toml"
         project.write_text('checks = "checks"\n', encoding="utf-8")
-        self.assertIn("already", save(self.psd, None, self.checks, True, None)[0])
+        self.assertIn("already", save(self.psd.parent, None, self.checks, True, None)[0])
         other = self.dir / "other"
         other.mkdir()
-        lines = save(self.psd, None, other, True, None)
+        lines = save(self.psd.parent, None, other, True, None)
         self.assertIn("names other checks", lines[0])
         self.assertEqual(project.read_text(encoding="utf-8"), 'checks = "checks"\n')
 
     def test_a_missing_manifest_is_commented_out(self):
         project = self.dir / "annotald.toml"
         project.write_text('checks = "checks"\nmanifest = "treebankstudio.toml"\n', encoding="utf-8")
-        lines = save(self.psd, READING, self.checks, True, project)
+        lines = save(self.psd.parent, READING, self.checks, True, project)
         text = project.read_text(encoding="utf-8")
         self.assertIn('# manifest = "treebankstudio.toml"', text)
         self.assertNotIn('\nmanifest', text)
@@ -144,7 +191,7 @@ class SaveTest(unittest.TestCase):
     def test_checks_far_away_are_a_full_path(self):
         far = Path(tempfile.mkdtemp())
         with mock.patch.object(Path, "home", return_value=Path("/nowhere")):
-            save(self.psd, None, far, True, None)
+            save(self.psd.parent, None, far, True, None)
         text = (self.dir / "texts" / "annotald.toml").read_text(encoding="utf-8")
         self.assertIn(f'checks = "{far.resolve().as_posix()}"', text)
 
