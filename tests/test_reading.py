@@ -154,6 +154,12 @@ class SaveTest(unittest.TestCase):
         self.assertEqual(own.read_text(encoding="utf-8"), "# mine\n")
         self.assertIn("Not saved", lines[0])
 
+    def test_a_copy_of_a_recognized_corpus_s_settings(self):
+        reading = {**READING, "kind": "known", "toml": "# a copy\n[format]\n"}
+        lines = save(self.psd.parent, reading, None, False, None)
+        self.assertEqual((self.dir / "texts" / "treebankstudio.toml").read_text(encoding="utf-8"), "# a copy\n[format]\n")
+        self.assertIn("a copy of the reading settings", lines[0])
+
     def test_settings_from_a_file_are_not_saved(self):
         reading = {**READING, "toml": None, "kind": "known",
                    "how": "as Treebank Studio's description of ppceme-r3 says"}

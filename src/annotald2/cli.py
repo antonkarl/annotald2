@@ -418,12 +418,18 @@ def run(argv: list[str] | None = None) -> int:
         missing_in = Path(missing_in) if missing_in and Path(missing_in).name == "annotald.toml" else None
         for line in save(home, reading, checks_dir, bool(args.checks) and "checks" not in origin, missing_in):
             print(line)
-    elif reading and reading.get("toml"):
-        where = Path(reading.get("folder") or home) / "treebankstudio.toml"
-        print(f"  To keep these settings in {where}, add --save to the same command")
-    elif reading and args.checks and "checks" not in origin:
-        where = config.find_project_file(home / "x.psd") or home / "annotald.toml"
-        print(f"  To keep the checks folder in {where}, add --save to the same command")
+    elif reading:
+        # only what would otherwise be found again or lost: a guess, and
+        # --checks; a recognized corpus's settings are found every time
+        # (--save gives an editable copy of them when asked)
+        keep = []
+        if reading.get("toml") and reading.get("kind") in ("guessed", "header"):
+            keep.append(f"these settings in {Path(reading.get('folder') or home) / 'treebankstudio.toml'}")
+        if args.checks and "checks" not in origin:
+            where = config.find_project_file(home / "x.psd") or home / "annotald.toml"
+            keep.append(f"the checks folder in {where}")
+        if keep:
+            print(f"  To keep {' and '.join(keep)}, add --save to the same command")
     print(f"Open {url}  —  press Ctrl-C to stop", flush=True)
     if not args.no_browser:
         # once the server below is running (and, under WSL, reachable)

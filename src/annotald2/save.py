@@ -73,7 +73,9 @@ def save(folder: Path, reading: dict | None, checks_dir: Path | None, checks_giv
                        f"Treebank Studio did not read them with it)")
         else:
             target.write_text(reading["toml"], encoding="utf-8")
-            out.append(f"Saved: {target} (how Treebank Studio reads the files in this folder and below; "
+            what = ("a copy of the reading settings of the corpus Treebank Studio recognized, to change as you "
+                    "need" if reading.get("kind") == "known" else "how Treebank Studio reads the files")
+            out.append(f"Saved: {target} ({what}, for this folder and below; "
                        f"`tbs check` and `tbs query` use it too)")
     elif reading:
         out.append(f"Reading settings: nothing to save, they are read {reading['how']}")

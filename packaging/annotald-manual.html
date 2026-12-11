@@ -616,8 +616,9 @@ Open http://127.0.0.1:8484/  —  press Ctrl-C to stop</span></code></pre>
 <ul>
   <li>a <code>treebankstudio.toml</code> in the file's folder or a folder above it that covers the file: the one
   <code>tbs corpus add</code> writes into a corpus's folder, or one that <code>--save</code> wrote;</li>
-  <li>a corpus it recognizes, such as a release of the Penn corpora of historical English (PPCHE), when the file is in
-  its folder;</li>
+  <li>a corpus it recognizes: a release of the Penn corpora of historical English (PPCHE), or a folder of copies of its
+  files (known by their names and tree IDs; a few files of your own among them, such as a text in progress, are read
+  the same way, and the line names them);</li>
   <li>and otherwise it guesses from the file, as on the <code>Reading:</code> line above.</li>
 </ul>
 <p><strong>Keeping the settings: <code>--save</code>.</strong> Run the same command once with <code>--save</code>:</p>
@@ -631,8 +632,10 @@ anything is saved: the folder the command names (<code>annotald2 --save --query 
 folder of the <code>annotald.toml</code> that applies to the file, since that marks the project's top folder, or else
 the file's own folder. For a corpus in several subfolders, run it on the corpus's top folder, or put an
 <code>annotald.toml</code> there first. <code>--save</code> writes the reading settings only when they were
-guessed, and the checks folder only when it was given with <code>--checks</code>; it never overwrites a file, and adds
-the checks line to an <code>annotald.toml</code> that is there already. The settings file has comments: if the guess was
+guessed, or a copy of them when the files are of a corpus Treebank Studio recognizes (to change as you need), and the
+checks folder only when it was given with <code>--checks</code>; it never overwrites a file, and adds the checks line to
+an <code>annotald.toml</code> that is there already. Annotald suggests <code>--save</code> only for guessed settings and
+for <code>--checks</code>, since the settings of a recognized corpus are found again at every start. The settings file has comments: if the guess was
 wrong (a punctuation label missing, say), correct it there.</p>
 <p><strong>The manifest.</strong> A file that says it all, a corpus's <code>treebankstudio.toml</code> elsewhere, can be
 named instead, with <code>manifest</code> in <code>annotald.toml</code> or <code>--manifest</code> on the command line;
