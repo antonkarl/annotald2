@@ -27,12 +27,36 @@ Changed trees are written in the file's own layout:
 Indentation (tabs or spaces) follows the file. So does the place of a
 tree's ID: on its own line, as CorpusSearch writes it, or at the end of the
 last line, `)) (ID X,.1))`. The coindices of a changed tree are renumbered
-1, 2, 3 … as CorpusSearch does (`--no-renumber` turns this off).
+in the order they first appear (`--no-renumber` turns this off); see
+Coindices below.
 
 Line endings follow the file too, Windows ones (CRLF) included. Trees
 without the outer bracket, `(IP-MAT ...)`, are shown with one but written
 without it; if only a few of a file's trees are like that, those get the
 bracket when they are edited.
+
+## Coindices
+
+An index follows `-` or `=` at the end of a label (`NP-SBJ-1`, `IPX-SUB=2`,
+gapping) or of a trace (`*T*-1`). There are two series, and a tree may have
+both:
+
+- **1, 2, 3, …**, the usual one. A new link (`c`, or a trace for an
+  antecedent) gets the next number after the tree's largest.
+- **0, 00, 000, …**, used in YCOE and HeliPaD for another kind of link,
+  between a clause and the clauses that share material with it (`IP-MAT-0` and
+  `IPX-MAT=0`). `0` and `00` are different indexes. Linking a node to one with
+  `00` gives it `00`; a new link of this series is made by typing it into the
+  label (`l`).
+
+When a changed tree is saved, each series is renumbered on its own, in the order
+its indexes first appear: 1, 2, 3, … and 0, 00, 000, …. When trees are merged,
+the moved tree's indexes are changed so as not to clash with the other tree's,
+each series on its own.
+
+Any other index with a leading zero, such as `001` or `07`, is malformed. It is
+shown under its tree, kept as it is when saved, and cannot be typed into a
+label. Treebank Studio reads it as no index.
 
 ## Lemmas and split words
 

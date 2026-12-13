@@ -318,6 +318,87 @@
         ok(doc() === original, "the tree as it was");
     });
 
+    step("two index series: 1, 2, 3 and 0, 00, 000", () => {
+        // values: 0 and 00 are different indexes; 001 is malformed, kept as written
+        ok(Model.indexValue("0") === 0 && Model.indexValue("00") === -100 && Model.indexValue("000") === -1000 &&
+           Model.indexValue("12") === 12 && Model.indexValue("001") === "001" && Model.indexValue("x") === null,
+           "index values");
+        ok(Model.indexText(0) === "0" && Model.indexText(-100) === "00" && Model.indexText(-1000) === "000" &&
+           Model.indexText(12) === "12" && Model.indexText("001") === "001", "index texts");
+        ok(cycleLabel("NP-SBJ-00", ["NP", "NP-PRN"]) === "NP-00" && cycleLabel("IPX-SUB=000", ["IPX"]) === "IPX=000" &&
+           cycleLabel("NP-SBJ-001", ["NP"]) === "NP-001", "a relabel keeps 00, =000 and 001 as written");
+        // c on IP-0 and IPX-00: not one index (before, both were 0)
+        key(32);
+        let a = find("NP-SBJ", "I");
+        let b = all().find((n) => n.label === "NP-OB1" && Model.words(n).includes("man"));
+        a.label = "NP-SBJ-0"; b.label = "NP-OB1-00"; // for the test only (put back below)
+        refresh([Model.tokenOf(a)]);
+        click(a); click(b);
+        key(67);
+        const m = /^NP-SBJ-(\d+)$/.exec(a.label);
+        ok(m && m[1] !== "0" && b.label === "NP-OB1-" + m[1],
+           "c on -0 and -00: a new link of the 1, 2, 3 series for both: " + a.label + " " + b.label);
+        key(90);
+        // a node linked to one with 00 gets 00; and the next c makes it =00
+        a = find("NP-SBJ-0", "I");
+        b = all().find((n) => n.label === "NP-OB1-00");
+        b.label = "NP-OB1";
+        refresh([Model.tokenOf(a)]);
+        a.label = "NP-SBJ-00";
+        refresh([Model.tokenOf(a)]);
+        key(32);
+        click(a); click(b);
+        key(67);
+        ok(b.label === "NP-OB1-00", "linked to NP-SBJ-00: gets 00 (" + b.label + ")");
+        key(67);
+        ok(a.label === "NP-SBJ-00" && b.label === "NP-OB1=00", "c again: =00 (" + a.label + " " + b.label + ")");
+        key(90); key(90);
+        a = find("NP-SBJ-00", "I");
+        // a new link beside zeros: the 1, 2, 3 series, after its largest
+        b = all().find((n) => n.label === "NP-OB1" && Model.words(n).includes("man"));
+        ok(Model.maxIndex(Model.tokenOf(a)) === 1 && Model.maxZeros(Model.tokenOf(a)) === 2,
+           "largest plain index 1 (the trace), longest zeros 2");
+        // a malformed index is shown under its tree
+        a.label = "NP-SBJ-001";
+        refresh([Model.tokenOf(a)]);
+        const note = A2.elOfToken.get(Model.tokenOf(a)).querySelector(".indexproblem");
+        ok(note && /001/.test(note.textContent), "a malformed index is shown under the tree: " + (note && note.textContent));
+        a.label = "NP-SBJ";
+        refresh([Model.tokenOf(a)]);
+        ok(!A2.elOfToken.get(Model.tokenOf(a)).querySelector(".indexproblem"), "and no longer once it is gone");
+        ok(doc() === original, "the tree as it was");
+        // merging: each series moves clear of the other tree's
+        const V = (w) => Model.node("V", [], w);
+        const into = Model.node("", [Model.node("IP", [Model.node("IP-0", [V("a")]), Model.node("IPX=00", [V("b")]),
+                                                         Model.node("NP-3", [V("c")])])]);
+        const moved = Model.node("IP", [Model.node("IP-0", [V("d")]), Model.node("IPX=0", [V("e")]),
+                                        Model.node("IP-00", [V("f")]), Model.node("NP-1", [V("g")]),
+                                        Model.node("NP", [], "*T*-1"), Model.node("NP-001", [V("h")])]);
+        Model.shiftIndices(moved, into);
+        const got = moved.children.map((n) => n.label + (n.text ? " " + n.text : "")).join(" ");
+        ok(got === "IP-000 IPX=000 IP-0000 NP-4 NP *T*-4 NP-001", "merge: 0 -> 000, 00 -> 0000, 1 -> 4, 001 kept: " + got);
+        // a label edited by hand: 000 allowed, 001 refused
+        key(32);
+        const np = find("NP-SBJ", "I");
+        click(np);
+        key(76);
+        let input = document.querySelector("input.edit-label");
+        input.value = "NP-SBJ-000";
+        input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+        ok(np.label === "NP-SBJ-000", "typed by hand: NP-SBJ-000 (" + np.label + ")");
+        key(90);
+        const np2 = find("NP-SBJ", "I");
+        key(32);
+        click(np2);
+        key(76);
+        input = document.querySelector("input.edit-label");
+        input.value = "NP-SBJ-001";
+        input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+        ok(find("NP-SBJ", "I") !== undefined, "typed by hand: NP-SBJ-001 refused");
+        ok(doc() === original, "nothing else changed");
+        key(32);
+    });
+
     step("sentence bar and copying words", () => {
         key(32);
         const bar = document.getElementById("urtext");

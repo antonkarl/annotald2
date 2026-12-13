@@ -1,7 +1,7 @@
 import unittest
 
 from annotald2.psd import PsdError, format_tree, format_trees, parse
-from annotald2.psd import renumber_indices
+from annotald2.psd import index_series, renumber_indices
 from annotald2.server import tree_json, trees_from_client
 
 SAMPLE = """( (IP-MAT (NP-SBJ (D דער) (N זײגער))
@@ -121,6 +121,31 @@ class RenumberTest(unittest.TestCase):
         renumber_indices(t)
         self.assertEqual(format_tree(t).replace("\n", " "),
                          format_tree(parse("( (IP (NP *ICH*-2) (WNP-1 x) (NP *T*-1) (NP-PRN-2 y) (ADVP *T*-7)) (ID A,.1))")[0]).replace("\n", " "))
+
+    def renumbered(self, text):
+        t = parse(text)[0]
+        renumber_indices(t)
+        return format_tree(t).replace("\n", " ")
+
+    def same(self, before, after):
+        self.assertEqual(self.renumbered(before), format_tree(parse(after)[0]).replace("\n", " "))
+
+    def test_zero_series_on_its_own(self):
+        # YCOE: IP-0 with IPX=0 beside the 1, 2, 3 of traces; 0 and 00 stay apart
+        self.same("( (IP (NP-SBJ-3 x) (IP-00 (V a)) (IPX=00 (V b)) (IP-0 (NP *T*-3) (V c)) (IPX=0 (V d)) (IP-000 e)) (ID A,.1))",
+                  "( (IP (NP-SBJ-1 x) (IP-0 (V a)) (IPX=0 (V b)) (IP-00 (NP *T*-1) (V c)) (IPX=00 (V d)) (IP-000 e)) (ID A,.1))")
+
+    def test_zero_series_in_order_kept(self):
+        text = "( (IP (IP-0 (V a)) (IPX=0 (V b)) (IP-00 c) (IPX=00 d) (NP-1 e) (NP *T*-1)) (ID A,.1))"
+        self.assertEqual(self.renumbered(text), format_tree(parse(text)[0]).replace("\n", " "))
+
+    def test_malformed_left_alone(self):
+        self.same("( (IP (NP-SBJ-001 x) (NP *T*-001) (WNP-4 y) (NP *T*-4)) (ID A,.1))",
+                  "( (IP (NP-SBJ-001 x) (NP *T*-001) (WNP-1 y) (NP *T*-1)) (ID A,.1))")
+
+    def test_series(self):
+        self.assertEqual([index_series(x) for x in ("1", "10", "0", "00", "000", "001", "07", "0" * 19)],
+                         ["plain", "plain", "zeros", "zeros", "zeros", None, None, None])
 
 
 if __name__ == "__main__":

@@ -249,21 +249,38 @@ def _walk(t: Tree):
         yield from _walk(c)
 
 
+def index_series(index: str) -> str | None:
+    """Which series an index as written belongs to: "plain" (1, 2, 3, ...),
+    "zeros" (0, 00, 000, ...: another kind of link, as in YCOE's IP-0 and
+    IPX=0), or None for a malformed one ("001", "07", or more than 18
+    digits), which is left as it is."""
+    if len(index) > 18:
+        return None
+    if not index.startswith("0"):
+        return "plain"
+    return "zeros" if not index.strip("0") else None
+
+
 def renumber_indices(token: Tree) -> None:
-    """Renumber the coindices of one token the way CorpusSearch does on
-    output: indexed labels (NP-1, NP=1) are numbered 1, 2, 3, ... in the
-    order they first appear, and traces (*T*-1, *ICH*-1, ...) follow their
-    label.  Indices that appear only on traces are left alone."""
+    """Renumber the coindices of one token: indexed labels (NP-1, NP=1) in
+    the order they first appear, each series on its own, 1, 2, 3, ... and
+    0, 00, 000, ... (index_series); traces (*T*-1, *ICH*-1, ...) follow their
+    label. Indices that appear only on traces, and malformed ones, are left
+    alone."""
     mapping: dict[str, str] = {}
+    counts = {"plain": 0, "zeros": 0}
     for n in _walk(token):
         m = _LABEL_INDEX.match(n.label)
         if m and n.label != "ID" and m.group(3) not in mapping:
-            mapping[m.group(3)] = str(len(mapping) + 1)
+            series = index_series(m.group(3))
+            if series:
+                counts[series] += 1
+                mapping[m.group(3)] = str(counts[series]) if series == "plain" else "0" * counts[series]
     for n in _walk(token):
         if n.label == "ID":
             continue
         m = _LABEL_INDEX.match(n.label)
-        if m:
+        if m and m.group(3) in mapping:
             n.label = m.group(1) + m.group(2) + mapping[m.group(3)]
         if n.text is not None:
             m = _TEXT_INDEX.match(n.text)

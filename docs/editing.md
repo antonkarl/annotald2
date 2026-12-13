@@ -68,6 +68,12 @@ Which node was clicked first does not matter. A trace gets its index on its
 text (`*T*-1`); an expletive subject on its label, `(NP-SBJ-1 *exp*)`. With
 one node selected, `c` removes its index.
 
+A new index is the next after the tree's largest of the 1, 2, 3 series. Trees
+in YCOE and HeliPaD also have a second series, 0, 00, 000 (`IP-0` with
+`IPX=0`); linking a node to one of those gives it the same index, and a new
+one of that series is typed into the label with `l` ([file
+format](file-format.md), Coindices).
+
 ## Label keys
 
 A label key cycles through its list. On a label that is not in its list, it

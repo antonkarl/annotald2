@@ -265,8 +265,15 @@ an empty category moves only inside a phrase: wrap it in an <code>XP</code> firs
   </ol>
   Which node was clicked first does not matter. A trace gets its index on its text (<code>*T*-1</code>); an expletive
   subject on its label, <code>(NP-SBJ-1 *exp*)</code>. With one node selected, <kbd>c</kbd> removes its index.</li>
-  <li>When a tree is saved, its coindices are renumbered 1, 2, 3 … in order, as CorpusSearch does
-  (<code>--no-renumber</code> turns this off).</li>
+  <li>A new index is the next after the tree's largest of the 1, 2, 3 series. Trees in YCOE and HeliPaD also have a
+  second series, <code>0</code>, <code>00</code>, <code>000</code> (<code>IP-MAT-0</code> with <code>IPX-MAT=0</code>),
+  for another kind of link; <code>0</code> and <code>00</code> are different indexes. Linking a node to one of those
+  gives it the same index; a new one of that series is typed into the label with <kbd>l</kbd>.</li>
+  <li>When a tree is saved, its coindices are renumbered in the order they first appear, each series on its own:
+  1, 2, 3 … and 0, 00, 000 … (<code>--no-renumber</code> turns this off). Merging trees keeps their indexes apart
+  in the same way.</li>
+  <li>Any other index with a leading zero, such as <code>001</code>, is malformed: it is shown under its tree, kept
+  as it is when saved, and cannot be typed into a label. Treebank Studio reads it as no index.</li>
 </ul>
 
 <h3 id="case">4.6 Case</h3>

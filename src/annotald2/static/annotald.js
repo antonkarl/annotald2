@@ -318,6 +318,15 @@ function renderToken(t) {
             el.appendChild(renderNode(c, true));
         }
     }
+    const bad = Model.malformedIndices(t);
+    if (bad.length) {
+        // shown, not changed: saving writes them as they are
+        const note = document.createElement("div");
+        note.className = "tokid idproblem indexproblem";
+        note.textContent = "malformed index " + [...new Set(bad)].join(", ") +
+            ": indexes are 1, 2, 3, ... or 0, 00, 000, ...";
+        el.appendChild(note);
+    }
     if (!hasId && wantsId(t)) {
         const id = document.createElement("div");
         id.className = "tokid idpending";
@@ -739,7 +748,7 @@ function makeLeaf(before, label, text, target) {
                 index = Model.maxIndex(Model.tokenOf(ante)) + 1;
                 Model.setIndex(ante, index, "-");
             }
-            leaf = Model.node(tr.label, [], tr.text + "-" + index);
+            leaf = Model.node(tr.label, [], tr.text + "-" + Model.indexText(index));
         } else {
             const legacy = A2.legacySettings;
             label = label || defaultLeafLabel || (legacy ? "WADVP" : "NP-SBJ");
@@ -903,9 +912,9 @@ function moveTarget(node, target) {
     const forward = Model.precedes(node, target, tokenIndex);
     Model.detach(node);
     if (toToken !== fromToken) {
-        // merging trees: keep the moved indices from clashing
-        const offset = Model.maxIndex(toToken);
-        if (offset && Model.maxIndex(node)) Model.shiftIndices(node, offset);
+        // merging trees: keep the moved indices from clashing, each series
+        // (1, 2, 3 and 0, 00, 000) on its own
+        Model.shiftIndices(node, toToken);
     }
     if (forward) Model.insertAt(target, 0, node);
     else Model.appendChild(target, node);
@@ -1099,6 +1108,11 @@ function editNode() {
             refresh([Model.tokenOf(n)]);
             return refuse("Words cannot be empty or contain spaces or parentheses.");
         }
+        const bad = badIndex(label, n.label) || (Model.isLeaf(n) && text !== null && badIndex(text, n.text, true));
+        if (bad) {
+            refresh([Model.tokenOf(n)]);
+            return refuse("Not an index: " + bad + ". Indexes are 1, 2, 3, ... or 0, 00, 000, ...");
+        }
         if (!validLabel(n, label)) {
             refresh([Model.tokenOf(n)]);
             return refuse("Label not allowed by the settings: " + label);
@@ -1123,6 +1137,19 @@ function editNode() {
     );
     box.addEventListener("mousedown", (e) => e.stopPropagation());
     setTimeout(() => labelIn.focus(), 0);
+}
+
+// A malformed index ("001") typed into a label (or a trace's text): the
+// index as typed, or null. One that was already there is let be.
+function badIndex(value, old, onText) {
+    const indexOf = (v) => {
+        const i = onText ? Model.getIndex(Model.node("X", [], v)) : Model.splitIndex(v);
+        return i ? i.index : null;
+    };
+    const index = indexOf(value);
+    if (typeof index !== "string" || index.length > 18) return null;
+    if (old !== null && old !== undefined && indexOf(old) === index) return null;
+    return index;
 }
 
 // displayRename is the older name of editNode.

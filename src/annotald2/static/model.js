@@ -144,10 +144,38 @@ const Model = (() => {
     const LABEL_INDEX = /^(.*[^-=])([-=])(\d+)$/;
     const TEXT_INDEX = /^(\*[^-]*\*?|\*)-(\d+)$/;
 
+    // An index has a text (as in the file) and a value (for comparing), as in
+    // Treebank Studio (errors.index_value). Two series, sometimes in one tree:
+    // 1, 2, 3, ... are 1, 2, 3; 0, 00, 000, ... (k zeros) are 0, -100, -1000
+    // (-10^k), so 0 and 00 are different indexes. Anything else with a
+    // leading zero ("001") is malformed: kept as its text (a string), never
+    // a number, so that it is written back as it was. 0 is an index: test
+    // for null, not for truth.
+    function indexValue(text) {
+        if (!/^\d+$/.test(text)) return null;
+        if (text.length > 18) return text; // more than an index holds: kept as written
+        if (text[0] !== "0") return parseInt(text, 10);
+        if (/[^0]/.test(text)) return text;
+        return text.length === 1 ? 0 : -Math.pow(10, text.length);
+    }
+
+    function indexText(value) {
+        if (typeof value === "string") return value;
+        if (value >= 0) return String(value);
+        return "0".repeat(String(-value).length - 1);
+    }
+
+    const isPlain = (value) => typeof value === "number" && value > 0;
+    const isZero = (value) => typeof value === "number" && value <= 0;
+    const isMalformed = (value) => typeof value === "string";
+    // 0 -> 1, -100 -> 2, -1000 -> 3; and back
+    const zeroCount = (value) => (value === 0 ? 1 : String(-value).length - 1);
+    const zeroValue = (count) => (count === 1 ? 0 : -Math.pow(10, count));
+
     function splitIndex(label) {
         const m = LABEL_INDEX.exec(label);
         if (!m || label === "ID") return { core: label, sep: "", index: null };
-        return { core: m[1], sep: m[2], index: parseInt(m[3], 10) };
+        return { core: m[1], sep: m[2], index: indexValue(m[3]) };
     }
 
     const coreLabel = (label) => splitIndex(label).core;
@@ -155,7 +183,7 @@ const Model = (() => {
     const dashTags = (label) => coreLabel(label).split("-").slice(1);
 
     function withIndex(core, sep, index) {
-        return index === null || index === undefined ? core : core + sep + index;
+        return index === null || index === undefined ? core : core + sep + indexText(index);
     }
 
     // Index of a node: on its label, or on the text of a trace (*T*-1).
@@ -164,7 +192,7 @@ const Model = (() => {
         if (s.index !== null) return { index: s.index, sep: s.sep, onText: false };
         if (isLeaf(n)) {
             const m = TEXT_INDEX.exec(n.text);
-            if (m) return { index: parseInt(m[2], 10), sep: "-", onText: true };
+            if (m) return { index: indexValue(m[2]), sep: "-", onText: true };
         }
         return null;
     }
@@ -186,31 +214,61 @@ const Model = (() => {
         // goes on the label too, as the annotation guidelines say:
         // (NP-SBJ-1 *exp*), not (NP-SBJ *exp*-1).
         if (sep === "-" && isLeaf(n) && n.text.startsWith("*") && n.text !== "*exp*") {
-            n.text = n.text + "-" + index;
+            n.text = n.text + "-" + indexText(index);
         } else {
-            n.label = n.label + sep + index;
+            n.label = n.label + sep + indexText(index);
         }
     }
 
+    // The largest index of the 1, 2, 3 series under n (0 if none): a new
+    // link takes the next one.
     function maxIndex(n) {
         let max = 0;
         walk(n, (k) => {
             if (isIdNode(k)) return;
             const i = getIndex(k);
-            if (i) max = Math.max(max, i.index);
+            if (i && isPlain(i.index)) max = Math.max(max, i.index);
         });
         return max;
     }
 
-    // Shift all indices under n by `offset` (used when merging trees).
-    function shiftIndices(n, offset) {
+    // The most zeros in an index of the 0, 00, 000 series under n (0 if none).
+    function maxZeros(n) {
+        let max = 0;
+        walk(n, (k) => {
+            if (isIdNode(k)) return;
+            const i = getIndex(k);
+            if (i && isZero(i.index)) max = Math.max(max, zeroCount(i.index));
+        });
+        return max;
+    }
+
+    // Indexes under n that are malformed ("001"), as written.
+    function malformedIndices(n) {
+        const out = [];
+        walk(n, (k) => {
+            if (isIdNode(k)) return;
+            const i = getIndex(k);
+            if (i && isMalformed(i.index)) out.push(i.index);
+        });
+        return out;
+    }
+
+    // Move the indices under n (a node being merged into the tree `into`)
+    // clear of those of `into`, each series on its own: 1, 2, 3 go up by
+    // into's largest; 0, 00, 000 get as many more zeros as into's longest
+    // has (into with 0, 00: 0 -> 000, 00 -> 0000). Malformed ones stay.
+    function shiftIndices(n, into) {
+        const plain = maxIndex(into);
+        const zeros = maxZeros(into);
+        const moved = (v) => (isPlain(v) ? v + plain : isZero(v) ? zeroValue(zeroCount(v) + zeros) : v);
         walk(n, (k) => {
             if (isIdNode(k)) return;
             const s = splitIndex(k.label);
-            if (s.index !== null) k.label = withIndex(s.core, s.sep, s.index + offset);
+            if (s.index !== null) k.label = withIndex(s.core, s.sep, moved(s.index));
             if (isLeaf(k)) {
                 const m = TEXT_INDEX.exec(k.text);
-                if (m) k.text = m[1] + "-" + (parseInt(m[2], 10) + offset);
+                if (m) k.text = m[1] + "-" + indexText(moved(indexValue(m[2])));
             }
         });
     }
@@ -301,7 +359,8 @@ const Model = (() => {
         isLeaf, isIdNode, isEmptyLeaf, isTextLeaf, tokenOf, contentChildren,
         isAncestor, walk, leaves, words, splitLemma, joinLemma, setLemmaSep,
         splitIndex, coreLabel, baseCat, dashTags, withIndex,
-        getIndex, removeIndex, setIndex, maxIndex, shiftIndices,
+        getIndex, removeIndex, setIndex, maxIndex, maxZeros, shiftIndices, malformedIndices,
+        indexValue, indexText,
         precedes, detach, insertAt, insertBefore, insertAfter, appendChild,
         wrap, unwrap, toBrackets,
     };
