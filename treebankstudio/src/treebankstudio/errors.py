@@ -40,6 +40,38 @@ def whole_number(text: str) -> int | None:
     return int(text) if text.isdecimal() and len(text) <= 18 else None
 
 
+def index_value(text: str) -> int | None:
+    """The value of a coindex as written after '-' or '=', for comparing:
+    two nodes are coindexed when their values are equal. Two series exist,
+    sometimes in one tree: 1, 2, 3, ... (no leading zero) are 1, 2, 3; and
+    0, 00, 000, ... (k zeros) are 0, -100, -1000, ... (-10**k for k >= 2),
+    so that 0 and 00 stay apart, as CorpusSearch compares them as strings.
+    Anything else with a leading zero ('001', '07') is malformed: None, as
+    is anything that is not a whole number (whole_number), up to 18 digits.
+    Digits of other scripts count as the same digits."""
+    if whole_number(text) is None:
+        return None
+    digits = "".join(str(int(c)) for c in text)
+    if digits[0] != "0":
+        return int(digits)
+    if digits.strip("0"):
+        return None
+    return 0 if len(digits) == 1 else -10 ** len(digits)
+
+
+def index_text(value: int) -> str:
+    """The index as written, from index_value: 1 -> '1', 0 -> '0', -100 -> '00'."""
+    if value >= 0:
+        return str(value)
+    return "0" * (len(str(-value)) - 1)
+
+
+def malformed_index(text: str) -> bool:
+    """A whole number written with a leading zero that is not all zeros
+    ('001', '07'): neither series of index_value."""
+    return whole_number(text) is not None and index_value(text) is None
+
+
 BOM = "\ufeff"         # the byte order mark some Windows programs put first in a UTF-8 file
 
 

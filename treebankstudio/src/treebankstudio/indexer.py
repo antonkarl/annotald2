@@ -60,14 +60,15 @@ import duckdb
 import pyarrow as pa
 
 from . import psd
-from .errors import whole_number
+from .errors import index_value, malformed_index, whole_number
 from .manifest import Manifest
 from .metadata import MetadataSources
 
-SCHEMA_VERSION = 9     # 7: idx_label_cs, idx_leaf_cs; 8: wbefore, wcount, wpos,
+SCHEMA_VERSION = 10    # 7: idx_label_cs, idx_leaf_cs; 8: wbefore, wcount, wpos,
                        # tokens, textwords (string relations);
                        # 9: trees.position (place in the file, every tree
-                       # counted)
+                       # counted); 10: idx_*_cs are index values (0 and 00
+                       # apart; errors.index_value), malformed ones NULL
 
 # --- What is a word ----------------------------------------------------------
 
@@ -159,9 +160,17 @@ LABEL_DEX = re.compile(r"[-=](\d+)$")
 
 def cs_index(s: str) -> int | None:
     """CorpusSearch's index of a label (Node.getLabelDex): the digits after
-    the last '-' or '='. ``NP-SBJ-1`` -> 1, ``IP-MAT=4`` (gapping) -> 4."""
+    the last '-' or '=', as a value (errors.index_value). ``NP-SBJ-1`` -> 1,
+    ``IP-MAT=4`` (gapping) -> 4, ``IP-0`` -> 0, ``IP-00`` -> -100;
+    ``IP-001`` (malformed) -> None."""
     m = LABEL_DEX.search(s)
-    return whole_number(m.group(1)) if m else None
+    return index_value(m.group(1)) if m else None
+
+
+def bad_index(s: str) -> bool:
+    """Does the label or word end in a malformed index ('-001', '=07')?"""
+    m = LABEL_DEX.search(s)
+    return m is not None and malformed_index(m.group(1))
 
 
 def trace_index(word: str) -> int | None:
@@ -216,6 +225,8 @@ class Checks:
                                 "(CorpusSearch's $ROOT search sees only the first)",
         "empty_node": "nodes with no children, e.g. '(, )'",
         "unlabeled_node": "unlabeled nodes inside a tree",
+        "malformed_index": "indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ... (e.g. -001); "
+                           "read as no index",
         "skipped_trees": "trees left out because their root is a skip_root_labels label (e.g. CODE)",
         "info_missing": "texts without an info page",
         "table_missing": "texts without a row in a metadata table",
@@ -346,6 +357,8 @@ def build_index(manifest: Manifest, out: Path, progress=True, more_labels=(), pl
                         checks.add("unlabeled_node", where)
                 if len(node) == 1:
                     checks.add("empty_node", f"{where} ({node[0] or 'unlabeled'})")
+                if bad_index(node[0]) and node[0] != manifest.id_label:
+                    checks.add("malformed_index", f"{where} ({node[0]})")
                 row = [pre, None, parent_pre, rank, len(node) - 1, depth,
                        labels(label), idx_label, None, None, None,
                        len(words), None, ".".join(map(str, pos)),
@@ -384,6 +397,8 @@ def build_index(manifest: Manifest, out: Path, progress=True, more_labels=(), pl
                             row[10] = lemmas_i(lemma) if lemma is not None else None
                             row[8] = strip_index(child)[1]  # '-n' on the leaf as written (2015: never a lemma)
                             row[20] = trace_index(word)
+                            if word.startswith("*") and bad_index(word):
+                                checks.add("malformed_index", f"{where} ({word})")
                             row[23] = wn[0] if is_word else None      # wpos
                         words.append(word)
                         if not ign:

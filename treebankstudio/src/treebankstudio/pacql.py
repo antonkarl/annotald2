@@ -153,7 +153,7 @@ import re
 from dataclasses import dataclass, field
 from itertools import product
 
-from .errors import whole_number
+from .errors import index_value, whole_number
 from .treeid import COLUMNS as TREE_COLUMNS, TreePattern
 
 BINARY = {"idoms", "idomsfirst", "idomslast", "idomsonly", "idomsnumber", "idomsmod", "doms",
@@ -349,7 +349,11 @@ def empty_category_regex(spec: str) -> str:
             raise PacqlError(f"idomsempty: empty alternative in {spec!r}")
         alt = starred(alt)
         # the index may follow '-' or '=' (gapping, '*=1'), as CorpusSearch reads it
-        alts.append(re.escape(alt) if re.search(r"[-=]\d+$", alt) else re.escape(alt) + r"(?:[-=]\d+)?")
+        m = re.search(r"([-=]?)[-=](\d+)$", alt)
+        if m and (m.group(1) or index_value(m.group(2)) is None):
+            raise PacqlError(f"idomsempty: {alt!r} has no index as a corpus writes one: an index is "
+                             "1, 2, 3, ... or 0, 00, 000, ..., never negative, and only 0s may start with 0")
+        alts.append(re.escape(alt) if m else re.escape(alt) + r"(?:[-=]\d+)?")
     rx = "|".join(alts)
     if negated:     # an empty category ('0', or a terminal starting with '*') that is not one of these
         rx = f"(?!(?:{rx})$)(?:0(?:[-=]\\d+)?|\\*.*)"

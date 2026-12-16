@@ -27,7 +27,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from . import pacql, psd
-from .errors import IndexProblem
+from .errors import IndexProblem, index_text
 from .indexer import SCHEMA_VERSION, legacy_text, plain_text, token_spans
 from .pacql import (BINARY, LOWEST, LOWEST_STRING, EXISTS, LOCAL_WORDS, NEAR, STRING, STRING_EXISTS, TREE_ID, near_sides, Dialect, DEFAULT, Expr,
                     PacqlError, Query, bound_names, empty_category_regex, label_pattern, quoted,
@@ -2364,9 +2364,9 @@ class ResultSet:
         cols = "tr.text_no, tr.position, tr.tree_ref, n.pos, w.t"
         joins = ""
         if label:
-            cols += ", l.label, n.idx_label"
+            cols += ", l.label, n.idx_label, n.idx_label_cs"
             joins += " JOIN labels l ON l.label_id = n.label_id"
-        if penn:
+        if penn or label:
             cols += ", tr.penn"
         cur = self.corpus.con.cursor()
         cur.register("_want", want)
@@ -2385,16 +2385,29 @@ class ResultSet:
             t, p, ref, pos, tid = row[:5]
             path = [int(x) for x in pos.split(".")] if pos else []
             item = [texts[t]["file"], p, ref, path]
-            if label:
-                lab, idx = row[5], row[6]
-                item.append(lab if idx is None else f"{lab}-{idx}")
-            if penn:
+            node = None
+
+            def subtree():
                 tree = parsed.get(tid)
                 if tree is None:
                     tree = parsed[tid] = next(psd.parse_trees(row[-1]))
                 node = tree
                 for k in path:
                     node = node[1 + k]
+                return node
+            if label:
+                # the index as written: '-00' is idx_label 0 but idx_label_cs -100;
+                # a malformed one ('-001') has no value, so it is read from the tree
+                lab, idx, value = row[5], row[6], row[7]
+                if idx is None:
+                    item.append(lab)
+                elif value is not None:
+                    item.append(f"{lab}-{index_text(value)}")
+                else:
+                    node = subtree()
+                    item.append(node[0])
+            if penn:
+                node = node or subtree()
                 item.append(psd.to_string(node))
             out.append(item)
         return out

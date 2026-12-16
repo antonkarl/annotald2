@@ -24,12 +24,29 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
 <a href="/docs/treebankstudio-manual">the local Treebank Studio manual</a>.</p>
 
 <ul>
+  <li><a href="#v2.0.0b10">Annotald 2.0.0b10 with Treebank Studio 1.0.0b5</a> (16 December 2026)</li>
   <li><a href="#v2.0.0b9">Annotald 2.0.0b9 with Treebank Studio 1.0.0b4</a> (11 December 2026)</li>
   <li><a href="#v2.0.0b8">Annotald 2.0.0b8 with Treebank Studio 1.0.0b3</a> (10 December 2026)</li>
   <li><a href="#v2.0.0b7">Annotald 2.0.0b7 with Treebank Studio 0.4.5</a> (8 December 2026)</li>
   <li><a href="#v2.0.0b6">Annotald 2.0.0b6 with Treebank Studio 0.4.4</a> (7 December 2026)</li>
   <li><a href="#v2.0.0b5">Annotald 2.0.0b5 with Treebank Studio 0.4.2</a> (1 December 2026)</li>
 </ul>
+
+<h2 id="v2.0.0b10">Annotald 2.0.0b10 with Treebank Studio 1.0.0b5 — 16 December 2026</h2>
+
+<p>The sixth public beta of Annotald 2. The download installs Annotald 2.0.0b10 and Treebank Studio 1.0.0b5.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b10/annotald-tbs-v2.0.0b10.zip"><code>annotald-tbs-v2.0.0b10.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder. Your settings, corpora and search indexes are kept, but the search index of each corpus you have added must be rebuilt once (see below): Treebank Studio offers to do it when it starts, or run <code>tbs corpus reindex all</code>. For a large corpus this takes a while.</p>
+<p><strong>New in Annotald</strong></p>
+<ul>
+  <li><strong>A part of a split word can be split again,</strong> as in Annotald 1.x. The split dialog shows the part without its marks, and the marks stay on the outer ends: splitting <code>zu@</code> after <code>z</code> gives <code>z@ @u@</code>. A word can be split into any number of parts this way, and any two neighbouring parts can be joined again. An <code>@</code> at the very start or end of the word is refused, since there is nothing to split there. The same holds for words split with <code>$</code>, and with lemmas (<code>$ið-hinn</code> gives <code>$i$-hinn $ð-hinn</code>).</li>
+  <li><strong>Two series of indexes.</strong> Some corpora (YCOE, HeliPaD) link clauses with indexes <code>0</code>, <code>00</code>, <code>000</code> beside <code>1</code>, <code>2</code>, <code>3</code>. Annotald now keeps the two series apart: coindexing links within the right series, merging trees shifts each series clear of the other tree's, and saving renumbers each series on its own. A malformed index such as <code>001</code> is refused when typed into a label, shown under its tree, and saved as written.</li>
+</ul>
+<p><strong>New in Treebank Studio 1.0.0b5</strong></p>
+<ul>
+  <li><strong>Indexes <code>0</code>, <code>00</code>, <code>000</code> are kept apart.</strong> They were all read as <code>0</code>, so <code>sameindex</code> could pair clauses that are not linked. A malformed index such as <code>001</code> is reported when a corpus is indexed and taken for no index. Because of this, the search index of each corpus you have added is rebuilt once after the update.</li>
+  <li><strong>Corrections in the documentation:</strong> the <code>either:</code> example on the Reference page now runs as printed.</li>
+</ul>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
 
 <h2 id="v2.0.0b9">Annotald 2.0.0b9 with Treebank Studio 1.0.0b4 — 11 December 2026</h2>
 

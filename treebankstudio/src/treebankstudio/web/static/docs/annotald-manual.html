@@ -17,8 +17,8 @@
 </header>
 <main class="wrap doc manual">
 <h1>Annotald manual</h1>
-<p class="sub">Annotald 2.0.0b9, with Treebank Studio 1.0.0b4</p>
-<p class="manual-links"><a href="/docs/local">Download</a> · <a href="/docs/treebankstudio-manual">Local Treebank Studio manual</a> · <a href="/docs/releases">Release notes</a> · This manual describes the download of <a href="/docs/releases#v2.0.0b9">Annotald 2.0.0b9 with Treebank Studio 1.0.0b4</a>.</p>
+<p class="sub">Annotald 2.0.0b10, with Treebank Studio 1.0.0b5</p>
+<p class="manual-links"><a href="/docs/local">Download</a> · <a href="/docs/treebankstudio-manual">Local Treebank Studio manual</a> · <a href="/docs/releases">Release notes</a> · This manual describes the download of <a href="/docs/releases#v2.0.0b10">Annotald 2.0.0b10 with Treebank Studio 1.0.0b5</a>.</p>
 
 <p>This manual describes everything Annotald does: how it reads and writes your files, the page and every key,
 editing the trees a query finds, checks, and all its settings. To get started, read
@@ -228,8 +228,15 @@ an empty category moves only inside a phrase: wrap it in an <code>XP</code> firs
   </ol>
   Which node was clicked first does not matter. A trace gets its index on its text (<code>*T*-1</code>); an expletive
   subject on its label, <code>(NP-SBJ-1 *exp*)</code>. With one node selected, <kbd>c</kbd> removes its index.</li>
-  <li>When a tree is saved, its coindices are renumbered 1, 2, 3 … in order, as CorpusSearch does
-  (<code>--no-renumber</code> turns this off).</li>
+  <li>A new index is the next after the tree's largest of the 1, 2, 3 series. Trees in YCOE and HeliPaD also have a
+  second series, <code>0</code>, <code>00</code>, <code>000</code> (<code>IP-MAT-0</code> with <code>IPX-MAT=0</code>),
+  for another kind of link; <code>0</code> and <code>00</code> are different indexes. Linking a node to one of those
+  gives it the same index; a new one of that series is typed into the label with <kbd>l</kbd>.</li>
+  <li>When a tree is saved, its coindices are renumbered in the order they first appear, each series on its own:
+  1, 2, 3 … and 0, 00, 000 … (<code>--no-renumber</code> turns this off). Merging trees keeps their indexes apart
+  in the same way.</li>
+  <li>Any other index with a leading zero, such as <code>001</code>, is malformed: it is shown under its tree, kept
+  as it is when saved, and cannot be typed into a label. Treebank Studio reads it as no index.</li>
 </ul>
 
 <h3 id="case">4.6 Case</h3>
@@ -269,8 +276,11 @@ not going into clauses or other noun phrases inside it. Which tags, phrases and 
   <li><strong>Split:</strong> select a word and press <kbd>@</kbd> (<kbd>Shift</kbd>-<kbd>2</kbd>). Type an
   <code>@</code> where it should be split; in a file with lemmas, give each part its lemma. Both parts get the word's
   label. They are marked as the file marks split words, <code>mál$ $inu</code> or <code>zu@ @m</code>
-  (<a href="#split">section 7.2</a>); in the box you always type <code>@</code>.</li>
-  <li><strong>Join:</strong> select the two parts of a split word and press <kbd>@</kbd>. The word gets the place and
+  (<a href="#split">section 7.2</a>); in the box you always type <code>@</code>. A part of a split word can be split
+  again: the box shows it without its marks, which stay on the outer ends, so that splitting <code>zu@</code> after
+  <code>z</code> gives <code>z@ @u@</code>, a word in three parts.</li>
+  <li><strong>Join:</strong> select two neighbouring parts of a split word and press <kbd>@</kbd>; in a word of
+  three or more parts, they become one part (<code>z@ @u@</code> becomes <code>zu@</code>). The word gets the place and
   the label of the first part. In a file with lemmas, the first part's lemma is suggested, and you can change it.
   Joining is refused if the parts are not marked as the file marks split words, if anything stands between them (an
   empty category or a comment too), if the second part has an index, or if it is the only daughter of its phrase,
@@ -447,7 +457,8 @@ the manifest's) says how lemmas are written, and <code>""</code> that there are 
 
 <h3 id="split">7.2 Split words</h3>
 <p>A word split in two by the annotation is marked on both parts: <code>mál$ $inu</code> (IcePaHC) or
-<code>zu@ @m</code> (IPCHG, Yiddish). Annotald reads both marks: it joins the parts in the sentence line, and counts
+<code>zu@ @m</code> (IPCHG, Yiddish). A word in three or more parts has the mark on both sides of each middle part:
+<code>á$ $á$ $fjall</code>. Annotald reads both marks: it joins the parts in the sentence line, and counts
 them as one word. When you split a word, it writes the mark the file's other split words have. A file with no split words
 gets <code>@</code>; in query mode, the mark that most of the files searched have. <code>split_word_marker</code> sets it.
 A <code>$</code> used as a letter, as in some transliterations, is not taken for the mark.</p>

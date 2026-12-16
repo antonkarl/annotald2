@@ -505,10 +505,14 @@ Several groups (each starting with <code>either:</code>) must all hold. Which al
 matched is not shown in the output; to see it, use a coding variable instead
 (<code>intro:that</code>, <code>intro:wh</code>), which is the same search with a column. How <i>or</i> combines with <i>and</i> and <i>not</i>
 is on the <a href="/docs/logic#either">Logical operations</a> page.</p>
-<pre class="query">clause idoms IP-SUB.*
+<pre class="query">define:
+clause CP-REL.*
+
+clause idoms IP-SUB.*
 IP-SUB.* idoms MD.*
 
 either:
+clause idoms C
 C domswords&gt; 0
 
 or:
@@ -647,6 +651,13 @@ IcePaHC 2024.03):</p>
 label) and <code>IP-MAT=.*</code> finds <code>IP-MAT=1</code>; <code>sameindex</code>
 checks that the numbers are the same. <code>IP-SUB sameindex IP-SUB=.*</code> does the
 same for subordinate clauses.</p>
+<p>Some corpora also number indexes <code>0</code>, <code>00</code>, <code>000</code>, beside
+<code>1</code>, <code>2</code>, <code>3</code> in the same tree: HeliPaD, like YCOE, links a clause
+and the clauses that share material with it in this way (<code>IP-MAT-0</code> with
+<code>IPX-MAT=0</code>). <code>0</code> and <code>00</code> are different indexes, as in
+CorpusSearch, so <code>IP.* sameindex IPX.*</code> pairs each clause only with its own
+(353 in HeliPaD 0.9). An index with another leading zero, such as <code>001</code>, is
+taken for none: it is reported when the corpus is indexed.</p>
 
 <h2 id="other-than">Negation with !: relations, labels and words</h2>
 <p>A <code>!</code> means "not" in three places, and where it stands decides what is negated:</p>
