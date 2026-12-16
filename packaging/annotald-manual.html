@@ -313,8 +313,11 @@ not going into clauses or other noun phrases inside it. Which tags, phrases and 
   <li><strong>Split:</strong> select a word and press <kbd>@</kbd> (<kbd>Shift</kbd>-<kbd>2</kbd>). Type an
   <code>@</code> where it should be split; in a file with lemmas, give each part its lemma. Both parts get the word's
   label. They are marked as the file marks split words, <code>mál$ $inu</code> or <code>zu@ @m</code>
-  (<a href="#split">section 7.2</a>); in the box you always type <code>@</code>.</li>
-  <li><strong>Join:</strong> select the two parts of a split word and press <kbd>@</kbd>. The word gets the place and
+  (<a href="#split">section 7.2</a>); in the box you always type <code>@</code>. A part of a split word can be split
+  again: the box shows it without its marks, which stay on the outer ends, so that splitting <code>zu@</code> after
+  <code>z</code> gives <code>z@ @u@</code>, a word in three parts.</li>
+  <li><strong>Join:</strong> select two neighbouring parts of a split word and press <kbd>@</kbd>; in a word of
+  three or more parts, they become one part (<code>z@ @u@</code> becomes <code>zu@</code>). The word gets the place and
   the label of the first part. In a file with lemmas, the first part's lemma is suggested, and you can change it.
   Joining is refused if the parts are not marked as the file marks split words, if anything stands between them (an
   empty category or a comment too), if the second part has an index, or if it is the only daughter of its phrase,
@@ -494,7 +497,8 @@ the manifest's) says how lemmas are written, and <code>""</code> that there are 
 
 <h3 id="split">7.2 Split words</h3>
 <p>A word split in two by the annotation is marked on both parts: <code>mál$ $inu</code> (IcePaHC) or
-<code>zu@ @m</code> (IPCHG, Yiddish). Annotald reads both marks: it joins the parts in the sentence line, and counts
+<code>zu@ @m</code> (IPCHG, Yiddish). A word in three or more parts has the mark on both sides of each middle part:
+<code>á$ $á$ $fjall</code>. Annotald reads both marks: it joins the parts in the sentence line, and counts
 them as one word. When you split a word, it writes the mark the file's other split words have. A file with no split words
 gets <code>@</code>; in query mode, the mark that most of the files searched have. <code>split_word_marker</code> sets it.
 A <code>$</code> used as a letter, as in some transliterations, is not taken for the mark.</p>

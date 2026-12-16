@@ -134,7 +134,10 @@ class StartTest(Base):
         code, out = self.start("--tbs", "tbs", self.psd)
         self.assertEqual(code, 0)
         self.assertNotIn("(off:", out)
-        self.assertIn("nothere.toml (not found: the checks run without it", out)
+        # a Treebank Studio that says how it reads the files (1.0.0b4 on) makes
+        # the punctuation remark unneeded
+        said = "nothere.toml (not found: " + ("not used)" if "Reading: " in out else "the checks run without it")
+        self.assertIn(said, out)
         self.assertIn(f"Checks: {(self.dir / 'checks').resolve()}", out)
 
     def test_broken_manifest_in_a_config_file(self):

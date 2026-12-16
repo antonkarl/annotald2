@@ -136,6 +136,81 @@ DOLLAR_TEST = TEST[:TEST.index("        const msgs")] + r"""
 """ + TEST[TEST.index("    } catch (e)"):]
 
 
+
+# a part of a split word split again, as in 1.x: the dialog shows it without
+# its marks, which stay on the outer ends; any two neighbouring parts join
+AGAIN = """( (IP-MAT (NP-SBJ (PRO er)) (VBD ging) (PP (P zu@) (N @markt)) (. .))
+  (ID A,1))
+"""
+AGAIN_TEST = TEST[:TEST.index("        const msgs")] + r"""
+        const all = () => A2.tokens.map(Model.toBrackets).join("\\n");
+        const leaf = (t) => Model.leaves(A2.tokens[0]).find((n) => n.text === t);
+        const split = (t, typed) => {
+            clearSelection(); select(leaf(t)); splitWord();
+            const d = document.getElementById("dialogBack");
+            const i = d.querySelector("input"), shown = i.value;
+            i.value = typed;
+            d.querySelector(".dialogButtons button").click();
+            return shown;
+        };
+        const press = (x, y) => {
+            clearSelection(); selectNode(leaf(x)); selectNode(leaf(y));
+            document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, keyCode: 50, shiftKey: true }));
+        };
+        const parts = () => Model.leaves(A2.tokens[0]).filter((n) => n.label !== "ID").map((n) => n.text).join(" ");
+        let shown = split("@markt", "mar@kt");
+        ok(shown === "markt" && parts() === "er ging zu@ @mar@ @kt .", "the last part, shown without its @, split again", shown + " | " + parts());
+        shown = split("@mar@", "m@ar");
+        ok(shown === "mar" && parts() === "er ging zu@ @m@ @ar@ @kt .", "a middle part split again: four parts", shown + " | " + parts());
+        shown = split("zu@", "z@u");
+        ok(shown === "zu" && parts() === "er ging z@ @u@ @m@ @ar@ @kt .", "the first part split again: five parts", shown + " | " + parts());
+        ok(sentenceText(A2.tokens[0]) === "er ging zumarkt.", "the sentence has the word whole", sentenceText(A2.tokens[0]));
+        const s5 = all();
+        clearSelection(); select(leaf("@ar@")); splitWord();
+        const d = document.getElementById("dialogBack");
+        d.querySelector("input").value = "a@r@";
+        d.querySelector(".dialogButtons button").click();
+        ok(all() === s5, "two @ at once are refused", all());
+        if (A2.dialogOpen) d.querySelectorAll(".dialogButtons button")[1].click();
+        for (const typed of ["@ar", "ar@"]) {
+            clearSelection(); select(leaf("@ar@")); splitWord();
+            const e = document.getElementById("dialogBack");
+            e.querySelector("input").value = typed;
+            e.querySelector(".dialogButtons button").click();
+            ok(all() === s5, "an @ at the edge of the part is refused: " + typed, all());
+            if (A2.dialogOpen) e.querySelectorAll(".dialogButtons button")[1].click();
+        }
+        press("@m@", "@ar@");
+        ok(parts() === "er ging z@ @u@ @mar@ @kt .", "two middle parts joined", parts());
+        press("@mar@", "@kt");
+        ok(parts() === "er ging z@ @u@ @markt .", "a middle part and the last joined", parts());
+        press("z@", "@u@");
+        ok(parts() === "er ging zu@ @markt .", "the first part and a middle one joined", parts());
+        press("zu@", "@markt");
+        ok(parts() === "er ging zumarkt .", "the last two parts make the word", parts());
+        ok(sentenceText(A2.tokens[0]) === "er ging zumarkt.", "the sentence is the same", sentenceText(A2.tokens[0]));
+        for (let k = 0; k < 4; k++) undo();
+        ok(all() === s5, "undo the joins", all());
+        await save();
+""" + TEST[TEST.index("    } catch (e)"):]
+
+AGAIN_DOLLAR = """( (IP-MAT (NP-SBJ (N-N hús$-hús) (D-N $ið-hinn)) (VBDI brann-brenna))
+  (ID X,.1))
+"""
+AGAIN_DOLLAR_TEST = TEST[:TEST.index("        const msgs")] + r"""
+        const leaf = (t) => Model.leaves(A2.tokens[0]).find((n) => n.text === t);
+        clearSelection(); select(leaf("$ið-hinn")); splitWord();
+        const d = document.getElementById("dialogBack");
+        const [word, a, b] = d.querySelectorAll("input");
+        ok(word.value === "ið" && a.value === "hinn" && b.value === "hinn", "shown without its $ and its lemma, the lemma offered for both", word.value + " " + a.value + " " + b.value);
+        word.value = "i@ð";
+        d.querySelector(".dialogButtons button").click();
+        ok(leaf("$i$-hinn") && leaf("$ð-hinn"), "the second part split again, with the file's $", Model.toBrackets(A2.tokens[0]));
+        ok(sentenceText(A2.tokens[0]) === "húsið brann", "the sentence has the word whole", sentenceText(A2.tokens[0]));
+        await save();
+""" + TEST[TEST.index("    } catch (e)"):]
+
+
 def run(src, test, name, port, good):
     tmp = Path(tempfile.mkdtemp())
     f = tmp / name
@@ -162,6 +237,8 @@ def run(src, test, name, port, good):
 
 def main():
     lines = run(SRC, TEST, "1300_x.ver0_8.txt", "8521", ["(IP-SUB-o ", "(VBPI^3^SG gat=gên)", "(P zu@=ze) (P @m=der)"])
+    lines += run(AGAIN, AGAIN_TEST, "again.psd", "8523", ["(P z@) (P @u@) (N @m@) (N @ar@) (N @kt)"])
+    lines += run(AGAIN_DOLLAR, AGAIN_DOLLAR_TEST, "again2.psd", "8524", ["(N-N hús$-hús) (D-N $i$-hinn) (D-N $ð-hinn)"])
     lines += run(DOLLAR, DOLLAR_TEST, "x.psd", "8522", ["(N-A hús$-hús) (N-A $ið-hinn)", "(N-A málið-máll)", "(P innan$-inn) (NP (N-D $húss-hús))", "(N-N bókin)"])
     print("\n".join(lines))
     fails = sum(x.startswith("FAIL") for x in lines)

@@ -1208,7 +1208,14 @@ function splitWord() {
     if (n && A2.end) return joinWord();
     if (!n || !Model.isTextLeaf(n)) return refuse("Select one word to split, or the two parts of a split word to join.");
     const lem = Model.splitLemma(n.text);
-    const word = lem ? lem.word : n.text;
+    const mark = splitMarker(Model.tokenOf(n)); // the @ typed only says where
+    // A part of a word split before (zu@, @m, @u@) is split again without its
+    // marks, which go back on the outer ends: zu@ -> z@ @u@
+    let word = lem ? lem.word : n.text;
+    const pre = word.length > 1 && word.startsWith(mark) ? mark : "";
+    if (pre) word = word.slice(1);
+    const post = word.length > 1 && word.endsWith(mark) ? mark : "";
+    if (post) word = word.slice(0, -1);
     const field = (value) => {
         const i = document.createElement("input");
         i.type = "text";
@@ -1242,10 +1249,9 @@ function splitWord() {
                 return false;
             }
             let first = null;
-            const mark = splitMarker(Model.tokenOf(n)); // the @ typed only says where
             change([n], () => {
-                first = Model.node(n.label, [], lem ? Model.joinLemma(left + mark, a) : left + mark);
-                const second = Model.node(n.label, [], lem ? Model.joinLemma(mark + right, b) : mark + right);
+                first = Model.node(n.label, [], lem ? Model.joinLemma(pre + left + mark, a) : pre + left + mark);
+                const second = Model.node(n.label, [], lem ? Model.joinLemma(mark + right + post, b) : mark + right + post);
                 Model.insertBefore(n, first);
                 Model.insertBefore(n, second);
                 Model.detach(n);

@@ -27,8 +27,12 @@ the node and keeps its daughters.
 - **Split:** select a word and press `@`. Type an `@` where it should be
   split; in a file with lemmas, give each part its lemma. The parts are marked
   as in the rest of the file, `mál$ $inu` or `zu@ @m` (see
-  [file format](file-format.md)).
-- **Join:** select the two parts of a split word and press `@` again. The
+  [file format](file-format.md)). A part of a split word can be split again:
+  the dialog shows it without its marks, which stay on the outer ends, so
+  that `zu@` split after `z` gives `z@ @u@`, a word in three parts.
+- **Join:** select two neighbouring parts of a split word and press `@`
+  again; in a word of three or more parts they become one part (`z@ @u@`
+  becomes `zu@`). The
   word gets the place and the label of the first part. In a file with lemmas,
   the first part's lemma is suggested, and you can change it.
 

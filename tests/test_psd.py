@@ -51,6 +51,10 @@ class WordCountTest(unittest.TestCase):
             ("( (CODE (CODE <heading>) (NP (N-N Þjónusta-þjónusta))))", 0),
             # markup is not a split
             ("( (IP (N fjár>) (NS-N <dash/>skipti-skipti)))", 2),
+            # a word in three or four parts is still one word, with lemmas or not
+            ("( (IP (P á$-á) (RP $á$-á) (N-A $fjall-fjall) (VBD fór-fara)))", 2),
+            ("( (IP (P zu@) (N @m@) (N @ar@) (N @kt) (VBD ging)))", 2),
+            ("( (IP (P z@=ze) (D @u@=der) (N @m=der)))", 1),
         ]
         for src, want in cases:
             self.assertEqual(word_count(parse(src)), want, src)
