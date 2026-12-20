@@ -32,11 +32,13 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import os
+import pickle
 import queue
 import shutil
 import signal
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -150,6 +152,7 @@ def _worker_main(conn, settings: dict, control):
     if settings.get("start_heavy"):     # started for the heavy lane
         go_heavy()
     threading.Thread(target=listen, daemon=True, name="control").start()
+    lookups = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lookup")      # starts threads when used
     conn.send(("ready",))       # started: the pool starts a query's clock after this
 
     while True:
@@ -169,6 +172,17 @@ def _worker_main(conn, settings: dict, control):
                            on_progress=lambda p: conn.send(("progress", p)))
                 # the rows travel as a few arrays (engine.Results), not as objects
                 conn.send(("ok", rs.query, rs.plans, rs.results, rs.sql))
+            elif kind == "show":                      # something of a query's results
+                from .display import show
+                path, what, packed, results, legacy, args = payload
+                query, plans = pickle.loads(packed)
+                try:
+                    conn.send(("ok", show(open_corpus(path), what, query, plans, results, legacy, args, lookups)))
+                except ValueError as e:
+                    conn.send(("bad", str(e)))
+            elif kind == "read":                      # how a query is read, while it is typed
+                from ..reading import read_query
+                conn.send(("ok", read_query(*payload)))
             elif kind == "sleep":                     # for tests
                 time.sleep(payload)
                 conn.send(("ok",))

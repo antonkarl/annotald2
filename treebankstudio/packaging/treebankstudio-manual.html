@@ -476,8 +476,14 @@ use the corpus.</p>
   <tr><td><code>--replace</code></td><td>If a corpus already has this id, replace it without asking. Without it,
   import asks (naming both corpora and their versions), and in a script it stops.</td></tr>
   <tr><td><code>--to FOLDER</code></td><td>Unpack it there instead: an empty folder, or a new one.</td></tr>
+  <tr><td><code>--large</code></td><td>Do not ask about the size (below).</td></tr>
   <tr><td><code>-q</code></td><td>No progress while indexing.</td></tr>
 </table>
+<p><strong>The size.</strong> A <code>.corpus</code> file is compressed. Before unpacking, import compares the size of
+its contents with the free space on the disk, and stops if there is not enough. It asks whether to go on if there may
+not be enough for the index as well, or if the contents are unusually large for a corpus (over 2 GB, or more than 50
+times the size of the file). In that case, import it only if you know where it comes from. In a script, where there is
+no one to ask, it stops unless you give <code>--large</code>.</p>
 <p><strong>A file that is refused</strong> leaves nothing behind:</p>
 <ul>
   <li>"made by a newer Treebank Studio …: update Treebank Studio": the file uses a package format this version does
@@ -810,6 +816,7 @@ reading settings ([format]) kept, ...".</p>
 <tr><td><code>--id ID</code></td><td>another id for it (default: the one in the package)</td></tr>
 <tr><td><code>--replace</code></td><td>if a corpus has this id, replace it (without asking)</td></tr>
 <tr><td><code>--to FOLDER</code></td><td>where to put its files (default: corpora/ID in Treebank Studio&#x27;s data folder)</td></tr>
+<tr><td><code>--large</code></td><td>do not ask if it is unusually large unpacked, or the disk may be too small for its index</td></tr>
 <tr><td><code>-q, --quiet</code></td><td>no progress while indexing</td></tr>
 </table>
 <h3 id="opt-info"><code>tbs info</code></h3>

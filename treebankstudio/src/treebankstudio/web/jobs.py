@@ -73,7 +73,9 @@ class Job:
     restarted: bool = False     # stopped in the quick lane and run again in the heavy lane
     overtime: bool = False      # a large query going on in the quick lane
     base: str | None = None     # local server: the folder 'define: FILE' is read from
-    notice: str | None = None   # server.query_notice, worked out once when done
+    notice: str | None = None   # display.query_notice, worked out once when done
+    packed: bytes | None = None         # display.packed, for the processes that show results
+    not_shown: set = field(default_factory=set)     # what took too long to show
     # the corpus as it was when the job was submitted: on a local server an
     # index may be rebuilt and swapped in meanwhile,
     # and the job's results belong to the index it ran on

@@ -547,17 +547,20 @@ class Corpus:
             define_files=None) -> "ResultSet":
         """Run a query. ``timeout`` (seconds) and ``cancel`` (set it from
         another thread) stop it with QueryCancelled; ``on_progress`` gets 0-100;
-        ``define_files``: see pacql.parse."""
+        ``define_files``: see pacql.parse. A query that runs out of memory in
+        one piece is run again slice by slice, which needs much less; if that
+        is not enough either: duckdb.OutOfMemoryException."""
         q = query if isinstance(query, Query) else self.parse(query, dialect, define_files)
         sql, plans = compile_query(self, q, dialect, combined=self.COMBINED)
         tables = []
         # bounded inside the query, before anything is fetched
         limited = sql and sql + (f"\nLIMIT {int(max_results) + 1}" if max_results else "")
+        start = time.monotonic()
         if sql and on_progress:
             # most queries take well under a second: run them in one piece
             # (slicing costs 10-50%); only a query still running after
-            # FIRST_TRY seconds is restarted slice by slice, with progress
-            start = time.monotonic()
+            # FIRST_TRY seconds is restarted slice by slice, with progress;
+            # so is one that runs out of memory before that
             first = min(timeout, self.FIRST_TRY) if timeout else self.FIRST_TRY
             try:
                 if not first:                       # FIRST_TRY = 0: always slice
@@ -569,8 +572,13 @@ class Corpus:
                 if timeout and timeout <= self.FIRST_TRY:
                     raise QueryCancelled(f"query stopped after {timeout} s") from None
                 tables = self._run_sliced(q, dialect, timeout, on_progress, cancel, max_results, start)
+            except duckdb.OutOfMemoryException:
+                tables = self._run_sliced(q, dialect, timeout, on_progress, cancel, max_results, start)
         elif sql:
-            tables = [self._run_sql(limited, timeout, None, cancel)]
+            try:
+                tables = [self._run_sql(limited, timeout, None, cancel)]
+            except duckdb.OutOfMemoryException:
+                tables = self._run_sliced(q, dialect, timeout, None, cancel, max_results, start)
         if max_results and sum(t.num_rows for t in tables) > max_results:
             raise TooManyResults(max_results)
         results = Results.from_arrow(pa.concat_tables(tables)) if tables else Results()
@@ -591,6 +599,7 @@ class Corpus:
     COMBINED = True     # all coding combinations in one SQL (compile_combined)
     FIRST_TRY = 1.0     # seconds before a query is restarted slice by slice
     STEP = 0.7      # seconds per step of a sliced run
+    RETRY_STEP = 2.0    # a step that runs out of memory within this many seconds is tried again, smaller
 
     def _slices(self) -> list[tuple[int, int, float]]:
         """The trees in SLICES runs of about equal numbers of nodes, as
@@ -613,13 +622,16 @@ class Corpus:
         nodes done (DuckDB's own estimates are too rough for these joins).
         Each slice is a range of whole trees and results are ordered by tree,
         so the rows are the same as from a single run. A query whose first
-        slice is fast runs the rest in one go. ``started``: when the timeout
-        began (the first, unsliced try)."""
+        slice is fast runs the rest in one go. A step of several slices that
+        soon runs out of memory (RETRY_STEP) is tried again with half as
+        many, and no later step is longer than that. ``started``: when the timeout began (the
+        first, unsliced try)."""
         sql, _ = compile_query(self, q, dialect, ranged=True, combined=self.COMBINED)
         slices = self._slices()
         start, tables, rows, i = time.monotonic(), [], 0, 0      # rows: how many so far
         started = started or start
         steps = []          # seconds per step
+        most = len(slices)  # slices per step; fewer once a step ran out of memory
         while i < len(slices):
             last = i
             if i:
@@ -640,6 +652,7 @@ class Corpus:
                     while (last + 1 < len(slices)
                            and overhead + (slices[last][2] - done) * work < target):
                         last += 1
+                last = min(last, i + most - 1)
             left = None
             if timeout:
                 left = timeout - (time.monotonic() - started)
@@ -658,9 +671,18 @@ class Corpus:
                 if "stopped after" in str(e):
                     raise QueryCancelled(f"query stopped after {timeout} s") from None
                 raise
+            except duckdb.OutOfMemoryException:
+                # only a quick failure: a slow one has filled the disk it may
+                # use, and doing that again for every halving held a worker
+                # for minutes (a broad precedes chain: 47 s -> 244 s)
+                if last == i or time.monotonic() - t0 > self.RETRY_STEP:
+                    raise
+                most = (last - i + 1) // 2
+                continue
             if max_results and rows > max_results:
                 break
-            on_progress(100.0 * slices[last][2])
+            if on_progress:
+                on_progress(100.0 * slices[last][2])
             i = last + 1
         return tables
 

@@ -53,7 +53,7 @@ class LocalSession:
         self.last_activity = time.time()
 
     def valid(self, token: str | None) -> bool:
-        return bool(token) and hmac.compare_digest(token, self.token)
+        return bool(token) and hmac.compare_digest(token.encode("utf-8", "surrogatepass"), self.token.encode())
 
     def stop(self, why: str = "asked"):
         with self.lock:

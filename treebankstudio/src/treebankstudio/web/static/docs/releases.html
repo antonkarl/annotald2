@@ -24,6 +24,7 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
 <a href="/docs/treebankstudio-manual">the local Treebank Studio manual</a>.</p>
 
 <ul>
+  <li><a href="#v2.0.0b11">Annotald 2.0.0b11 with Treebank Studio 1.0.0b6</a> (20 December 2026)</li>
   <li><a href="#v2.0.0b10">Annotald 2.0.0b10 with Treebank Studio 1.0.0b5</a> (16 December 2026)</li>
   <li><a href="#v2.0.0b9">Annotald 2.0.0b9 with Treebank Studio 1.0.0b4</a> (11 December 2026)</li>
   <li><a href="#v2.0.0b8">Annotald 2.0.0b8 with Treebank Studio 1.0.0b3</a> (10 December 2026)</li>
@@ -31,6 +32,18 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
   <li><a href="#v2.0.0b6">Annotald 2.0.0b6 with Treebank Studio 0.4.4</a> (7 December 2026)</li>
   <li><a href="#v2.0.0b5">Annotald 2.0.0b5 with Treebank Studio 0.4.2</a> (1 December 2026)</li>
 </ul>
+
+<h2 id="v2.0.0b11">Annotald 2.0.0b11 with Treebank Studio 1.0.0b6 — 20 December 2026</h2>
+
+<p>The seventh public beta of Annotald 2. The download installs Annotald 2.0.0b11 and Treebank Studio 1.0.0b6. Annotald itself is unchanged since 2.0.0b10; this release brings a new Treebank Studio.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b11/annotald-tbs-v2.0.0b11.zip"><code>annotald-tbs-v2.0.0b11.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder. Your settings, corpora and search indexes are kept. If you update from 2.0.0b9 or earlier, the search index of each corpus you have added must be rebuilt once: Treebank Studio offers to do it when it starts, or run <code>tbs corpus reindex all</code>.</p>
+<p><strong>New in Treebank Studio 1.0.0b6</strong></p>
+<ul>
+  <li><strong>Fewer searches run out of memory.</strong> A large query, such as one with many coding variables, could stop with a message that it needed too much memory, even on a small corpus. Such a query is now tried again in smaller parts. Very broad queries can still be too large.</li>
+  <li><strong>Importing a corpus checks its size first.</strong> <code>tbs corpus import</code> compares the unpacked size of a <code>.corpus</code> file with the free space on your disk before it unpacks anything. It stops if there is not enough room, and asks whether to go on if the corpus is unusually large or its search index may not fit. In a script, where there is no one to ask, add <code>--large</code> to import such a corpus.</li>
+  <li><strong>One tested version of the search engine.</strong> Treebank Studio now installs exactly the version of DuckDB it was tested with (2.0.1). Before, a new installation could get a newer one.</li>
+</ul>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
 
 <h2 id="v2.0.0b10">Annotald 2.0.0b10 with Treebank Studio 1.0.0b5 — 16 December 2026</h2>
 

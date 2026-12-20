@@ -30,6 +30,7 @@ import stat
 import sys
 import tomllib
 import zipfile
+import zlib
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -266,6 +267,56 @@ def export(m, dest: Path) -> dict:
 
 # -- import ----------------------------------------------------------------------------------
 
+# What is asked about before unpacking. Parsed text compresses 3-6 times, and
+# the largest corpora known have under 100 MB of files; a damaged or malicious
+# zip can expand thousands of times.
+LARGE = 2 * 10**9           # bytes unpacked
+DENSE, DENSE_FROM = 50, 100 * 10**6     # this many times the package's size, from this many bytes
+INDEX_TIMES = 3             # the index is 2-4 times the size of the files
+MAX_INFO = 50 * 10**6       # bytes of package.json
+
+
+def size_text(n: int) -> str:
+    return f"{n / 1e9:,.1f} GB" if n >= 1e9 else f"{max(1, round(n / 1e6)):,} MB"
+
+
+def check_size(path: Path, folder: Path, confirm=None, large: bool = False) -> None:
+    """Before unpacking: whether there is room for a package in ``folder``
+    (which need not exist yet), and whether it is of a usual size. No room
+    for its files: PackageError. Unusually large, or little room for the
+    index: confirm(question) decides, or ``large`` (do not ask); with
+    neither, PackageError. A zip cannot unpack to more than the sizes it
+    states: reading stops there."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            size = sum(i.file_size for i in z.infolist())
+    except (zipfile.BadZipFile, OSError) as e:
+        raise PackageError(f"{path} is not a corpus package ({e})") from None
+    packed = max(1, path.stat().st_size)
+    there = folder
+    while not there.exists() and there != there.parent:
+        there = there.parent
+    free = shutil.disk_usage(there).free
+    if size >= free:
+        raise PackageError(f"not enough room: unpacked, {path.name} takes {size_text(size)}, and {there} has "
+                           f"{size_text(free)} free. Nothing was imported. Make room, or choose a folder on "
+                           "another disk with --to")
+    if large:
+        return
+    if size > LARGE or (size > DENSE_FROM and size > DENSE * packed):
+        why = (f"{path.name} is {size_text(packed)}, but takes {size_text(size)} unpacked, which is unusual for a "
+               "corpus. If you do not know where it comes from, do not import it.")
+    elif size * (1 + INDEX_TIMES) > free:
+        why = (f"unpacked, {path.name} takes {size_text(size)}, and its index about {size_text(INDEX_TIMES * size)} "
+               f"more; {there} has {size_text(free)} free, so there may not be enough room.")
+    else:
+        return
+    if confirm is None:
+        raise PackageError(f"{why} Nothing was imported; to import it anyway: --large")
+    if not confirm(f"{why} Import it anyway?"):
+        raise PackageError("Nothing was imported.")
+
+
 def _safe(name: str) -> bool:
     p = PurePosixPath(name)
     return (bool(name) and "\\" not in name and not p.is_absolute() and ".." not in p.parts
@@ -281,6 +332,8 @@ def read_info(path: Path) -> dict:
         raise PackageError(f"{path} is not a corpus package ({e})") from None
     with z:
         try:
+            if z.getinfo(INFO).file_size > MAX_INFO:
+                raise PackageError(f"{path}: its {INFO} is too large to be one")
             info = json.loads(z.read(INFO))
         except KeyError:
             raise PackageError(f"{path} is not a corpus package (no {INFO} in it)") from None
@@ -329,10 +382,14 @@ def unpack(path: Path, into: Path) -> dict:
             target = into / i.filename
             target.parent.mkdir(parents=True, exist_ok=True)
             h = hashlib.sha256()
-            with z.open(i) as src, open(target, "wb") as dst:
-                for block in iter(lambda: src.read(1 << 20), b""):
-                    h.update(block)
-                    dst.write(block)
+            try:
+                with z.open(i) as src, open(target, "wb") as dst:
+                    for block in iter(lambda: src.read(1 << 20), b""):
+                        h.update(block)
+                        dst.write(block)
+            except (zipfile.BadZipFile, zlib.error) as e:
+                raise PackageError(f"{path}: {i.filename} cannot be unpacked ({e}): the file is damaged; "
+                                   "get it again") from None
             if h.hexdigest() != want[i.filename]:
                 raise PackageError(f"{path}: {i.filename} is not as it was packed (its checksum "
                                    "differs): the file is damaged; get it again")

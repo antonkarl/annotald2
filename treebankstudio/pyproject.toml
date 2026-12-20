@@ -1,6 +1,6 @@
 [project]
 name = "treebankstudio"
-version = "1.0.0b5"
+version = "1.0.0b6"
 description = "Fast search for Penn-style parsed historical corpora (PaCQL)"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -8,7 +8,9 @@ license-files = ["LICENSE", "src/treebankstudio/web/static/fonts/Junicode-OFL.tx
 requires-python = ">=3.11"
 authors = [{ name = "Anton Karl Ingason" }]
 dependencies = [
-    "duckdb>=2.0.0",
+    # exactly the version the tests ran on: query plans, and so the memory a
+    # query needs, differ between DuckDB's patch releases
+    "duckdb==2.0.1",
     "pyarrow>=26.0.1",
     "starlette>=1.10.0",
     "uvicorn>=0.54.0",

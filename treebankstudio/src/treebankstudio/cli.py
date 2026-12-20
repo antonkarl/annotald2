@@ -586,7 +586,8 @@ def _serve(args):
                      net_heavy=args.net_heavy,
                      log_dir=Path(args.log_dir) if args.log_dir else None,
                      stats_key=os.environ.get("TBS_STATS_KEY") or None,
-                     trust_proxy=args.behind_proxy, drafts=args.drafts)
+                     trust_proxy=args.behind_proxy, drafts=args.drafts,
+                     display_workers=args.display_workers)
     if not app.state.corpora:
         sys.exit(f"no indexes in {args.index_dir}; build one with 'tbs index <manifest>'")
     url = f"http://{args.host}:{args.port}/"
@@ -825,7 +826,7 @@ def _corpus(args):
             from . import package
             cid, info, pkg = local.import_package(args.file, corpus_id=args.id, replace=args.replace,
                                                   confirm=_ask_no if _interactive() else None,
-                                                  to=args.to, quiet=args.quiet)
+                                                  to=args.to, quiet=args.quiet, large=args.large)
             folder = Path(local.registry()[cid]["folder"])
             package.say_info(pkg, folder)
             print(f"{cid}: {info['files']} files, {info['trees']} trees, in {folder}", file=sys.stderr)
@@ -963,6 +964,8 @@ def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
                    help="if a corpus has this id, replace it (without asking)")
     c.add_argument("--to", metavar="FOLDER",
                    help="where to put its files (default: corpora/ID in Treebank Studio's data folder)")
+    c.add_argument("--large", action="store_true",
+                   help="do not ask if it is unusually large unpacked, or the disk may be too small for its index")
     c.add_argument("-q", "--quiet", action="store_true", help="no progress while indexing")
     s.set_defaults(func=_corpus)
 
@@ -1039,6 +1042,9 @@ def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
     s.add_argument("--workers", type=int, default=2, help="query workers in the quick lane")
     s.add_argument("--heavy-workers", type=int, default=1,
                    help="query workers for large queries (0: no heavy lane)")
+    s.add_argument("--display-workers", type=int, default=2,
+                   help="processes that prepare results for display (0: the web process does it, which a "
+                        "very slow pattern can then stop; only for a server of your own)")
     s.add_argument("--timeout", type=_seconds, default=120, help="seconds per query (0: no limit)")
     s.add_argument("--heavy-after", type=float, default=2.0,
                    help="seconds after which a query counts as large and moves to the heavy lane")

@@ -89,6 +89,9 @@ class LineError(ValueError):
         self.pos = pos
 
 
+MAX_DEPTH = 100         # levels of parentheses: Python stops at some hundreds
+
+
 def statements(body: list[tuple[str, int]]) -> list[tuple[str, list[tuple[int, int]]]]:
     """The lines of a logic section as expressions: a line with a '(' not
     yet closed goes on with the next lines until it is (as in Python).
@@ -152,6 +155,7 @@ class _Parser:
         self.s, self.i = text, 0
         self.known, self.later, self.attrs = known, later, attrs
         self.text_used = False
+        self.depth = 0
 
     # -- characters ----------------------------------------------------------
     def ws(self):
@@ -237,10 +241,19 @@ class _Parser:
             parts.append(self.not_())
         return parts[0] if len(parts) == 1 else ("and", parts)
 
+    def deeper(self, part):
+        """What ``part`` reads, one level further in."""
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise _Error(f"more than {MAX_DEPTH} parentheses or 'not' inside one another")
+        e = part()
+        self.depth -= 1
+        return e
+
     def not_(self):
         if self.peek_word() == "not":
             self.word()
-            return ("not", self.not_())
+            return ("not", self.deeper(self.not_))
         return self.comparison()
 
     def comparison(self):
@@ -250,7 +263,7 @@ class _Parser:
         c = self.s[self.i]
         if c == "(":
             self.i += 1
-            e = self.or_()
+            e = self.deeper(self.or_)
             self.ws()
             if self.i >= len(self.s) or self.s[self.i] != ")":
                 raise _Error("a '(' has no matching ')'")

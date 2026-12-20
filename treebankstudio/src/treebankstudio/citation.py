@@ -71,21 +71,21 @@ def apa(c: dict, html: bool = False) -> str:
         authors = ", ".join(names[:-1]) + ", & " + names[-1]
     title = c["title"]
     title = f"<i>{_esc(title)}</i>" if html else title
-    out = f"{_esc(authors) if html else authors} ({c['year']}). {title}"
+    out = f"{_esc(authors) if html else authors} ({_esc(c['year']) if html else c['year']}). {title}"
     if c.get("edition"):
         out += f" ({_esc(c['edition']) if html else c['edition']})"
     out += " [Data set]."
     if c.get("publisher"):
         out += f" {_esc(c['publisher']) if html else c['publisher']}."
     if c.get("url"):
-        out += f" {c['url']}"
+        out += f" {_esc(c['url']) if html else c['url']}"
     if c.get("note"):
         out += f" {_esc(c['note']) if html else c['note']}"
     return out
 
 
-def _esc(s: str) -> str:
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+def _esc(s) -> str:          # a year may be a number
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def bibtex_key(c: dict, corpus_id: str) -> str:
@@ -139,7 +139,7 @@ def paper_apa(p: dict, html: bool = False) -> str:
     e = _esc if html else (lambda x: x)
     i = (lambda x: f"<i>{x}</i>") if html else (lambda x: x)
     pages = p.get("pages", "").replace("--", "-").replace("-", "–")
-    out = f"{e(_authors_apa(p['authors']))} ({p['year']}). {e(p['title'])}."
+    out = f"{e(_authors_apa(p['authors']))} ({e(p['year'])}). {e(p['title'])}."
     if p.get("type") == "article":
         out += f" {i(e(p['journal']))}"
         if p.get("volume"):
@@ -147,7 +147,7 @@ def paper_apa(p: dict, html: bool = False) -> str:
             if p.get("number"):
                 out += f"({e(p['number'])})"
         if pages:
-            out += f", {pages}"
+            out += f", {e(pages)}"
         out += "."
     else:
         out += " In"
@@ -155,14 +155,14 @@ def paper_apa(p: dict, html: bool = False) -> str:
             out += f" {e(_editors_apa(p['editors']))},"
         out += f" {i(e(p['booktitle']))}"
         if pages:
-            out += f" (pp. {pages})"
+            out += f" (pp. {e(pages)})"
         out += "."
         if p.get("publisher"):
             out += f" {e(p['publisher'])}."
     if p.get("doi"):
-        out += f" https://doi.org/{p['doi']}"
+        out += f" https://doi.org/{e(p['doi'])}"
     elif p.get("url"):
-        out += f" {p['url']}"
+        out += f" {e(p['url'])}"
     return out
 
 

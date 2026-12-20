@@ -848,12 +848,14 @@ def _described(entry: dict) -> str:
 
 
 def import_package(path: str | Path, corpus_id: str | None = None, replace: bool = False, confirm=None,
-                   to: str | Path | None = None, quiet: bool = False, out=sys.stderr) -> tuple[str, dict, dict]:
+                   to: str | Path | None = None, quiet: bool = False, out=sys.stderr,
+                   large: bool = False) -> tuple[str, dict, dict]:
     """Install a corpus package (package.py): checked and unpacked into a
     folder of its own (by default corpora/<id> in the data folder), then
     indexed. The folder belongs to Treebank Studio: removing the corpus may
     delete it. An id in use is taken over with replace, or if
-    confirm(question) says yes. Returns (id, index info, package.json)."""
+    confirm(question) says yes; so is a package of an unusual size with large
+    (package.check_size). Returns (id, index info, package.json)."""
     import shutil
 
     from . import package
@@ -880,6 +882,7 @@ def import_package(path: str | Path, corpus_id: str | None = None, replace: bool
         if not (replace or (confirm and confirm(question))):
             raise LocalError(f"a corpus {cid!r} is already there ({_described(old) or old['folder']}); to "
                              "replace it: import again with --replace; or choose another id with --id")
+    package.check_size(path, target.parent, confirm, large)
     target.parent.mkdir(parents=True, exist_ok=True)
     work = target.parent / f".import-{os.getpid()}-{cid}"
     aside = target.parent / f".replaced-{os.getpid()}-{cid}"

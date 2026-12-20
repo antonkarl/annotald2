@@ -51,17 +51,17 @@ from starlette.staticfiles import StaticFiles
 
 from .. import cleanup, indexfiles
 from ..citation import describe as describe_citation
-from ..display import sentence_text, subtree, text_edges, text_tokens, tree_json
-from ..engine import Corpus, query_notes
-from . import docpages, localmode
+from ..display import sentence_text
+from ..engine import Corpus, Results
+from . import display, docpages, localmode
 from ..metadata import DEFAULT_DESCRIPTIONS
-from ..pacql import BINARY, CANONICAL, DEFAULT, EXISTS, NEGATABLE, STRING, UNARY, PacqlError, lemma_relations
+from ..pacql import BINARY, CANONICAL, EXISTS, NEGATABLE, STRING, UNARY, PacqlError
 from ..reading import read_query
-from ..summary import summarize
 from .jobs import JobManager, LimitExceeded
 from .editions import Editions
 from .manuscripts import Manuscripts
 from .stats import UsageLog, is_bot, referrer as stats_referrer, render_html, summarize as summarize_usage
+from .workers import WorkerPool
 
 OWNER_COOKIE = "tbs_owner"
 
@@ -83,10 +83,32 @@ Disallow: /manuscripts/
 STATIC = Path(str(resources.files("treebankstudio") / "web" / "static"))
 EXAMPLES = Path(str(resources.files("treebankstudio") / "examples"))
 MAX_PAGE = 200
+MAX_PLACES = 10_000   # /places on a public server: results per request
+MAX_DOWNLOADS = 20    # TSV downloads at the same time from one network
+TOO_SLOW = ("This took too long and was stopped, probably because a pattern in the query is very slow to "
+            "match. Try a simpler pattern, without repetition inside repetition.")
 CONTEXT = 3           # trees of context on each side of a result
 CLEAN_EVERY = 600     # seconds between looks for leftover temporary files
 REFRESH_EVERY = 2.0   # local server: seconds between looks for new or rebuilt indexes
 BROWSER_KEY = re.compile(r"[0-9a-f]{32}")
+
+
+class CannotShow(Exception):
+    """(HTTP status, message): something of a query's results cannot be shown."""
+
+
+async def json_object(request: Request) -> dict | None:
+    """The request's body, if it is a JSON object."""
+    try:
+        body = await request.json()
+    except (ValueError, RecursionError):          # not JSON, or not UTF-8
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def same(a: str, b: str) -> bool:
+    """Compare secrets: in constant time, also with letters other than a-z."""
+    return hmac.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
 
 
 def network_key(address: str) -> str:
@@ -116,41 +138,6 @@ class RevalidatedStatic(StaticFiles):
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = REVALIDATE["Cache-Control"]
         return response
-
-
-def lemma_notice(query, corpus) -> str | None:
-    """A query that matches lemmas, on a corpus with lemmas in some texts
-    only (IPCHG: 98 of 145): say that the other texts can hardly match.
-    None otherwise."""
-    if corpus is None or not getattr(query, "main", None):
-        return None
-    ops = lemma_relations(query)
-    if not ops or not corpus.has_lemmas:
-        return None
-    with_lemmas, texts = corpus.lemma_texts
-    if with_lemmas >= texts:
-        return None
-    rest = texts - with_lemmas
-    return (f"This query matches lemmas ({', '.join(ops)}), but only {with_lemmas:,} of the {texts:,} "
-            f"texts in this corpus are lemmatized. In the other {rest:,} "
-            f"{'text' if rest == 1 else 'texts'} almost no word has a lemma, so lemma lines "
-            f"hardly ever match there.")
-
-
-def query_notice(query, corpus, legacy: bool = False) -> str:
-    """What the page shows under the query box when a query is done:
-    engine.query_notes (patterns that match nothing, CorpusSearch's '*',
-    names), then the lemma notice. One per line; "" if none."""
-    parts = []
-    if corpus is not None and getattr(query, "main", None) and not legacy:
-        try:
-            parts += query_notes(corpus, query, DEFAULT)
-        except Exception:        # a notice must never break a finished query
-            pass
-    note = lemma_notice(query, corpus)
-    if note:
-        parts.append(note)
-    return "\n".join(parts)
 
 
 DEFAULT_CORPUS = "icepahc-v2024.03"     # what the page shows first (static/app.js, init)
@@ -253,7 +240,8 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
                max_results: int = 1_000_000, per_minute: int = 30, per_client: int = 2,
                net_per_minute: int = 600, net_concurrent: int = 40, net_heavy: int = 3,
                max_queue: int = 200, log_dir: Path | None = None, stats_key: str | None = None,
-               trust_proxy: bool = False, drafts: bool = False, local=None) -> Starlette:
+               trust_proxy: bool = False, drafts: bool = False, local=None, display_workers: int = 0,
+               show_timeout: float = 20.0, read_timeout: float = 2.0) -> Starlette:
     """The web application. Limits and logging matter for a public server:
     see the 'tbs serve' options. With trust_proxy, the client address is taken
     from X-Forwarded-For (only behind a reverse proxy that sets it).
@@ -267,6 +255,11 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
     token on every request, stopping when unused, /api/local/..., and
     indexes added, rebuilt or removed in index_dir while it runs are picked
     up.
+
+    ``display_workers``: processes that prepare what is shown of results, each
+    for at most ``show_timeout`` seconds at a time, and one more that reads
+    queries while they are typed (``read_timeout``): display.py. A public
+    server needs them; 0: all in the web process, for a server of one's own.
 
     ``public``: the ids of the corpora a public server may offer
     (public.py); the others are not loaded. None: every index in index_dir."""
@@ -384,7 +377,7 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
     owner_token = hmac.new(stats_key.encode(), b"owner", "sha256").hexdigest() if stats_key else None
 
     def is_owner(request) -> bool:
-        return bool(owner_token) and hmac.compare_digest(request.cookies.get(OWNER_COOKIE, ""), owner_token)
+        return bool(owner_token) and same(request.cookies.get(OWNER_COOKIE, ""), owner_token)
 
     def log_view(request, path: str):
         visitor = visitor_of(request)
@@ -412,11 +405,14 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
     async def stats_page(request):
         # with a key: anyone who has it; without one: only from this computer
         key = request.query_params.get("key", "")
-        allowed = (hmac.compare_digest(key, stats_key) if stats_key
+        allowed = (same(key, stats_key) if stats_key
                    else client_of(request) in ("127.0.0.1", "::1", "localhost", "testclient"))
         if not allowed or not log_dir:
             return Response("Not found", status_code=404)
-        days = min(366, max(1, int(request.query_params.get("days", 30) or 30)))
+        try:
+            days = min(366, max(1, int(request.query_params.get("days") or 30)))
+        except ValueError:
+            days = 30
         owner = is_owner(request)
         mark = owner_token and request.query_params.get("mark") == "1"
         forget = request.query_params.get("forget") == "1"
@@ -462,10 +458,9 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         """How a query is read (reading.py): the role of each word, for the
         query box, and the query in plain words. Parsing only, no corpus
         access beyond its attribute names; the page asks while the user types."""
-        try:
-            body = await request.json()
-        except Exception:
-            return err("expected a JSON body")
+        body = await json_object(request)
+        if body is None:
+            return err("expected a JSON object")
         query = body.get("query")
         if not isinstance(query, str) or not query.strip():
             return JSONResponse({"empty": True})
@@ -474,22 +469,35 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         c = corpora.get(str(body.get("corpus")))
         attrs = c.text_attributes if c is not None else ()
         key = (c.info.get("text_key") or None) if c is not None else None
+        if read_turns is None:
+            try:
+                return JSONResponse(await run_in_threadpool(read_query, query, attrs, key))
+            except PacqlError as e:
+                return JSONResponse({"error": str(e), "error_line": e.line})
         try:
-            return JSONResponse(await run_in_threadpool(read_query, query, attrs, key))
-        except PacqlError as e:
-            return JSONResponse({"error": str(e), "error_line": e.line})
+            answer = await read_turns.run(network_of(request), ("read", (query, list(attrs), key)))
+        except display.Busy:
+            return err("too many requests; please try again in a minute", 429)
+        if answer[0] == "ok":
+            return JSONResponse(answer[1])
+        if answer[0] == "query_error":
+            return JSONResponse({"error": answer[1], "error_line": answer[2]})
+        return err("this query cannot be read", 503)
 
     async def api_warm(request: Request):
         """The page shows a corpus: have the workers prepare it, so that the
         first query runs at full speed (workers.py, "Warm workers"). Asking
         again, or for a corpus already prepared, does nothing."""
+        body = await json_object(request)
+        if body is None:
+            return err("expected a JSON object")
         try:
-            body = await request.json()
-            jobs.warm(str(body.get("corpus")))
+            cid = str(body.get("corpus"))
+            jobs.warm(cid)
+            if show_turns is not None:
+                show_turns.pool.warm(str(corpora[cid].path))
         except KeyError:
             return err("unknown corpus", 404)
-        except Exception:
-            return err("expected a JSON body")
         return JSONResponse({"ok": True})
 
     async def api_examples(request):
@@ -543,10 +551,9 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         return HTMLResponse(text, headers=REVALIDATE)
 
     async def api_submit(request: Request):
-        try:
-            body = await request.json()
-        except Exception:
-            return err("expected a JSON body")
+        body = await json_object(request)
+        if body is None:
+            return err("expected a JSON object")
         query, corpus = body.get("query"), body.get("corpus")
         if not isinstance(query, str) or not query.strip():
             return err("empty query")
@@ -572,9 +579,9 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
             return err(f"unknown corpus {corpus!r}", 404)
         except ValueError as e:
             return err(str(e))
-        return await answer(job, body.get("wait"), body.get("count"), body.get("anchor_only", 1))
+        return await answer(request, job, body.get("wait"), body.get("count"), body.get("anchor_only", 1))
 
-    async def answer(job, wait, count, anchor_only):
+    async def answer(request, job, wait, count, anchor_only):
         """The status of a job, for submit and status requests alike.
 
         wait=S (at most 1): answer as soon as the job is finished or its
@@ -595,13 +602,17 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         status = job.status()
         if job.state == "done" and job.result is not None:
             if job.notice is None:
-                job.notice = await run_in_threadpool(
-                    query_notice, job.result.query, job.corpus or jobs.corpora.get(job.corpus_id), job.legacy)
+                try:
+                    job.notice = await shown(request, job, "notice")
+                except CannotShow:
+                    job.notice = ""
             if job.notice:
                 status["notice"] = job.notice
         if count and job.state == "done":
-            status["page"] = await run_in_threadpool(
-                results_page, job.result, 0, count, str(anchor_only) != "0")
+            try:
+                status["page"] = await page_of(request, job, 0, count, str(anchor_only) != "0")
+            except CannotShow:
+                pass                # the page asks for /results, which says why
         return JSONResponse(status)
 
     async def api_status(request):
@@ -609,7 +620,7 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         if not job:
             return err("no such job (it may have expired)", 404)
         q = request.query_params
-        return await answer(job, q.get("wait"), q.get("count"), q.get("anchor_only", "1"))
+        return await answer(request, job, q.get("wait"), q.get("count"), q.get("anchor_only", "1"))
 
     async def api_cancel(request):
         job = jobs.cancel(request.path_params["job_id"])
@@ -623,73 +634,67 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
             return None, err(f"job is {job.state}", 409)
         return job, None
 
-    # The three handlers below read from the index and can take a while for a
-    # large result set. They are plain functions, which Starlette runs in a
-    # thread pool, so the server keeps answering everyone else meanwhile
-    # (each call has its own database cursor).
+    # Handlers that only look something up in the index are plain functions,
+    # which Starlette runs in a thread pool, so the server keeps answering
+    # everyone else meanwhile (each call has its own database cursor).
 
     lookups = ThreadPoolExecutor(max_workers=4, thread_name_prefix="lookup")
 
-    def results_page(rs, offset: int, count: int, anchor_only: bool) -> dict:
+    # What is shown of results matches the query's patterns again: never in
+    # this process on a public server (display.py)
+    show_turns = read_turns = None
+    if display_workers:
+        shared = {"oom_score_adj": 200, "temp_root": str(spill_root(index_dir))}
+        show_turns = display.Turns(WorkerPool(display_workers, {
+            **shared, "memory_limit": memory_limit or worker_memory, "max_temp": worker_spill,
+            "warm": [str(c.path) for cid, c in corpora.items() if cid == DEFAULT_CORPUS]}, grace=0.0), show_timeout)
+        read_turns = display.Turns(WorkerPool(1, shared, grace=0.0), read_timeout)
+
+    async def shown(request, job, what, start: int = 0, stop: int | None = None, **args):
+        """display.show of the results from ``start`` to ``stop``. ValueError:
+        a wrong request; CannotShow: not possible, with the status and the
+        message for the visitor."""
+        rs = job.result
+        rows = rs.results
+        if what == "notice":
+            rows = Results()
+        elif start or (stop is not None and stop < len(rows)):
+            rows = rows.select(range(min(start, len(rows)), len(rows) if stop is None else min(stop, len(rows))))
+        if show_turns is None:
+            return await run_in_threadpool(display.show, rs.corpus, what, rs.query, rs.plans, rows, job.legacy, args,
+                                           lookups)
+        if what in job.not_shown:       # it took too long before: not again
+            raise CannotShow(503, TOO_SLOW)
+        if job.packed is None:
+            job.packed = await run_in_threadpool(display.packed, rs.query, rs.plans)
+        try:
+            answer = await show_turns.run(network_of(request), ("show", (
+                str(rs.corpus.path), what, job.packed, rows, job.legacy, args)))
+        except display.Busy:
+            raise CannotShow(429, "Very many requests are coming from your network at the moment; "
+                                  "please try again in a minute.") from None
+        if answer[0] == "ok":
+            return answer[1]
+        if answer[0] == "bad":
+            raise ValueError(answer[1])
+        if answer[0] in ("killed", "memory"):
+            job.not_shown.add(what)
+            raise CannotShow(503, TOO_SLOW)
+        raise CannotShow(500, "These results cannot be shown.")
+
+    async def page_of(request, job, offset: int, count: int, anchor_only: bool) -> dict:
         """One page of results as the interface shows them."""
-        page = rs.results[offset:offset + count]
-        header = rs.header()
-        ids = sorted({r.tree_id for r in page})
-
-        def penn_of():      # penn strings for the page's trees
-            if not ids:
-                return {}
-            cur = rs.corpus.con.cursor()
-            try:
-                return dict(cur.execute(
-                    f"SELECT tree_id, penn FROM trees WHERE tree_id IN ({','.join(map(str, ids))})").fetchall())
-            finally:
-                cur.close()
-
-        # three lookups in the index, at the same time (each has its own
-        # cursor, and the database works outside Python's lock)
-        f_matched = lookups.submit(rs.matched_nodes, page)
-        f_penn = lookups.submit(penn_of)
-        # labels, words and texts of this page only
-        details = rs.details(page, words=True)
-        nodes, trees, _ = details
-        rows = rs.rows(page, details)
-        matched, penn = f_matched.result(), f_penn.result()
-        sep = rs.corpus.info.get("lemma_separator") or None
-        marker = rs.corpus.info.get("split_word_marker") or "$"
-        items = []
-        cid = rs.corpus.info["corpus_id"]
-        for k, r in enumerate(page):
-            text_no, ordinal, ref, _text, _tw, words, mask, position = trees[r.tree_id]
-            lid, pos, _nw, ls, le = nodes[(r.tree_id, r.anchor_pre)][:5]
-            tree = tree_json(penn[r.tree_id], sep)
-            shown = subtree(tree, r.anchor_pre) if anchor_only else tree
-            named = matched.get((r.tree_id, r.anchor_pre), {"": r.anchor_pre})
-            index: list = []
-            tokens = text_tokens(words, mask, (ls, le), marker, index)
-            items.append({
-                "n": offset + k + 1, "tid": r.tree_id,
-                "file": rs.corpus.texts[text_no]["file"], "tree": ordinal, "ref": ref,
-                # the tree's place in the file, counting every tree (also
-                # CODE-only trees a manifest leaves out, which "tree" does not)
-                "position": position,
-                "meta": dict(zip(header[:-1], rows[k][:-1])),
-                "tokens": tokens,
-                # labels at the left edges of matched nodes in the text
-                "edges": text_edges(tree, index, mask, set(named.values()), r.anchor_pre),
-                "anchor": r.anchor_pre,
-                "matched": sorted(set(named.values())),
-                "parse": shown,
-            })
-            if manuscripts.has(cid, ref):
-                items[-1]["ms"] = True
-            ed = editions.link(cid, ref)
+        page = await shown(request, job, "page", offset, offset + count, offset=offset, anchor_only=anchor_only)
+        cid = page["corpus"]
+        for item in page["items"]:
+            if manuscripts.has(cid, item["ref"]):
+                item["ms"] = True
+            ed = editions.link(cid, item["ref"])
             if ed:
-                items[-1]["ed"] = ed
-            if editions.has_text(cid, items[-1]["file"]):
-                items[-1]["about"] = True
-        return {"total": len(rs), "offset": offset, "columns": header[:-1], "items": items,
-                "corpus": rs.corpus.info["corpus_id"]}
+                item["ed"] = ed
+            if editions.has_text(cid, item["file"]):
+                item["about"] = True
+        return {"total": len(job.result), **page}
 
     def api_context(request):
         """The sentences of the trees around one tree, in the same text:
@@ -753,7 +758,7 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         return FileResponse(f, media_type="image/webp",
                             headers={"Cache-Control": "public, max-age=604800"})
 
-    def api_results(request):
+    async def api_results(request):
         job, e = _done(request)
         if e:
             return e
@@ -763,17 +768,19 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         except ValueError:
             return err("offset and count must be numbers")
         anchor_only = request.query_params.get("anchor_only", "1") != "0"
-        page = results_page(job.result, offset, count, anchor_only)
-        return JSONResponse(page)
+        try:
+            return JSONResponse(await page_of(request, job, offset, count, anchor_only))
+        except CannotShow as e:
+            return err(e.args[1], e.args[0])
 
-    def api_places(request):
+    async def api_places(request):
         """Where each result is, and nothing else: file, the tree's position
         in it, its ID, and the path to the matched node: child numbers (0 =
         first child) from the tree's top node as the index reads it, which
         is the outermost bracket without its ID node, or its one remaining
         constituent if there is just one (psd.normalize). For programs that
         open the trees themselves (Annotald); far quicker than /results for
-        a large result set."""
+        a large result set. A public server gives at most MAX_PLACES at a time."""
         job, e = _done(request)
         if e:
             return e
@@ -783,6 +790,8 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
             count = None if count is None else max(0, int(count))
         except ValueError:
             return err("offset and count must be numbers")
+        if display_workers:
+            count = MAX_PLACES if count is None else min(count, MAX_PLACES)
         # with=label,penn: the anchor's label as written, and its subtree
         # on one line (Annotald's tips)
         extra = [w for w in request.query_params.get("with", "").split(",") if w.strip()]
@@ -790,21 +799,30 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         if bad:
             return err(f"'with' takes label and penn, not {', '.join(bad)}")
         columns = ["file", "position", "ref", "path"] + [w for w in ("label", "penn") if w in extra]
+        try:
+            places = await shown(request, job, "places", offset, None if count is None else offset + count,
+                                 label="label" in extra, penn="penn" in extra)
+        except CannotShow as ex:
+            return err(ex.args[1], ex.args[0])
         out = {"total": len(job.result), "offset": offset, "corpus": job.corpus_id,
-               "columns": columns,
-               "places": job.result.places(offset, count, "label" in extra, "penn" in extra)}
-        return JSONResponse(out)
+               "columns": columns, "places": places}
+        return await run_in_threadpool(JSONResponse, out)
 
-    def api_summary(request):
+    async def api_summary(request):
         job, e = _done(request)
         if e:
             return e
         try:
-            return JSONResponse(summarize(job.result, request.query_params.get("group_by") or None))
+            return JSONResponse(await shown(request, job, "summary",
+                                            group_by=request.query_params.get("group_by") or None))
         except ValueError as ex:
             return err(str(ex))
+        except CannotShow as ex:
+            return err(ex.args[1], ex.args[0])
 
-    def api_tsv(request):
+    downloads: dict[str, int] = {}          # TSV downloads under way, by network
+
+    async def api_tsv(request):
         job, e = _done(request)
         if e:
             return e
@@ -813,8 +831,26 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         media = "text/tab-separated-values; charset=utf-8"
         if not len(job.result):
             return Response("", media_type=media, headers=headers)
-        # sent piece by piece as it is read from the index
-        return StreamingResponse(job.result.iter_tsv(), media_type=media, headers=headers)
+        network, total, size = network_of(request), len(job.result), job.result.CHUNK
+        if display_workers and downloads.get(network, 0) >= MAX_DOWNLOADS:
+            return err("Many downloads are under way from your network; please try again in a minute.", 429)
+        try:
+            first = await shown(request, job, "tsv", 0, size, first=True)
+        except CannotShow as ex:
+            return err(ex.args[1], ex.args[0])
+
+        async def pieces():
+            # sent piece by piece as it is read from the index
+            downloads[network] = downloads.get(network, 0) + 1
+            try:
+                yield first
+                for i in range(size, total, size):
+                    yield await shown(request, job, "tsv", i, i + size, first=False)
+            finally:
+                downloads[network] -= 1
+                if not downloads[network]:
+                    del downloads[network]
+        return StreamingResponse(pieces(), media_type=media, headers=headers)
 
     routes = ([] if local is None else localmode.routes(local, corpora, lambda: jobs.health()["active_jobs"],
                                                        lambda force=False: refresh(force))) + [
@@ -858,12 +894,17 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         yield
         stop_cleaning.set()
         jobs.shutdown()
+        for turns in (show_turns, read_turns):
+            if turns is not None:
+                await run_in_threadpool(turns.shutdown)
         lookups.shutdown(wait=False)
 
     async def add_headers(request, call_next):
         response = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
+        if trust_proxy:         # reached over HTTPS only: browsers should not try without
+            response.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
         return response
 
     middleware = [Middleware(BaseHTTPMiddleware, dispatch=add_headers)]
