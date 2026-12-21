@@ -512,6 +512,9 @@ class Search:
                        else counted.get(k + 1, 0) for k, name in enumerate(self.names)}
         self.total = sum(self.totals.values())
         if self.filtered:
+            # whether the trees have IDs is a question about all of them too
+            some_id = re.compile(rf"\(\s*{re.escape(self.settings['id_label'])}\s")
+            self.corpus.has_tree_ids = self.corpus.has_tree_ids or any(map(some_id.search, self.texts))
             # treeid counts the trees of all the files
             before, n = {}, 0
             for k, name in enumerate(self.names):

@@ -1012,7 +1012,10 @@ trees, such as the fitt and line of the Heliand or the Bible chapter and verse i
 FarPaHC; <code>text</code> gives the tree's own value where it has one. Columns
 come out in the order written.</p>
 <p><code>tree treewords</code> is the number of words in the tree, and <code>tree id</code> the
-tree's full <a href="#treeid">ID</a> (column <code>id</code>).</p>
+tree's full <a href="#treeid">ID</a> (column <code>id</code>). The TSV and XLSX files have the
+ID in any case, after <code>treeid</code>, if the corpus has tree IDs; the line shows it with the results
+on the page too, and can give the column another name (<code>tree ref:id</code>). If another column is
+called <code>id</code>, the one with the ID is called <code>id2</code>.</p>
 <p>Three <code>node</code> columns say where a node's words are in the sentence. Words are
 counted as in the text column: no punctuation, traces or other empty categories, and a word
 split in the annotation (<code>mál$ $ið</code>) is one word.</p>

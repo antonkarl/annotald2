@@ -35,6 +35,7 @@ import os
 import re
 import threading
 import time
+import tempfile
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from importlib import resources
@@ -49,7 +50,7 @@ from starlette.responses import FileResponse, PlainTextResponse, HTMLResponse, J
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .. import cleanup, indexfiles
+from .. import cleanup, indexfiles, xlsx
 from ..citation import describe as describe_citation
 from ..display import sentence_text
 from ..engine import Corpus, Results
@@ -84,7 +85,7 @@ STATIC = Path(str(resources.files("treebankstudio") / "web" / "static"))
 EXAMPLES = Path(str(resources.files("treebankstudio") / "examples"))
 MAX_PAGE = 200
 MAX_PLACES = 10_000   # /places on a public server: results per request
-MAX_DOWNLOADS = 20    # TSV downloads at the same time from one network
+MAX_DOWNLOADS = 20    # downloads at the same time from one network
 TOO_SLOW = ("This took too long and was stopped, probably because a pattern in the query is very slow to "
             "match. Try a simpler pattern, without repetition inside repetition.")
 CONTEXT = 3           # trees of context on each side of a result
@@ -820,20 +821,35 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         except CannotShow as ex:
             return err(ex.args[1], ex.args[0])
 
-    downloads: dict[str, int] = {}          # TSV downloads under way, by network
+    downloads: dict[str, int] = {}          # downloads under way, by network
+
+    @contextlib.contextmanager
+    def downloading(network):
+        downloads[network] = downloads.get(network, 0) + 1
+        try:
+            yield
+        finally:
+            downloads[network] -= 1
+            if not downloads[network]:
+                del downloads[network]
+
+    def download_name(job, kind):
+        name = f"{job.corpus_id}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(job.finished))}.{kind}"
+        return {"Content-Disposition": f'attachment; filename="{name}"'}
+
+    BUSY = "Many downloads are under way from your network; please try again in a minute."
 
     async def api_tsv(request):
         job, e = _done(request)
         if e:
             return e
-        name = f"{job.corpus_id}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(job.finished))}.tsv"
-        headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+        headers = download_name(job, "tsv")
         media = "text/tab-separated-values; charset=utf-8"
         if not len(job.result):
             return Response("", media_type=media, headers=headers)
         network, total, size = network_of(request), len(job.result), job.result.CHUNK
         if display_workers and downloads.get(network, 0) >= MAX_DOWNLOADS:
-            return err("Many downloads are under way from your network; please try again in a minute.", 429)
+            return err(BUSY, 429)
         try:
             first = await shown(request, job, "tsv", 0, size, first=True)
         except CannotShow as ex:
@@ -841,16 +857,50 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
 
         async def pieces():
             # sent piece by piece as it is read from the index
-            downloads[network] = downloads.get(network, 0) + 1
-            try:
+            with downloading(network):
                 yield first
                 for i in range(size, total, size):
                     yield await shown(request, job, "tsv", i, i + size, first=False)
-            finally:
-                downloads[network] -= 1
-                if not downloads[network]:
-                    del downloads[network]
         return StreamingResponse(pieces(), media_type=media, headers=headers)
+
+    async def api_xlsx(request):
+        """The table with the trees, for Excel (xlsx.py). Sent when all of it
+        is made: how many columns the trees take is known only then."""
+        job, e = _done(request)
+        if e:
+            return e
+        network, total = network_of(request), len(job.result)
+        why = xlsx.too_many(total)
+        if why:
+            return err(why, 413)
+        if display_workers and downloads.get(network, 0) >= MAX_DOWNLOADS:
+            return err(BUSY, 429)
+        q = request.query_params
+        how = {"anchor_only": q.get("anchor_only", "1") != "0", "lemmas": q.get("lemmas", "1") != "0"}
+        out = tempfile.TemporaryFile()
+        try:
+            with downloading(network), xlsx.Book(job.result.header(export=True)) as book:
+                for i in range(0, total, xlsx.CHUNK):
+                    if await request.is_disconnected():
+                        out.close()
+                        return Response(status_code=499)
+                    book.add(await shown(request, job, "xlsx", i, i + xlsx.CHUNK, first=i, **how))
+                await run_in_threadpool(book.finish, out, total)
+        except CannotShow as ex:
+            out.close()
+            return err(ex.args[1], ex.args[0])
+        except BaseException:
+            out.close()
+            raise
+        size = out.tell()
+        out.seek(0)
+
+        def pieces():
+            with out:
+                while data := out.read(1 << 18):
+                    yield data
+        return StreamingResponse(pieces(), media_type=xlsx.MEDIA_TYPE,
+                                 headers={**download_name(job, "xlsx"), "Content-Length": str(size)})
 
     routes = ([] if local is None else localmode.routes(local, corpora, lambda: jobs.health()["active_jobs"],
                                                        lambda force=False: refresh(force))) + [
@@ -876,6 +926,7 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         Route("/manuscripts/{name}/{file}", manuscript_image),
         Route("/api/jobs/{job_id}/summary", api_summary),
         Route("/api/jobs/{job_id}/tsv", api_tsv),
+        Route("/api/jobs/{job_id}/xlsx", api_xlsx),
         Mount("/static", RevalidatedStatic(directory=STATIC), name="static"),
     ]
     # leftover temporary files (killed workers, interrupted builds): at

@@ -8,6 +8,7 @@
     tbs query -c icepahc-v2024.03 q.pacql > results.psd   each result's anchor as a tree
     tbs query -c ... -f trees q.pacql > results.psd        the whole trees
     tbs query -c ... -f tsv q.pacql > results.tsv          a table, the same results in the same order
+    tbs query -c ... -f xlsx q.pacql -o results.xlsx       that table for Excel, with the trees
     tbs query -c ... q.pacql --format count
     tbs info index/icepahc-v2024.03.duckdb
     tbs serve --open                                   web interface on http://127.0.0.1:8765
@@ -272,6 +273,8 @@ def _query(args):
         raise UserError("--like, -m and --recursive are for searching files, not a corpus (-c)")
     if args.like and args.manifest:
         raise UserError("give either --like or -m, not both")
+    if args.format == "xlsx" and not args.out:
+        raise UserError("-f xlsx writes an Excel file: say which with -o, e.g. -o results.xlsx")
     stdin = args.query in (None, "-")
     # a query file is read before the index is opened, and perhaps rebuilt;
     # standard input after it, since a question may come first
@@ -418,6 +421,14 @@ def _run_query(args, text, corpus, dialect, define_files=None, source=None, cont
         print("\r", end="", file=sys.stderr)
 
     path = getattr(args, "out", None)
+    if args.format == "xlsx":
+        from . import xlsx
+        if why := xlsx.too_many(len(rs)):
+            sys.exit(why)
+        xlsx.save(rs, path)
+        if not args.quiet:
+            print(f"{len(rs)} results in {time.perf_counter() - t:.2f} s", file=sys.stderr)
+        return
     # always UTF-8 with \n, the same on every computer (on Windows, a file
     # or pipe otherwise gets the system's encoding and \r\n); -o is opened
     # only now that there are results to write
@@ -985,7 +996,7 @@ def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
                         "a folder is read as 'corpus add' reads one")
     s.add_argument("-c", "--corpus",
                    help="a corpus id (tbs corpus list) or an index file (.duckdb)")
-    s.add_argument("-o", "--out", help="write the results to this file (UTF-8) instead of stdout")
+    s.add_argument("-o", "--out", help="write the results to this file (UTF-8; xlsx: an Excel file) instead of stdout")
     s.add_argument("--recursive", action="store_true",
                    help="files: read the files in all subfolders of a folder, however deep")
     s.add_argument("--like", metavar="CORPUS",
@@ -993,13 +1004,14 @@ def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
                         "default: as the folder's treebankstudio.toml or the header of a file written by "
                         "tbs query says, else as the files look")
     s.add_argument("-m", "--manifest", help="files: read them as this corpus description (.toml) says")
-    s.add_argument("-f", "--format", choices=["anchors", "trees", "treematches", "tsv", "count", "keys"],
+    s.add_argument("-f", "--format", choices=["anchors", "trees", "treematches", "tsv", "xlsx", "count", "keys"],
                    default="anchors",
                    help="anchors (default): each result's anchor as a tree, in a .psd file with "
                         "comments; trees: each tree with results once, whole, its results listed above "
                         "it (as CorpusSearch writes them); treematches: each result's whole tree, so a "
                         "tree with two results twice; tsv: a table, one row per result in the order "
-                        "of anchors and treematches; count: the number of results; keys: file, tree "
+                        "of anchors and treematches; xlsx: the same table for Excel, with each "
+                        "result's anchor as a tree in color (needs -o); count: the number of results; keys: file, tree "
                         "and anchor of each result")
     s.add_argument("--legacy", action="store_true",
                    help="reproduce treebankstudio.org (2015) behavior, quirks included")

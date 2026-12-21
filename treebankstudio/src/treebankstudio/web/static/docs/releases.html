@@ -24,6 +24,7 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
 <a href="/docs/treebankstudio-manual">the local Treebank Studio manual</a>.</p>
 
 <ul>
+  <li><a href="#v2.0.0b12">Annotald 2.0.0b12 with Treebank Studio 1.0.0b7</a> (21 December 2026)</li>
   <li><a href="#v2.0.0b11">Annotald 2.0.0b11 with Treebank Studio 1.0.0b6</a> (20 December 2026)</li>
   <li><a href="#v2.0.0b10">Annotald 2.0.0b10 with Treebank Studio 1.0.0b5</a> (16 December 2026)</li>
   <li><a href="#v2.0.0b9">Annotald 2.0.0b9 with Treebank Studio 1.0.0b4</a> (11 December 2026)</li>
@@ -32,6 +33,18 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
   <li><a href="#v2.0.0b6">Annotald 2.0.0b6 with Treebank Studio 0.4.4</a> (7 December 2026)</li>
   <li><a href="#v2.0.0b5">Annotald 2.0.0b5 with Treebank Studio 0.4.2</a> (1 December 2026)</li>
 </ul>
+
+<h2 id="v2.0.0b12">Annotald 2.0.0b12 with Treebank Studio 1.0.0b7 — 21 December 2026</h2>
+
+<p>The eighth public beta of Annotald 2. The download installs Annotald 2.0.0b12 and Treebank Studio 1.0.0b7. Annotald itself is unchanged since 2.0.0b10; this release brings a new Treebank Studio.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b12/annotald-tbs-v2.0.0b12.zip"><code>annotald-tbs-v2.0.0b12.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder. Your settings, corpora and search indexes are kept. If you update from 2.0.0b9 or earlier, the search index of each corpus you have added must be rebuilt once: Treebank Studio offers to do it when it starts, or run <code>tbs corpus reindex all</code>.</p>
+<p><strong>New in Treebank Studio 1.0.0b7</strong></p>
+<ul>
+  <li><strong>Results as an Excel file, with the trees.</strong> The new "XLSX" button next to "Download TSV" gives the same table as an Excel file, with each result's tree beside it in color, as on the page. This is meant for coding results by hand. The trees follow the page's settings: the anchor only or the whole tree, with or without lemmas. A tree too tall for a row continues in the next column. A file can have at most 50,000 results. In the terminal: <code>tbs query objects.pacql -c mycorpus -f xlsx -o results.xlsx</code>.</li>
+  <li><strong>The trees' IDs are in every table.</strong> If the trees of a corpus have IDs, the TSV and the Excel file now have them in a column <code>id</code>, right after <code>treeid</code>, without <code>tree id</code> in the query. Use them to match your coding with the corpus later: <code>treeid</code> can change when a corpus is reindexed.</li>
+  <li><strong>If you have scripts that read the TSV:</strong> the new column comes before <code>text</code>, which is therefore one column further right. A script that finds columns by name needs no change. If your query has <code>tree id</code>, there is still only one such column, but it now comes after <code>treeid</code> instead of before it.</li>
+</ul>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
 
 <h2 id="v2.0.0b11">Annotald 2.0.0b11 with Treebank Studio 1.0.0b6 — 20 December 2026</h2>
 

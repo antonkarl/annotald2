@@ -1,5 +1,5 @@
 """What the web interface shows of a finished query: a page of results, the
-summary, the places, the download, the notes under the query box.
+summary, the places, the downloads, the notes under the query box.
 
 All of it matches the patterns of the query again (the nodes to highlight,
 conditions on tree IDs, where: lines, notes about patterns that match
@@ -29,6 +29,7 @@ from ..display import subtree, text_edges, text_tokens, tree_json
 from ..engine import Corpus, Results, ResultSet, query_notes
 from ..pacql import DEFAULT, LEGACY, lemma_relations
 from ..summary import summarize
+from ..xlsx import rows_piece
 
 
 def lemma_notice(query, corpus) -> str | None:
@@ -125,8 +126,8 @@ def results_page(rs: ResultSet, offset: int, anchor_only: bool, lookups=None) ->
 
 def tsv_piece(rs: ResultSet, first: bool) -> str:
     """The rows of ``rs`` as TSV; with ``first``, the header before them."""
-    head = "\t".join(rs.header()) + "\n" if first else ""
-    return head + "".join("\t".join(row) + "\n" for row in rs.rows(rs.results[:]))
+    head = "\t".join(rs.header(export=True)) + "\n" if first else ""
+    return head + "".join("\t".join(row) + "\n" for row in rs.rows(rs.results[:], export=True))
 
 
 def show(corpus: Corpus, what: str, query, plans, results: Results, legacy: bool, args: dict, lookups=None):
@@ -143,6 +144,8 @@ def show(corpus: Corpus, what: str, query, plans, results: Results, legacy: bool
         return summarize(rs, **args)
     if what == "tsv":
         return tsv_piece(rs, **args)
+    if what == "xlsx":
+        return rows_piece(rs, **args)
     raise ValueError(f"nothing to show: {what!r}")
 
 

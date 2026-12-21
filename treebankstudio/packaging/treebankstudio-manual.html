@@ -592,12 +592,21 @@ spread over its subfolders (about a second and a half for 40 IcePaHC files), and
   as CorpusSearch writes them</td><td>reading results in context; searching them again</td></tr>
   <tr><td><code>treematches</code></td><td>Each result's whole tree; a tree with two results comes twice</td><td>one
   entry per result, with the whole tree</td></tr>
-  <tr><td><code>tsv</code></td><td>A table, one row per result: text attributes, tree, the sentence</td><td>spreadsheets,
+  <tr><td><code>tsv</code></td><td>A table, one row per result: text attributes, the tree's number and ID, the sentence</td><td>spreadsheets,
   R, Python</td></tr>
+  <tr><td><code>xlsx</code></td><td>The same table as an Excel file, with each result's anchor as a tree in color; needs
+  <code>-o results.xlsx</code></td><td>coding results by hand with the analysis in view (<a href="#xlsx">below</a>)</td></tr>
   <tr><td><code>count</code></td><td>The number of results</td><td>quick checks, scripts</td></tr>
   <tr><td><code>keys</code></td><td>File, tree number and anchor of each result</td><td>joining results with other
   data</td></tr>
 </table>
+<p id="xlsx"><strong>Coding by hand in Excel.</strong> The XLSX button on the page and <code>-f xlsx</code> make the
+table with the trees beside it. The page's file has the trees as they are shown there: with or without lemmas, the
+anchor only or the whole tree. A row in Excel can show about 33 lines, so a longer tree goes on in the next column,
+<code>tree (part 2)</code> and so on. At most 50,000 results. To match your codings with the corpus later, after
+it has been corrected or a query changed, go by the trees' own IDs in the column <code>id</code>: the number in
+<code>treeid</code> can change when a corpus is reindexed. A tree with several results has several rows with the same
+ID, and a few corpora have trees that share an ID.</p>
 <p>With <code>-f trees</code>, tree 31 of <em>Jarteinabók</em>, which has two results, comes once:</p>
 <pre><code><span class="out">/~* Ætlaði hann það fyrir sér að fyrirgefa þeim með fullu er galt ána ef hún yrði heil en ... *~/
 /*
@@ -612,8 +621,8 @@ result 2: NP-OB1 at 4.1.1.2.0   textid: jartein
           ...</span></code></pre>
 <p>A place such as <code>4.1.1.2.0</code> is the way down from the top of the tree to the node, one number per
 level: which child to take at each step, counting from 0. With <code>-f tsv</code>:</p>
-<pre><code><span class="out">textid   treeid  text
-jartein  2308    Ætlaði hann það fyrir sér að fyrirgefa þeim með fullu er galt ána ...</span></code></pre>
+<pre><code><span class="out">textid   treeid  id                         text
+jartein  2308    1210.JARTEIN.REL-SAG,.17   Ætlaði hann það fyrir sér að fyrirgefa þeim með fullu er galt ána ...</span></code></pre>
 <p>With <code>-f keys</code>:</p>
 <pre><code><span class="out">file                       tree  anchor_pos  anchor_label
 1210.jartein.rel-sag.psd   31    2           NP-OB1</span></code></pre>
@@ -830,11 +839,11 @@ reading settings ([format]) kept, ...".</p>
 <tr><td><code>QUERY</code></td><td>query file (&#x27;-&#x27; or omitted: read stdin)</td></tr>
 <tr><td><code>FILE</code></td><td>files, folders or patterns (somefolder/*.psd) to search instead of an indexed corpus: a folder is read as &#x27;corpus add&#x27; reads one</td></tr>
 <tr><td><code>-c, --corpus CORPUS</code></td><td>a corpus id (tbs corpus list) or an index file (.duckdb)</td></tr>
-<tr><td><code>-o, --out OUT</code></td><td>write the results to this file (UTF-8) instead of stdout</td></tr>
+<tr><td><code>-o, --out OUT</code></td><td>write the results to this file (UTF-8; xlsx: an Excel file) instead of stdout</td></tr>
 <tr><td><code>--recursive</code></td><td>files: read the files in all subfolders of a folder, however deep</td></tr>
 <tr><td><code>--like CORPUS</code></td><td>files: read them as this indexed corpus is read (punctuation, CODE, lemmas); default: as the folder&#x27;s treebankstudio.toml or the header of a file written by tbs query says, else as the files look</td></tr>
 <tr><td><code>-m, --manifest MANIFEST</code></td><td>files: read them as this corpus description (.toml) says</td></tr>
-<tr><td><code>-f, --format FORMAT</code></td><td>anchors (default): each result&#x27;s anchor as a tree, in a .psd file with comments; trees: each tree with results once, whole, its results listed above it (as CorpusSearch writes them); treematches: each result&#x27;s whole tree, so a tree with two results twice; tsv: a table, one row per result in the order of anchors and treematches; count: the number of results; keys: file, tree and anchor of each result</td></tr>
+<tr><td><code>-f, --format FORMAT</code></td><td>anchors (default): each result&#x27;s anchor as a tree, in a .psd file with comments; trees: each tree with results once, whole, its results listed above it (as CorpusSearch writes them); treematches: each result&#x27;s whole tree, so a tree with two results twice; tsv: a table, one row per result in the order of anchors and treematches; xlsx: the same table for Excel, with each result&#x27;s anchor as a tree in color (needs -o); count: the number of results; keys: file, tree and anchor of each result</td></tr>
 <tr><td><code>--legacy</code></td><td>reproduce treebankstudio.org (2015) behavior, quirks included</td></tr>
 <tr><td><code>--timeout TIMEOUT</code></td><td>stop after this many seconds</td></tr>
 <tr><td><code>--memory-limit MEMORY_LIMIT</code></td><td>e.g. 4GB (larger queries spill to disk)</td></tr>

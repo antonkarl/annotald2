@@ -221,6 +221,9 @@ class Corpus:
         self.text_attributes += [a for a in self.tree_attributes if a not in self.text_attributes]
         self.texts = {r[0]: dict(zip(cols, r)) for r in self.con.execute("SELECT * FROM texts").fetchall()}
         self.checks = self.info.get("checks", {})
+        # whether any tree has an ID: then the tables have a column for it
+        self.has_tree_ids = self.con.execute(
+            "SELECT 1 FROM trees WHERE tree_ref <> '' LIMIT 1").fetchone() is not None
         # the 2015 text statistics, used only with --legacy (Q9, Q10)
         lcols = [d[0] for d in self.con.execute("SELECT * FROM texts_legacy LIMIT 0").description]
         self.texts_legacy = {r[0]: {**self.texts[r[0]], **dict(zip(lcols, r))}
@@ -2499,8 +2502,32 @@ class ResultSet:
             return ([key] if key else []) + [a for a in q.text_meta if a != key]
         return [a for a in self.corpus.text_attributes if a in q.text_meta or a == key]
 
-    def header(self) -> list[str]:
-        """Columns of the TSV export (same columns as the 2015 site)."""
+    def _id_column(self) -> str | None:
+        """The name of the tables' column with the trees' IDs, after treeid.
+        If the query asks for it (meta: tree id), it is that column, with the
+        name given there; else 'id', or 'id2' if another column has that name.
+        None: no tree of the corpus has an ID, or --legacy."""
+        q = self.query
+        if self.dialect.legacy:
+            return None
+        if "id" in q.tree_meta:
+            return q.meta_names.get(("tree", "id"), "id")
+        if not self.corpus.has_tree_ids:
+            return None
+        taken, name, n = set(self.header()), "id", 2
+        while name in taken:
+            name, n = f"id{n}", n + 1
+        return name
+
+    def header(self, export: bool = False) -> list[str]:
+        """The columns of the results: what the query asks for, treeid and
+        text. ``export``: those of the tables to download (TSV, XLSX), which
+        have the trees' IDs after treeid, asked for or not."""
+        if export and (name := self._id_column()):
+            header = self.header()
+            if "id" in self.query.tree_meta:
+                del header[-3]                  # it comes right before treeid
+            return header[:-1] + [name, header[-1]]
         q = self.query
         header = list(q.columns)
         # column names chosen in meta: ('node objectwords:nodewords X'), or
@@ -2513,12 +2540,14 @@ class ResultSet:
             header.append(q.meta_names.get(("tree", "id"), "id"))
         return header + list(pacql.FIXED_COLUMNS)
 
-    def rows(self, results, details=None) -> list[list[str]]:
+    def rows(self, results, details=None, export: bool = False) -> list[list[str]]:
         """The table rows of some result rows (a list of Result), e.g. a
         page: self.rows(self.results[40:60]). ``details``: what
         self.details(results, words) returned, if the caller has it already
-        (words are needed for 'meta: node nodestring')."""
+        (words are needed for 'meta: node nodestring'). ``export``: as in
+        header()."""
         q = self.query
+        id_last = export and self._id_column() is not None
         legacy = self.dialect.legacy_words
         strings = any(q.node_meta.get(k) for k in ("nodestring",) + pacql.WORD_POSITIONS)
         nodes, trees, tree_attrs = details or self.details(results, words=strings)
@@ -2554,10 +2583,10 @@ class ResultSet:
             row += [self.corpus.attribute(text_no, ta, a, legacy) for a in text_cols]
             if "treewords" in q.tree_meta:
                 row.append(str(treewords))
-            if "id" in q.tree_meta:
+            if "id" in q.tree_meta and not id_last:
                 row.append(ref or "")
             treeid = self.corpus.tree_numbers[r.tree_id] if self.corpus.tree_numbers else r.tree_id
-            row += [str(treeid), text]
+            row += [str(treeid), ref or "", text] if id_last else [str(treeid), text]
             rows.append(row)
         return rows
 
@@ -2565,15 +2594,15 @@ class ResultSet:
         """Columns and all rows of the TSV export."""
         rows = []
         for chunk in self._chunks():
-            rows += self.rows(chunk)
-        return self.header(), rows
+            rows += self.rows(chunk, export=True)
+        return self.header(export=True), rows
 
     def iter_tsv(self):
         """The TSV export piece by piece (the header, then CHUNK rows at a
         time), so that a large one is never in memory as a whole."""
-        yield "\t".join(self.header()) + "\n"
+        yield "\t".join(self.header(export=True)) + "\n"
         for chunk in self._chunks():
-            yield "".join("\t".join(row) + "\n" for row in self.rows(chunk))
+            yield "".join("\t".join(row) + "\n" for row in self.rows(chunk, export=True))
 
     def tsv(self) -> str:
         return "".join(self.iter_tsv())

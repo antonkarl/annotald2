@@ -137,6 +137,7 @@ async function init() {
   // list first (which made the page collapse and redraw)
   $("anchor-only").addEventListener("change", refreshResults);
   $("lemmas").addEventListener("change", showLemmas);
+  $("download-xlsx").addEventListener("click", downloadXlsx);
   showLemmas();
   for (const b of document.querySelectorAll("nav.tabs button")) {
     b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -850,6 +851,36 @@ function renderReading() {
 }
 
 // ---------------------------------------------------------------- running
+// The Excel file has the trees as they are shown now (the two view options).
+// Fetched here rather than by a link: a large one takes some seconds to make,
+// and the server may refuse one that is too large.
+async function downloadXlsx() {
+  const b = $("download-xlsx"), id = state.job && state.job.id;
+  if (!id || b.disabled) return;
+  b.disabled = true;
+  b.textContent = "Preparing…";
+  showError("");
+  try {
+    const res = await fetch(`/api/jobs/${id}/xlsx?anchor_only=${anchorOnly()}&lemmas=${$("lemmas").checked ? 1 : 0}`,
+                            { headers: { "X-TBS-Client": clientKey } });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.error) || res.statusText);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "");
+    const a = el("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = name ? name[1] : "results.xlsx";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    b.disabled = false;
+    b.textContent = "XLSX";
+  }
+}
+
 function showError(msg) {
   $("error").hidden = !msg;
   $("error").textContent = msg || "";

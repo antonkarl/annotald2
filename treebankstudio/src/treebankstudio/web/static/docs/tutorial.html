@@ -60,7 +60,7 @@ The full text of the tree which contains the anchor is displayed above the ancho
 
 <p>
 
-In addition to using colors to highlight important parts of the results, the query box highlights the names of search functions like <code>idoms</code>, which is a <b>relation</b> between two nodes. If relations turn blue as you type, you can be sure that you typed them correctly. The results are shown on the page by default. Above the results there is a "Download TSV" button, which gives you tab-separated values corresponding to the coding values shown above each result tree, as well as the raw text for the relevant tree. The current query only gives us unique identifiers for the text and the tree, but the TSV format will become more interesting as we start coding for more variables.  
+In addition to using colors to highlight important parts of the results, the query box highlights the names of search functions like <code>idoms</code>, which is a <b>relation</b> between two nodes. If relations turn blue as you type, you can be sure that you typed them correctly. The results are shown on the page by default. Above the results there is a "Download TSV" button, which gives you tab-separated values corresponding to the coding values shown above each result tree, as well as the raw text for the relevant tree. The current query only gives us unique identifiers for the text and the tree, but the TSV format will become more interesting as we start coding for more variables. The "XLSX" button next to it gives you the same table as an Excel file which also has the trees, with colors as on the page. This is useful if you want to code the results by hand.  
 
 <aside class="note">
 Unlike CS, every query is technically a "coding query" in PaCQL, there are no "simple queries". However, unless you specify variables to code for, the output will be much like for a simple CS query.
@@ -222,7 +222,7 @@ Tree level meta coding:
 <ul>
   <li>tree treeid - unique id for the tree (always in the output)</li>
   <li>tree treewords - number of words in the tree</li>
-  <li>tree id - the full ID string of the tree, such as 1150.FIRSTGRAMMAR.SCI-LIN,.54</li>
+  <li>tree id - the full ID string of the tree, such as 1150.FIRSTGRAMMAR.SCI-LIN,.54 (always in the TSV and XLSX files)</li>
 </ul>
 
 Node level meta coding:
