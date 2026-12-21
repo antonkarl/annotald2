@@ -139,7 +139,9 @@ of empty category (<code>idomsempty !T</code>: an empty category of another kind
 negated lines only test nodes that other lines name.</p>
 <p>A <b>binding</b> assigns a node of one tree to every name, so that:</p>
 <ol>
-  <li>different names get different nodes, also when their patterns overlap;</li>
+  <li>different names get different nodes, also when their patterns overlap (within a section: names
+      that only two different coding variables use may get
+      <a href="/docs/reference#variables">the same node</a>);</li>
   <li>each node fits its name: its label is in L(name), or, for a name introduced by an exists
       line, it passes that line's test;</li>
   <li>every line of the section holds.</li>
@@ -217,8 +219,8 @@ A must be named by a line that is not negated. What the line means depends on B:
       label(<var>x</var>) ∈ L(B) such that R(<var>a</var>, <var>x</var>), where <var>x</var> is
       neither <var>a</var> nor any other node the query names. As for any new node, different
       names are different nodes. (In a <code>none:</code> block, the nodes it must differ from are the
-      main section's and the block's own; with coding values or <code>either:</code>/<code>or:</code>
-      sections, the nodes of the combination.)</li>
+      main section's and the block's own; in a coding value or an <code>either:</code>/<code>or:</code>
+      alternative, the main section's and its own.)</li>
 </ul>
 <p>The <a href="/docs/logic#not">Logical operations</a> page sets out how negation works
 together with <i>and</i> and <i>or</i>.</p>
@@ -232,7 +234,7 @@ node of the tree passes its test (<a href="#exists">exists</a>).</p>
 
 <p>The second bullet above means that the B node in a negated relation, when it is not named
   by any non-negated line, is a new node like any other: it cannot be a node that a different
-  name in the same query stands for, even when their patterns overlap. To
+  name in the same section stands for, even when their patterns overlap. To
   illustrate this, consider the following query. Here, the <code>NP.*</code> pattern is not
   used in a non-negated relation, and it cannot match the same node as <code>NP-SBJ</code>
   in the tree. The query looks for a main clause with a noun phrase daughter that

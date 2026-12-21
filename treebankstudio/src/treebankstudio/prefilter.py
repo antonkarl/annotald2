@@ -35,7 +35,8 @@ import re
 from dataclasses import dataclass, field
 
 from . import pacql
-from .engine import PARENT_OPS, literal_carets
+from .engine import literal_carets
+from .pacql import PARENT_OPS
 from .indexer import cs_index, strip_index
 from .psd import COMMENT, MAX_DEPTH, split_leaf
 
@@ -154,6 +155,7 @@ class Filter:
 
     def _subquery(self, sq) -> tuple[int, list[Rule]]:
         names = pacql.bound_names(sq.exprs)
+        views = sq.views()          # names that no section sees together may be one node
         tests: dict[str, list] = {n: [] for n in names}
         for n in names:
             kind = sq.kinds.get(n, "labelexists")
@@ -189,7 +191,8 @@ class Filter:
             mother or daughter). As a daughter of ``than``, it is also none
             of those that the query gives another mother."""
             rivals = tuple(rules[y].bit for y in names
-                           if y != than and not (daughter and mothers.get(y, set()) - {than}))
+                           if y != than and not (daughter and any(m != than and pacql.apart(views, m, than)
+                                                                  for m in mothers.get(y, ()))))
             bit = self._bit(("sure", pacql.label_pattern(pattern_of, pacql.DEFAULT), rivals))
             self.sure |= bit
             return bit
@@ -197,14 +200,15 @@ class Filter:
         def by_label(name: str) -> bool:
             return name != pacql.TREE_NODE and sq.kinds.get(name, "labelexists") == "labelexists"
 
-        need, extra, seen = 0, [], set()
+        need, extra, daughters = 0, [], {}
         for e in sq.exprs:
             if e.op in pacql.BINARY and not e.negated:
                 a, b = rules[e.a], rules[e.b]
                 if e.op in PARENT_OPS:
-                    if (e.a, e.b) not in seen and a.kids & b.bit:
+                    others = daughters.setdefault(e.a, set())
+                    if any(rules[y].bit == b.bit and y != e.b and pacql.apart(views, y, e.b) for y in others):
                         a.two |= b.bit
-                    seen.add((e.a, e.b))
+                    others.add(e.b)
                     a.kids |= b.bit
                     b.mother |= a.bit
                     if e.op == "idomsonly":
@@ -235,7 +239,7 @@ class Filter:
             if len(block) != 1 or block[0].op not in ("idoms", "doms") or block[0].negated:
                 continue
             e = block[0]
-            new = [x for x in (e.a, e.b) if x not in rules and x not in sq.main_names]
+            new = [x for x in (e.a, e.b) if x not in sq.main_names]
             if len(new) != 1 or not by_label(new[0]):
                 continue
             if new[0] == e.b and e.a in rules:

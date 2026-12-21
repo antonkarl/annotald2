@@ -78,6 +78,14 @@ This matches a tree like below, where N-N is matched by the <code>konungur lemma
 
 <p>Here, the exists line is a way to bring the node above it into the query context, and that same node can be referred to in other relations in the query.</p>
 
+<p>The name of that node is the word itself. So if we also want to say something about its tag, we use the same name again, with <code>haslabel</code>:</p>
+
+<pre class="query">NP-SBJ idoms konungur
+konungur lemmaexists
+konungur haslabel N-N</pre>
+
+<p>Writing <code>NP-SBJ idoms N-N</code> as the last line would mean something else, because a different name is a different node: a subject with <i>konungur</i> and another <code>N-N</code> beside it.</p>
+
 <h3>Finding longer strings</h3>
 
 <p>It is possible to use PaCQL to match whole strings of words, not just single words. The next query is just a simple string search of "góður maður" (good man) in the corpus.</p>

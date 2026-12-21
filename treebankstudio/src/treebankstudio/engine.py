@@ -29,8 +29,8 @@ import pyarrow.compute as pc
 from . import pacql, psd
 from .errors import IndexProblem, index_text
 from .indexer import SCHEMA_VERSION, legacy_text, plain_text, token_spans
-from .pacql import (BINARY, LOWEST, LOWEST_STRING, EXISTS, LOCAL_WORDS, NEAR, STRING, STRING_EXISTS, TREE_ID, near_sides, Dialect, DEFAULT, Expr,
-                    PacqlError, Query, bound_names, empty_category_regex, label_pattern, quoted,
+from .pacql import (BINARY, LOWEST, LOWEST_STRING, EXISTS, LOCAL_WORDS, NEAR, PARENT_OPS, STRING, STRING_EXISTS, TREE_ID, near_sides, Dialect, DEFAULT, Expr,
+                    PacqlError, Query, apart, bound_names, empty_category_regex, label_pattern, quoted,
                     negated_word, string_text, word_pattern)
 from .treeid import TreePattern, trees_sql
 
@@ -523,6 +523,16 @@ class Corpus:
     def lemma_ids(self, pattern, dialect, nocase=False):
         return self._vocab_ids(self.lemmas, pattern, dialect, nocase)
 
+    def has_word_with_label(self, words, labels, lemma=False) -> bool:
+        """Whether some node with one of these labels has one of these words
+        (ids; lemmas with ``lemma``) right under it."""
+        cur = self.con.cursor()
+        try:
+            return cur.execute(f"SELECT 1 FROM nodes WHERE {'lemma_id' if lemma else 'word_id'} IN {_ids(words)} "
+                               f"AND label_id IN {_ids(labels)} LIMIT 1").fetchone() is not None
+        finally:
+            cur.close()
+
     def set_limits(self, memory_limit: str | None = None, max_temp: str | None = None):
         """DuckDB's memory limit and the most it may spill to disk (beyond
         that a query fails with duckdb.OutOfMemoryException). Can be raised
@@ -774,10 +784,6 @@ def _ids(ids, negated: bool = False):
     if negated and len(ids) > LONG_NOT_IN:
         return "(SELECT unnest([" + ",".join(map(str, ids)) + "]))"
     return "(" + ",".join(map(str, ids)) + ")"
-
-
-# relations that make b a child of a (relation_sql: b.parent = a.pre)
-PARENT_OPS = {"idoms", "idomsfirst", "idomsnumber", "idomslast", "idomsonly"}
 
 
 def _idx(dialect: Dialect) -> tuple[str, str]:
@@ -1328,7 +1334,7 @@ def _existential_order(names, needed, positive):
 
 def _conditions(corpus: Corpus, exprs, dialect: Dialect, from_names, outer=None,
                 distinct_from=None, ranged: bool = False, prefix: str = "n", kinds=None,
-                none=(), none_main=None):
+                none=(), none_main=None, views=None):
     """The conditions of ``exprs`` as SQL. ``from_names`` are listed in the
     FROM clause (aliases prefix0, prefix1, ...); the other nodes are checked
     with nested EXISTS. ``outer``: name -> alias of nodes bound outside (for
@@ -1337,7 +1343,9 @@ def _conditions(corpus: Corpus, exprs, dialect: Dialect, from_names, outer=None,
     find (Query.kinds). ``distinct_from``: name -> label ids of the
     bound nodes that new nodes must differ from (S2). Returns (aliases of
     from_names, conditions at the top level, ending with the EXISTS chain),
-    or None if some pattern matches nothing."""
+    or None if some pattern matches nothing. ``views``: what each section
+    sees (Subquery.views): which names must be different nodes; None: all
+    of them."""
     outer = outer or {}
     positive = [e for e in exprs if e.op in BINARY and not e.negated]
     names = bound_names(exprs)
@@ -1386,11 +1394,14 @@ def _conditions(corpus: Corpus, exprs, dialect: Dialect, from_names, outer=None,
         bs = [b for b in dict.fromkeys(bs) if pos[b] < pos[x]]
         for b in bs[1:]:
             conds.append((max(pos[bs[0]], pos[b]), f"{alias[b]}.parent = {alias[bs[0]]}.parent"))
-    # distinct names bind distinct nodes (S2), when their label sets overlap
+    # distinct names bind distinct nodes (S2), if some section sees both,
+    # when their label sets overlap
     for i, x in enumerate(names):
         for y in names[i + 1:]:
             if x in outer and y in outer:
                 continue                           # already checked outside
+            if not apart(views, x, y):
+                continue                           # nodes of two coding variables
             lx = label_sets.get(x) or (distinct_from or {}).get(x, ())
             ly = label_sets.get(y) or (distinct_from or {}).get(y, ())
             if set(lx) & set(ly):
@@ -1415,13 +1426,16 @@ def _conditions(corpus: Corpus, exprs, dialect: Dialect, from_names, outer=None,
             if e.b not in alias and dialect.negation_distinct:
                 # B is a new node: not one of the named nodes in scope (those
                 # of this section and the ones it must differ from), when
-                # their labels overlap; tested where they are all bound
+                # their labels overlap; tested where they are all bound. Of
+                # a coding value's line: those that value and the main
+                # section name
                 lb = _negated_labels(corpus, e, dialect, kinds)
                 scope = {n: label_sets[n] for n in local}
                 scope.update(distinct_from if distinct_from is not None
                              else {n: () for n in outer})
+                seen = None if views is None else next(s for s, lines in views if any(x is e for x in lines))
                 for n, ln in scope.items():
-                    if n != e.a and lb & set(ln):
+                    if n != e.a and (seen is None or n in seen) and lb & set(ln):
                         avoid.append(alias[n])
                         level = max(level, pos[n])
             conds.append((level, _negation_sql(corpus, e, alias, dialect, kinds, avoid)))
@@ -1430,10 +1444,13 @@ def _conditions(corpus: Corpus, exprs, dialect: Dialect, from_names, outer=None,
     # the nodes bound here as outer nodes, at the innermost level, where all
     # of them are in scope: the main section's nodes are chosen first, and
     # the block must fail for that choice. The block's new nodes differ from
-    # the main section's (none_main: those names; None: all bound here)
+    # the main section's (none_main: those names; None: all bound here), the
+    # only nodes it knows: a name it shares with a coding value is a node of
+    # its own
     for j, block in enumerate(none):
         distinct = {n: tuple(label_sets[n]) for n in local if none_main is None or n in none_main}
-        b = _conditions(corpus, block, dialect, [], outer=dict(alias), distinct_from=distinct,
+        known = {n: a for n, a in alias.items() if none_main is None or n in none_main}
+        b = _conditions(corpus, block, dialect, [], outer=known, distinct_from=distinct,
                         ranged=ranged, prefix=f"{prefix}z{j}_", kinds=kinds)
         if b is None:
             continue           # a pattern of the block matches nothing: it never holds
@@ -1465,7 +1482,7 @@ def compile_subquery(corpus: Corpus, sq, dialect: Dialect, output_nodes=(),
     names = _positive_names(sq.exprs)
     needed = [names[0]] + [n for n in names[1:] if n in output_nodes]
     built = _conditions(corpus, sq.exprs, dialect, needed, ranged=ranged, kinds=sq.kinds,
-                        none=sq.none, none_main=sq.main_names)
+                        none=sq.none, none_main=sq.main_names, views=sq.views())
     if built is None:
         return Plan(needed, None)
     aliases, where = built
@@ -1497,19 +1514,111 @@ def _expr_names(e: Expr, known) -> set[str]:
     return out
 
 
+SAME_PARENT = {"sprec", "isprec", "hassister"}
+
+
+def implied_children(q: Query, listed=()) -> dict[str, tuple[str, str]]:
+    """New names of coding values that are in every result the child of one
+    known node: name -> (the parent's name, the variable that says so).
+    'clause idoms modal' in the main section with 'modal sprec object' in
+    each value of a variable means 'clause idoms object': sisters have one
+    parent. Every value has to say it, with the same parent, so there can
+    be no "otherwise" value. Only the names that need it: those that
+    another variable or the main section also mentions. ``listed``: names
+    that meta: lists; for these the variable is the first that names them,
+    which decides their place among the listed nodes."""
+    main = bound_names(q.main)
+    groups = q.coding + q.hidden
+    lines = {v: [q.blocks[(v, val)] for val in q.values[v]] for v in groups}
+    found: dict[str, tuple[str, str]] = {}
+
+    def parents(exprs) -> dict[str, list[str]]:
+        """name -> the known nodes that these lines make its parent."""
+        family: dict[str, set[str]] = {}           # name -> itself and its sisters (one set for all)
+        for e in exprs:
+            if e.op in SAME_PARENT and not e.negated:
+                both = family.get(e.a, {e.a}) | family.get(e.b, {e.b})
+                family.update((n, both) for n in both)
+        above: dict[str, set[str]] = {}
+        for e in exprs:
+            if e.op in PARENT_OPS and not e.negated:
+                for n in family.get(e.b, {e.b}):
+                    above.setdefault(n, set()).add(e.a)
+        return {n: [p for p in main + list(found) if p in ps] for n, ps in above.items()}
+
+    more = True
+    while more:                 # a child of an implied child, in turn
+        more = False
+        for i, v in enumerate(groups):
+            if not all(lines[v]):
+                continue
+            each = [parents(q.main + exprs) for exprs in lines[v]]
+            for name in bound_names(lines[v][0]):
+                if name in main or name in found or not all(name in bound_names(exprs) for exprs in lines[v]):
+                    continue
+                if name in listed and any(name in bound_names(exprs) for w in groups[:i] for exprs in lines[w]):
+                    continue
+                shared = [p for p in each[0].get(name, ()) if p != name and all(p in x.get(name, ()) for x in each)]
+                if shared:
+                    found[name] = (shared[0], v)
+                    more = True
+
+    def mentioned(exprs):
+        return {n for e in exprs for n in pacql._line_names(e)}
+    users = [mentioned(q.main)] + [set().union(*map(mentioned, lines[v])) for v in groups]
+    needed = {n for n in found if n in users[0] or sum(n in names for names in users) > 1}
+    while more_parents := {found[n][0] for n in needed} & found.keys() - needed:
+        needed |= more_parents
+    return {n: x for n, x in found.items() if n in needed}
+
+
 def compile_combined(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = False):
+    """One SQL for all coding combinations (_combined). If that fails because
+    variables share a new name, once more with the parents that the coding
+    values imply (implied_children) written into the main section."""
+    sql = _combined(corpus, q, dialect, ranged)
+    if sql is None and dialect.names_by_section:
+        implied = implied_children(q, {n for names in q.node_meta.values() for n in names})
+        if implied:
+            sql = _combined(corpus, q, dialect, ranged, implied)
+    return sql
+
+
+def _combined(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = False, implied=None):
     """One SQL for all coding combinations: the main section is evaluated
     once, enumerating the nodes that coding values refer to, and each coding
     value is a condition on those rows. The anchor's combination is, as with
     one subquery per combination, the first one (in subquery order) that
     some binding satisfies, so the results are the same. Returns None when
     the query cannot be split like this (a node outside the main section
-    shared between variables, or a listed node outside the main section);
-    the caller then uses one subquery per combination."""
+    shared between variables); the caller then uses one subquery per
+    combination.
+
+    A listed node that only a coding value has is found by that value's
+    condition: instead of whether the value holds, a subquery gives its
+    listed nodes, the first in document order (NULL: it does not hold). With
+    the nodes of the main section given, no variable depends on another's
+    nodes, so these lists one after the other are the first binding of the
+    combination.
+
+    ``implied``: names that every combination makes children of a node of
+    the main section (implied_children). They are found together with the
+    main section's nodes, since such a line changes nothing. For everything
+    else they stay the coding values' own: which names must be different
+    nodes (Subquery.views), what a none: block knows, and the order of the
+    listed nodes."""
+    implied = implied or {}
     output_nodes = {n for names in q.node_meta.values() for n in names}
-    mnames = _positive_names(q.main)
-    if not mnames or any(n not in mnames for n in output_nodes):
+    mnames = main_names = _positive_names(q.main)
+    if not mnames:
         return None
+    main = list(q.main)
+    if implied:
+        extra = [Expr("idoms", parent, n) for n, (parent, _) in implied.items()]
+        main, mnames = main + extra, mnames + list(implied)
+        # what the main section sees, and each section with it
+        main_sees = set(main_names) | {n for e in q.main for n in pacql._line_names(e)} & implied.keys()
+        views = [(main_sees, q.main)] + [(set(main_names) | {e.b}, [e]) for e in extra]
     if any(n not in mnames for e in q.main for n in _expr_names(e, set(mnames)) if e.op not in BINARY or e.negated):
         return None          # a condition in the main section on a node bound in a coding value
     # "A !rel B" means "A does not have the relation to the node B" when B is
@@ -1536,8 +1645,9 @@ def compile_combined(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = 
         return labels[n]
 
     # nodes only in coding values, per variable: they may not be shared
-    # between variables, by name or by overlapping labels (S2 would then
-    # tie the variables together)
+    # between variables by name, which would tie the variables together. In
+    # the 2015 dialect not by overlapping labels either: there the nodes of
+    # different variables differ (S2; otherwise only within a section)
     block_only = {}
     for var in q.coding + q.hidden:
         ns = set()
@@ -1552,12 +1662,10 @@ def compile_combined(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = 
         for w in all_vars[i + 1:]:
             for x in block_only[v]:
                 for y in block_only[w]:
-                    if x == y or lab(x) & lab(y):
+                    if x == y or not dialect.names_by_section and lab(x) & lab(y):
                         return None
     # the new node of a negated line ('A !rel B', B not bound) is none of the
-    # named nodes of its combination: in the main section
-    # it must then not overlap a node that only some value binds, nor in a
-    # value a node of another variable; one SQL per combination if it does
+    # nodes its section sees
     negated_new = {}       # variable (None: the main section) -> label sets
     if dialect.negation_distinct:
         for (var, val), exprs in [((None, None), q.main)] + list(q.blocks.items()):
@@ -1565,12 +1673,6 @@ def compile_combined(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = 
             for e in exprs:
                 if e.op in BINARY and e.negated and e.b not in here:
                     negated_new.setdefault(var, []).append(lab(e.b))
-    for var, sets in negated_new.items():
-        for w in all_vars:
-            if w == var:
-                continue
-            if any(lb & lab(x) for lb in sets for x in block_only[w]):
-                return None
     known = set(mnames)
     referenced = set()
     for exprs in q.blocks.values():
@@ -1585,7 +1687,8 @@ def compile_combined(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = 
             referenced.add(n)
     bound = [mnames[0]] + [n for n in mnames[1:] if n in output_nodes or n in referenced]
 
-    built = _conditions(corpus, q.main, dialect, bound, ranged=ranged, kinds=q.kinds, none=q.none)
+    built = _conditions(corpus, main, dialect, bound, ranged=ranged, kinds=q.kinds, none=q.none,
+                        **({"none_main": set(main_names), "views": views} if implied else {}))
     if built is None:
         return "NONE"
     aliases, where = built
@@ -1594,26 +1697,77 @@ def compile_combined(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = 
     outer = dict(zip(bound, aliases))
     distinct = {n: tuple(lab(n)) for n in bound}
 
+    def block(exprs, names, prefix):
+        """The conditions of a coding value on the rows of the main section."""
+        if not implied:
+            return _conditions(corpus, exprs, dialect, names, outer=outer, distinct_from=distinct,
+                               ranged=ranged, prefix=prefix, kinds=q.kinds)
+        sees = main_sees | {n for e in exprs for n in pacql._line_names(e)}
+        b = _conditions(corpus, exprs, dialect, names, outer=outer,
+                        distinct_from={n: ids for n, ids in distinct.items() if n in sees},
+                        ranged=ranged, prefix=prefix, kinds=q.kinds)
+        if b is not None:        # two implied nodes that this value is the one to name together
+            seen = [n for n in implied if n in sees]
+            b[1].extend(f"{outer[x]}.pre <> {outer[y]}.pre" for i, x in enumerate(seen) for y in seen[i + 1:]
+                        if not {x, y} <= main_sees and lab(x) & lab(y))
+        return b
+
+    # the listed nodes of each value that are not in the main section (an
+    # implied one with the variable that implies it)
+    listed = {key: [n for n in _positive_names(exprs) if n in output_nodes and n not in main_names
+                    and (n not in implied or implied[n][1] == key[0])]
+              for key, exprs in q.blocks.items()}
+    parts, lists = [], []       # columns of the inner query; the lists of the variables, last first
     terms, weight = [], 1
     for vi in range(len(all_vars) - 1, -1, -1):
         var = all_vars[vi]
         whens = []
+        nodes_of = []           # WHEN ... THEN the listed nodes of the value
+        with_nodes = any(listed.get((var, val)) for val in q.values[var])
         for k, val in enumerate(q.values[var]):
             exprs = q.blocks[(var, val)]
+            names = listed.get((var, val))
             if not exprs:
                 flag = "TRUE"
+            elif names:
+                own = [n for n in names if n not in implied]
+                b = block(exprs, own, f"v{vi}_{k}_")
+                if b is None:
+                    flag = "FALSE"
+                else:
+                    alias = {**outer, **dict(zip(own, b[0]))}
+                    nodes = f"[{', '.join(f'{alias[n]}.pre' for n in names)}]"
+                    holds = " AND ".join(b[1] or ["TRUE"])
+                    flag = (f"(SELECT min({nodes}) FROM {', '.join(f'nodes {x}' for x in b[0])} WHERE {holds})"
+                            if own else f"(CASE WHEN {holds} THEN {nodes} END)")
             else:
-                b = _conditions(corpus, exprs, dialect, [], outer=outer, distinct_from=distinct,
-                                ranged=ranged, prefix=f"v{vi}_{k}_", kinds=q.kinds)
+                b = block(exprs, [], f"v{vi}_{k}_")
                 flag = "FALSE" if b is None else "(" + " AND ".join(b[1] or ["TRUE"]) + ")"
+            if with_nodes:
+                parts.append(f"{flag} AS x{vi}_{k}")
+                flag = f"x{vi}_{k}" + (" IS NOT NULL" if names and flag != "FALSE" else "")
+                nodes_of.append(f"WHEN {flag} THEN " + (f"x{vi}_{k}" if flag.endswith("NULL") else "[]::INTEGER[]"))
             whens.append(f"WHEN {flag} THEN {k * weight}")
         terms.append("CASE " + " ".join(whens) + " END")
+        if with_nodes:
+            lists.append("CASE " + " ".join(nodes_of) + " END")
+        elif any(listed.values()):          # worked out in the inner query, where the nodes are
+            parts.append(f"{terms[-1]} AS x{vi}")
+            terms[-1] = f"x{vi}"
         weight *= len(q.values[var])
     combo = " + ".join(reversed(terms)) if terms else "0"
 
-    out = [outer[n] for n in mnames[1:] if n in output_nodes]
+    out = [outer[n] for n in main_names[1:] if n in output_nodes]
     binding = "[" + ", ".join(f"{a}.pre" for a in out) + "]" if out else "NULL::INTEGER[]"
     frm = ", ".join(f"nodes {a}" for a in aliases)
+    if parts:
+        main_list = binding if out else "[]::INTEGER[]"
+        inner = (f"SELECT n0.tree_id AS t, n0.pre AS a, {main_list} AS m, {', '.join(parts)}\n"
+                 f"FROM {frm}\nWHERE " + "\n  AND ".join(where or ["TRUE"]))
+        return (f"SELECT t, a, c, b FROM (\nSELECT t, a, {combo} AS c, {' || '.join(['m'] + lists[::-1])} AS b "
+                f"FROM (\n{inner}\n)\n) WHERE c IS NOT NULL\n"
+                "QUALIFY row_number() OVER (PARTITION BY t, a ORDER BY c, b) = 1\n"
+                "ORDER BY t, a")
     return (f"SELECT t, a, c, b FROM (\n"
             f"SELECT n0.tree_id AS t, n0.pre AS a, {combo} AS c, {binding} AS b\n"
             f"FROM {frm}\nWHERE " + "\n  AND ".join(where or ["TRUE"]) + "\n) WHERE c IS NOT NULL\n"
@@ -1729,7 +1883,7 @@ def form_notes(q: Query, dialect: Dialect = DEFAULT) -> list[str]:
     if dialect.legacy:
         return []
     return (list(q.rename_notes) + list(q.define_notes) + unmatched_notes(None, q, dialect, limit=None)
-            + define_notes(q) + list(q.logic_notes))
+            + define_notes(q) + number_notes(q, dialect) + list(q.logic_notes))
 
 
 def _check_words_as_labels(corpus: Corpus, q: Query, dialect: Dialect):
@@ -1908,7 +2062,7 @@ def unmatched_notes(corpus: Corpus | None, q: Query, dialect: Dialect = DEFAULT,
             if e.op == "labelexists":
                 names = [e.a]
             elif e.op in ("wordexists", "lemmaexists"):
-                pattern, nocase = word_pattern(e.a, dialect)
+                pattern, nocase = word_pattern(label_pattern(e.a, dialect), dialect)
                 found = word_none(pattern, e.op == "lemmaexists", nocase)
                 if found:
                     note(e, found, "lemma" if e.op == "lemmaexists" else "word", where)
@@ -2075,17 +2229,80 @@ def tree_id_notes(corpus: Corpus, q: Query) -> list[str]:
     return notes
 
 
+def _section_lines(q: Query) -> list[list[Expr]]:
+    """The lines each section is read with: the main section alone, then
+    each coding value, alternative and none: block with the main section."""
+    return [q.main] + [q.main + exprs for exprs in list(q.blocks.values()) + q.none if exprs]
+
+
+def number_notes(q: Query, dialect: Dialect) -> list[str]:
+    """One number on two patterns within a section: '[1]NEG' and '[1]MD.*'
+    look like one node, but the number is only a part of the name. Between
+    alternatives, or two values of a variable, a number can well stand for
+    the same role."""
+    found: dict[tuple[str, str], None] = {}
+    for lines in _section_lines(q):
+        by_number: dict[str, list[str]] = {}
+        for name in dict.fromkeys(n for e in lines for n in pacql._line_names(e)):
+            m = pacql.NODE_PREFIX.match(name.lstrip("!"))
+            if m:
+                by_number.setdefault(m.group(1), []).append(name)
+        for names in by_number.values():
+            if len({label_pattern(n, dialect) for n in names}) > 1:
+                found.setdefault((names[0], names[1]))
+    return [f"'{a}' and '{b}' are two different nodes: a number keeps names with the same pattern apart, and does "
+            "not say which node is meant. For one node, write one name in every line, and haslabel for another "
+            "label pattern." for a, b in found]
+
+
+def tag_notes(corpus: Corpus, q: Query, dialect: Dialect) -> list[str]:
+    """A word (or lemma) and a label pattern named as daughters of one node,
+    where the pattern matches the word's own tag: 'NP-SBJ idoms konungur',
+    'konungur lemmaexists', 'NP-SBJ idoms N-N' asks for two nodes, and the
+    tag of the word was probably meant. Not when a line relates the two."""
+    notes, seen = [], set()
+    for lines in _section_lines(q):
+        lines = [e for e in lines if e.op in pacql.BINARY]
+        parents: dict[str, set[str]] = {}
+        for e in lines:
+            if e.op in PARENT_OPS and not e.negated:
+                parents.setdefault(e.b, set()).add(e.a)
+        words = [n for n in parents if q.kinds.get(n) in ("wordexists", "lemmaexists")]
+        for word in words:
+            for tag in parents:
+                if (word, tag) in seen or tag in q.kinds or not parents[word] & parents[tag] \
+                        or any({e.a, e.b} == {word, tag} for e in lines):
+                    continue
+                seen.add((word, tag))
+                lemma = q.kinds[word] == "lemmaexists"
+                try:
+                    pattern, nocase = word_pattern(label_pattern(word, dialect), dialect)
+                    neg, pattern = negated_word(pattern, dialect)
+                    ids = (corpus.lemma_ids if lemma else corpus.word_ids)(pattern, dialect, nocase)
+                    labels = corpus.label_ids(label_pattern(tag, dialect), dialect)
+                except PacqlError:
+                    continue
+                if neg or not ids or not labels or not corpus.has_word_with_label(ids, labels, lemma):
+                    continue
+                notes.append(f"'{word}' and '{tag}' are two different nodes here, a word and another node beside it. "
+                             f"To say what the label of '{word}' is, write '{word} haslabel "
+                             f"{label_pattern(tag, dialect)}' instead.")
+    return notes
+
+
 def query_notes(corpus: Corpus, q: Query, dialect: Dialect = DEFAULT, limit: int = 4,
                 contents: bool = True) -> list[str]:
     """The notices under the query box, most important first: former
     relation names (pacql.RENAMED), patterns that
-    match nothing, CorpusSearch's '*', names that are one node, logic values that can never hold (the lemma notice is added
-    by the server). ``contents``: False leaves out those about what the
+    match nothing, CorpusSearch's '*', a word and a tag that look like one
+    node, names that are one node, a number on two patterns, logic values
+    that can never hold (the lemma notice is added by the server). ``contents``: False leaves out those about what the
     index holds (an index of only some trees of the files searched)."""
     if dialect.legacy:
         return []
     held = (unmatched_notes(corpus, q, dialect, limit=None) + tree_id_notes(corpus, q)) if contents else []
-    return (list(q.rename_notes) + list(q.define_notes) + held + define_notes(q)
+    held += tag_notes(corpus, q, dialect) if contents else []
+    return (list(q.rename_notes) + list(q.define_notes) + held + define_notes(q) + number_notes(q, dialect)
             + list(q.logic_notes))[:limit]
 
 
@@ -2105,6 +2322,9 @@ def compile_query(corpus: Corpus, q: Query, dialect: Dialect, ranged: bool = Fal
                      "lemmastringexists": "stringexists"}.get(
                 e.op, e.op.replace("lemma", ""))
             raise PacqlError(f"'{line}': this corpus has no lemmas; use {other} for words", e.line)
+    if q.node_meta.get("lemmastring") and not corpus.has_lemmas:
+        raise PacqlError(f"'node lemmastring {q.node_meta['lemmastring'][0]}': this corpus has no lemmas; "
+                         "use nodestring for words", q.meta_lines[("node", "lemmastring", 0)])
     for p, line in pacql.tree_patterns(q):
         corpus.tree_hits(p, line=line)       # a pattern that is an error is one before the search
     if not dialect.legacy and corpus.HINTS:
@@ -2352,6 +2572,27 @@ class ResultSet:
             con.close()
         return nodes, trees, self.corpus.tree_attrs(list(trees))
 
+    NO_LEMMA = "_"      # in 'meta: node lemmastring', for a word without a lemma
+
+    def _lemmas(self, trees) -> dict[int, list[tuple[int, str]]]:
+        """{tree: [(terminal number, lemma)]} of every word of the trees, in
+        order. The words are those of nodestring, but the parts of a split
+        word have a lemma each, as in spanslemmastring."""
+        out: dict[int, list] = {t: [] for t in trees}
+        if not out:
+            return out
+        cur = self.corpus.con.cursor()
+        cur.register("_trees", pa.table({"t": pa.array(out, pa.int32())}))
+        try:
+            for t, at, lemma in cur.execute(
+                    "SELECT n.tree_id, n.leaf_start, l.lemma FROM nodes n SEMI JOIN _trees w ON n.tree_id = w.t "
+                    "LEFT JOIN lemmas l USING (lemma_id) WHERE n.wpos IS NOT NULL ORDER BY 1, 2").fetchall():
+                out[t].append((at, lemma or self.NO_LEMMA))
+        finally:
+            cur.unregister("_trees")
+            cur.close()
+        return out
+
     def _chunks(self):
         for i in range(0, len(self.results), self.CHUNK):
             yield self.results[i:i + self.CHUNK]
@@ -2556,6 +2797,7 @@ class ResultSet:
         rows = []
         positions = {}                # tree -> word positions (see word_positions)
         node_cols = pacql.node_columns(q)
+        lemmas = self._lemmas(trees) if q.node_meta.get("lemmastring") else {}
         for r in results:
             text_no, _ordinal, ref, text, treewords, words, mask = trees[r.tree_id][:7]
             codes = self.codes(r.combo, text_no, tree_attrs.get(r.tree_id), r.tree_id)
@@ -2575,6 +2817,8 @@ class ResultSet:
                     row.append(self.corpus.labels[nd[0]])
                 elif kind == "nodewords":
                     row.append(str(nd[2]))
+                elif kind == "lemmastring":
+                    row.append(" ".join(lemma for at, lemma in lemmas[r.tree_id] if nd[3] <= at <= nd[4]))
                 else:
                     span = slice(nd[3], nd[4] + 1)
                     row.append(legacy_text(list(words[span])) if legacy

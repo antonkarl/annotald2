@@ -24,6 +24,7 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
 <a href="/docs/treebankstudio-manual">the local Treebank Studio manual</a>.</p>
 
 <ul>
+  <li><a href="#v2.0.0b13">Annotald 2.0.0b13 with Treebank Studio 1.0.0b8</a> (21 December 2026)</li>
   <li><a href="#v2.0.0b12">Annotald 2.0.0b12 with Treebank Studio 1.0.0b7</a> (21 December 2026)</li>
   <li><a href="#v2.0.0b11">Annotald 2.0.0b11 with Treebank Studio 1.0.0b6</a> (20 December 2026)</li>
   <li><a href="#v2.0.0b10">Annotald 2.0.0b10 with Treebank Studio 1.0.0b5</a> (16 December 2026)</li>
@@ -33,6 +34,39 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
   <li><a href="#v2.0.0b6">Annotald 2.0.0b6 with Treebank Studio 0.4.4</a> (7 December 2026)</li>
   <li><a href="#v2.0.0b5">Annotald 2.0.0b5 with Treebank Studio 0.4.2</a> (1 December 2026)</li>
 </ul>
+
+<h2 id="v2.0.0b13">Annotald 2.0.0b13 with Treebank Studio 1.0.0b8 — 21 December 2026</h2>
+
+<p>The ninth public beta of Annotald 2. The download installs Annotald 2.0.0b13 and Treebank Studio 1.0.0b8. Annotald itself is unchanged since 2.0.0b10; this release brings a new Treebank Studio, in which some queries with several coding variables give different codes than before.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.0b13/annotald-tbs-v2.0.0b13.zip"><code>annotald-tbs-v2.0.0b13.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder. Your settings, corpora and search indexes are kept. If you update from 2.0.0b9 or earlier, the search index of each corpus you have added must be rebuilt once: Treebank Studio offers to do it when it starts, or run <code>tbs corpus reindex all</code>.</p>
+<p><strong>Changed in Treebank Studio 1.0.0b8: each coding variable is coded on its own</strong></p>
+<p>Two coding variables can now say something about the same node by different names. This query codes direct objects for type and for case:</p>
+<pre><code>IP-MAT idoms NP-OB1
+
+type:pro
+NP-OB1 idoms PRO-.*
+
+type:other
+
+case:dat
+NP-OB1 idoms .*-D
+
+case:other</code></pre>
+<p>For an object that is a dative pronoun, the word that <code>type:pro</code> finds is also the word that <code>case:dat</code> finds, so the codes are now <code>pro</code> and <code>dat</code>. Before, different names were different nodes in the whole query. The pronoun was then already taken, and the case came out as <code>other</code>, without any message. In IcePaHC 2024.03 961 clauses get another code for this reason.</p>
+<ul>
+  <li><strong>Which queries are affected:</strong> those where two coding variables, or <code>either:</code> groups, use different names that can match the same node, as <code>PRO-.*</code> and <code>.*-D</code> above. If you have results from such a query, run it again. Other queries give the same results as before.</li>
+  <li><strong>What stays the same:</strong> the same name is the same node everywhere in a query. Within one section, together with the main section, different names are still different nodes.</li>
+  <li><strong>New errors that prevent wrong codes:</strong> if two variables use one name for what must be two nodes, such as <code>PRO-.*</code> under the subject in one and under the object in the other, the query stops and says so. Give the nodes names of their own: <code>[1]PRO-.*</code> and <code>[2]PRO-.*</code>.</li>
+  <li><strong><code>none:</code> blocks can use the names that alternatives and coding values use.</strong> The block still has nodes of its own.</li>
+  <li><strong>New notices</strong> when one number is on two different patterns, as in <code>[1]NEG</code> and <code>[1]MD.*</code> (these are two nodes), and when a word and its tag are written as two nodes. For a word with a certain tag, write <code>konungur haslabel N-N</code>.</li>
+</ul>
+<p>The rules are explained under "Names and nodes" and "How the sections fit together" in the <a href="https://treebankstudio.org/docs/reference#names">query reference</a>.</p>
+<p><strong>Also new</strong></p>
+<ul>
+  <li><strong>Lemmas as a column.</strong> <code>node lemmastring NP-OB1</code> under <code>meta:</code> lists the lemmas of a node's words, as <code>node nodestring</code> lists the words. It needs a corpus with lemmas.</li>
+  <li><strong>Queries with many coding variables are faster,</strong> some of them much faster: where one variable finds a node and several others describe it, and where <code>meta:</code> lists a node that only the coding values name. One query with five variables on IcePaHC took 19 seconds and now takes 0.2.</li>
+</ul>
+<p>This is a beta: please report problems in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
 
 <h2 id="v2.0.0b12">Annotald 2.0.0b12 with Treebank Studio 1.0.0b7 — 21 December 2026</h2>
 

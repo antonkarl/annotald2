@@ -20,7 +20,7 @@ of lines), so the k-th word here is the k-th word in the query box.
 """
 from __future__ import annotations
 
-from .pacql import (BINARY, node_columns, EXISTS, LOCAL_WORDS, NEAR, NUMBERED, STRING, STRING_EXISTS, TREE_ID, TREE_NODE, TRACE, VIA, DEFAULT, Expr,
+from .pacql import (BINARY, another_name, node_columns, EXISTS, LOCAL_WORDS, NEAR, NUMBERED, STRING, STRING_EXISTS, TREE_ID, TREE_NODE, TRACE, VIA, DEFAULT, Expr,
                     Query, bound_names, canonical, parse, _label_slots)
 from .treeid import NAMES as TREE_NAMES, TreePattern
 
@@ -310,7 +310,8 @@ class _Reader:
         variables (or either:/or: alternatives): a name is one node in a
         result, so 'pronoun:1' is about the object that 'ov' describes, not
         any object. Said here instead of in a notice under the query box,
-        whether or not the main section names the node. The anchor is left
+        whether or not the main section names the node. Another name is
+        surely another node only if the main section names this one. The anchor is left
         out: every value is about it."""
         q = self.q
         groups = list(q.hidden) + list(q.coding)
@@ -331,8 +332,30 @@ class _Reader:
                 said = others[0] if len(others) == 1 else ", ".join(others[:-1]) + " and " + others[-1]
                 items.append([{"t": f"{var}:{val} is about the same "}, {"node": node, "name": name},
                               {"t": f" as {said}. For a different one, give it a name of its own, "
-                                    f"e.g. [2]{name} (always a different node)."}])
+                                    f"e.g. {another_name(name).replace('[1]', '[2]')} (always a different node)."
+                               if name in self.main else
+                               f" as {said}. To code any such node, whichever {others[0]} is about, give it a name "
+                               f"of its own, e.g. {another_name(name).replace('[1]', '[2]')}."}])
         return items
+
+    def maybe_one(self):
+        """Two nodes with different numbers that can be one node, as ((name,
+        scope), (name, scope)), or None: new nodes of two variables (or
+        either:/or: groups), or of a none: block and a variable, that
+        neither section names together."""
+        q = self.q
+        new = [(var, set(bound_names(q.blocks[(var, val)])) - self.main, ("values",))
+               for var in q.hidden + q.coding for val in q.values[var]]
+        new += [(j, names, ("none", j)) for j, names in enumerate(self.block_new)]
+        for i, (v, first, scope) in enumerate(new):
+            for w, second, other in new[i + 1:]:
+                if v == w or scope[0] == other[0] == "none":
+                    continue
+                for x in sorted(first, key=lambda n: self.number[(scope, n)] if (scope, n) in self.number else 0):
+                    for y in sorted(second):
+                        if (scope != other or x != y) and (other[0] == "none" or x not in second and y not in first):
+                            return (x, scope), (y, other)
+        return None
 
     def read(self) -> dict:
         q = self.q
@@ -391,7 +414,8 @@ class _Reader:
 
             def named(key):
                 return [{"t": f" (column {q.meta_names[key]})"}] if key in q.meta_names else []
-            plain = {"firstwordposition": "the position of the first word of ",
+            plain = {"lemmastring": "the lemmas of the words of ",
+                     "firstwordposition": "the position of the first word of ",
                      "lastwordposition": "the position of the last word of "}
             items = []
             for what, n, _column, key in columns:
@@ -404,7 +428,13 @@ class _Reader:
             items += [[{"t": f"the text's {w}"}] + named(("text", w)) for w in q.text_meta]
             blocks.append({"title": "Listed for each result", "items": items})
         if len([x for x in self.names.values() if x != TREE_NODE]) > 1:
-            blocks.append({"title": "", "intro": [{"t": "Nodes with different numbers are always different nodes."}],
+            pair = self.maybe_one()
+            blocks.append({"title": "", "intro": [{"t": "Nodes with different numbers are always different nodes."}]
+                           if pair is None else
+                           [{"t": "Nodes with different numbers are different nodes, but two that no section names "
+                                  "together can be the same node, here for example "},
+                            {"node": self.node_of(*pair[0]), "name": pair[0][0]}, {"t": " and "},
+                            {"node": self.node_of(*pair[1]), "name": pair[1][0]}, {"t": "."}],
                            "items": []})
         for (_, val), exprs in q.blocks.items():           # roles for lines not read above
             for e in exprs:

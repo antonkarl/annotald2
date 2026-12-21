@@ -461,7 +461,7 @@ none:
 IP-SUB idoms NP-SBJ
 NP-SBJ idoms PRO.*</pre>
 <p>A result stands if there is no way to find the nodes of the block so that all its lines
-hold. A name that the main section uses means the same node in the block; a name used only
+hold. A name that the main section uses means the same node in the block; any other name
 in the block is a new node, "some node". The main section's nodes are found first, and
 then the block must fail for them. So with <code>NP-SBJ</code> in the main section
 (<code>IP-SUB idoms NP-SBJ</code>), the same block means a subject that has no pronoun, as
@@ -757,8 +757,9 @@ corpus, a notice under the query box says so.</p>
 stand for a <b>node</b> of the tree, and two rules connect them:</p>
 <ul>
   <li><b>The same name is the same node</b>, in every line where it is written.</li>
-  <li><b>Different names are different nodes</b>, even when their patterns overlap
-      (<a href="#prefixes">more below</a>). <code>IP-.* idoms NP-SBJ</code> with
+  <li><b>Different names are different nodes</b> within a section, even when their patterns overlap
+      (<a href="#prefixes">more below</a>). A section here is the main section, or a coding value,
+      alternative or <code>none:</code> block together with the main section. <code>IP-.* idoms NP-SBJ</code> with
       <code>IP-MAT idoms NP-OB1</code> asks for two clauses (10,896 main clauses in IcePaHC
       2024.03); with <code>IP-MAT</code> in both lines it is one clause (15,256).</li>
 </ul>
@@ -798,25 +799,32 @@ node: <code>NP-OB1 idoms N-D</code> with <code>N-D idomsleaf manni</code> (33). 
 <code>N-D</code>: objects in a tree that has another <i>manni</i> (14). With
 <code>'manni' stringexists</code> after the first line, it is no node, only a test of the tree: objects in
 a tree that has the word anywhere (47).</p>
-<p>Names in <code>none:</code> blocks, alternatives and coding values follow the same rules within
-what each section can see (<a href="#sections">how the sections fit together</a>). In the query box,
+<p>Two coding variables can say something about one node by different names, such as its type and its
+case (<a href="#sections">how the sections fit together</a>). In the query box,
 putting the cursor on a name shades every place where the same node is named, a name that is
 no node is grey, and <b>How it is read</b> numbers the nodes and says what each line means.</p>
 
 <h2 id="prefixes">Two nodes with the same pattern</h2>
 <p>To use two different nodes matched by the same pattern, give them a number prefix, as in
-CorpusSearch. <code>[1]NP.*</code> and <code>[2]NP.*</code> are different nodes, both
+CorpusSearch. <code>[1]NP.*</code> and <code>[2]NP.*</code> are different names, both
 matched by <code>NP.*</code>; refer to them by these names elsewhere in the query. A prefix is a
 number: <code>[x]NP.*</code> is a regular expression (one character from the brackets, then
 <code>NP</code>), which matches no label.</p>
 <pre class="query">[1]NP.* hassister [2]NP.*</pre>
-<p>The other way round: <b>different names are always different nodes</b>, also when
+<p>The number is only a part of the name and does not say which node is meant: <code>[1]NEG</code> and
+<code>[1]MD.*</code> are two names, and within a section two nodes (a notice says so). A number is
+needed only when one pattern stands for two nodes, and a query is easiest to read when each node of a
+section has a number of its own. In different alternatives, or different values of one variable, the
+same number can well stand for the same role. To say more about one node, write its whole name
+again; for another label pattern on it, use <code>haslabel</code>: <code>PRO-.* haslabel .*-N</code>.</p>
+<p>The other way round: <b>different names are different nodes</b> within a section, also when
 their patterns overlap. <code>IP-.* idoms NP-SBJ</code> together with
 <code>IP-MAT idoms NP-OB1</code> asks for two clauses, an <code>IP-.*</code> and a
 separate <code>IP-MAT</code>; to talk about one clause, write its name the same way in every
 line. Likewise <code>NP-SBJ idoms PRO-.*</code> and <code>NP-SBJ idomsfirst .*</code> need
 two different children. Here PaCQL differs from CorpusSearch, where two different names may
-be the same node and only <code>[1]</code> and <code>[2]</code> keep nodes apart.</p>
+be the same node: there only two different numbers on the same pattern (<code>[1]NP*</code> and
+<code>[2]NP*</code>) keep nodes apart, not a number on one of them, nor numbers on different patterns.</p>
 
 <h2 id="anchor">Choosing the anchor: @</h2>
 <p>There is one result per anchor, and the anchor is the first name of the first section.
@@ -1016,6 +1024,23 @@ tree's full <a href="#treeid">ID</a> (column <code>id</code>). The TSV and XLSX 
 ID in any case, after <code>treeid</code>, if the corpus has tree IDs; the line shows it with the results
 on the page too, and can give the column another name (<code>tree ref:id</code>). If another column is
 called <code>id</code>, the one with the ID is called <code>id2</code>.</p>
+<p id="lemmastring"><code>node lemmastring A</code> is the lemmas of A's words, as <code>nodestring</code> is
+the words themselves: <code>node verb:lemmastring VBN</code> gives <i>taka</i> for the participle <i>tekið</i>, for instance. It needs a corpus with lemmas (otherwise an error). A split word has a lemma for each of its
+parts, as in <a href="/docs/relations#spanslemmastring">spanslemmastring</a>: <i>manninn</i>
+(<code>manni$ $nn</code>) gives <i>maður hinn</i>. A word without a lemma is <code>_</code>. Only what A
+dominates is included: in <code>(RP fram$) (VB $taka)</code> the particle is a node of its own, and the verb's
+lemma is <i>taka</i>. The particle can have its own column:</p>
+<pre class="query">IP-(MAT|SUB) idoms VB
+
+particle:yes
+RP iprecedes VB
+
+particle:no
+
+meta:
+node verb:lemmastring VB
+node prefix:lemmastring RP</pre>
+<p>Here <code>prefix</code> is <code>-</code> for a verb without a particle.</p>
 <p>Three <code>node</code> columns say where a node's words are in the sentence. Words are
 counted as in the text column: no punctuation, traces or other empty categories, and a word
 split in the annotation (<code>mál$ $ið</code>) is one word.</p>
@@ -1082,18 +1107,18 @@ anything else, wherever it is written.</p>
   <tr><td>the main section</td><td>itself</td><td>the nodes of the query; the first one (or the one
       marked with <a href="#anchor"><code>@</code></a>) is the anchor</td></tr>
   <tr><td><code>none:</code></td><td>the main section</td><td>new nodes, which must differ from the main
-      section's nodes; no other section can use them</td></tr>
+      section's nodes; no other section can use them. A name that another section also uses
+      is still a node of the block's own</td></tr>
   <tr><td><code>either:</code>/<code>or:</code>, coding values</td><td>the main section, and the other alternatives and
-      values of the same combination</td><td>new nodes, which must differ from all other nodes of the
-      combination</td></tr>
+      values of the same combination</td><td>new nodes, which must differ from the main section's
+      nodes and from the other nodes the same value or alternative names</td></tr>
   <tr><td>logic variables (<code>?x:1</code>)</td><td>the values of the coding variables and of the logic
       variables above, text attributes and the tree's ID</td><td>(names no nodes)</td></tr>
   <tr><td>filters (<code>?!:</code>)</td><td>the same as logic variables</td><td>(names no nodes)</td></tr>
   <tr><td><code>meta:</code></td><td>the main section, alternatives and coding values (<code>-</code> where the value
       that names the node does not apply)</td><td>(names no new nodes)</td></tr>
 </table>
-<p><b>Same name, same node; different names, different nodes</b>, within what a section can
-see, also for the new node of a <a href="#new-in-negation">negated relation</a>. A coding value that uses <code>NP-SBJ</code> from the main section is about the same
+<p><b>Same name, same node; different names, different nodes within a section</b>, also for the new node of a <a href="#new-in-negation">negated relation</a>. A coding value that uses <code>NP-SBJ</code> from the main section is about the same
 subject, and a new name in it is another node. With this query, the value <code>n:1</code> is
 given to main clauses with an NP child other than the subject (23,243 in IcePaHC 2024.03), and
 <code>n:0</code> to the 33,792 whose only NP child is the subject:</p>
@@ -1105,8 +1130,10 @@ IP-MAT idoms NP.*
 n:0</pre>
 <p>The same lines in a <code>none:</code> block leave only those 33,792, since a block's new
 nodes also differ from the main section's nodes. A <code>none:</code> block sees nothing but the
-main section: a name that only a coding value or an alternative finds is an error there, and
-its new nodes may be the same nodes that an alternative or a value finds. Main clauses with a
+main section. It says what is not there, so its other nodes are its own, also when an alternative or
+a coding value uses the same name, and they may be the very nodes that one finds. Such a name must be
+tied to the main section by a line of the block (<code>IP-MAT idoms NP-OB1</code>); otherwise it would be any
+such node in the tree, which is an error, since the other section's node was probably meant. Main clauses with a
 finite verb and a subject or an object (28,474), with a <code>none:</code> block that rules out
 any NP child: none are left, because the block's NP may be the very subject or object that the
 alternative found.</p>
@@ -1120,11 +1147,28 @@ IP-MAT idoms NP-SBJ
 
 or:
 IP-MAT idoms NP-OB1</pre>
-<p>Alternatives and values see each other within a combination, so a new name used in two
-coding variables is the same node whenever both values apply, and a node of its own otherwise.
-To keep the values easy to read, introduce a new name in one value and use it only there, and
-use the main section's names for anything shared. A query with a new name in two variables
-(or in a variable and an <code>either:</code>/<code>or:</code> group) gets a notice saying so.</p>
+<p id="variables"><b>Each coding variable is about the main section's nodes, whatever the other variables
+say.</b> So different names in two variables can be the same node. Here the pronoun that
+<code>type:pro</code> finds is also the dative word that <code>case:dat</code> finds (979 clauses in
+IcePaHC 2024.03):</p>
+<pre class="query">IP-MAT idoms NP-OB1
+
+type:pro
+NP-OB1 idoms PRO-.*
+
+type:other
+
+case:dat
+NP-OB1 idoms .*-D
+
+case:other</pre>
+<p>The same name in two variables is still the same node, whenever both values apply. That is useful when
+one variable finds a node and another says something about it: with <code>object</code> found under
+<code>ov:1</code> and <code>ov:0</code>, <code>pronoun:1</code> with <code>object idoms PRO.*</code> is about that object.
+It also means that two different nodes need two names. For subjects and objects that are pronouns, write
+<code>NP-SBJ idoms [1]PRO-.*</code> in one variable and <code>NP-OB1 idoms [2]PRO-.*</code> in the other; with
+<code>PRO-.*</code> in both, one pronoun would have to be in the subject and in the object, and the query is an
+error that says so. <code>either:</code>/<code>or:</code> alternatives follow the same rules as coding values.</p>
 
 <h2 id="words">What counts as a word</h2>
 <p>Punctuation, <code>CODE</code>, empty categories (<code>*T*-1</code>,

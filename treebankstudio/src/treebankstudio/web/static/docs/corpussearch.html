@@ -69,6 +69,17 @@ CS users are used to special wildcards in patterns like <code>NP-SBJ*</code> whe
 that anything can come after the J. This is not standard regular expression syntax. If you want 
 to achieve the same in PaCQL, write <code>NP-SBJ.*</code> instead. 
 
+<h3>Same node or different nodes</h3>
+<p>In CS, two different patterns may match the same node, and only <code>[1]NP*</code> and
+<code>[2]NP*</code>, two different numbers on the same pattern, keep nodes apart. In PaCQL, different
+names are different nodes within a section of the query, so <code>NP-SBJ idoms PRO.*</code> and
+<code>NP-SBJ idoms .*-N</code> together ask for two words. For one word that is both, write
+<code>PRO.* haslabel .*-N</code>. In two different coding variables, the two patterns can match the
+same node, as in the columns of a CS coding query. One difference remains there: the same name in two
+variables is one node in PaCQL, so pronouns in the subject and in the object need
+<code>[1]PRO.*</code> and <code>[2]PRO.*</code>. The rules are under
+<a href="/docs/reference#names">Names and nodes</a>.</p>
+
 <h3>On node and anchor</h3>
 
 In CS, one uses <code>node:</code> to search within some type of node or nodes and get results 

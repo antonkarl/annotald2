@@ -33,22 +33,26 @@ from ..xlsx import rows_piece
 
 
 def lemma_notice(query, corpus) -> str | None:
-    """A query that matches lemmas, on a corpus with lemmas in some texts
-    only (IPCHG: 98 of 145): say that the other texts can hardly match.
-    None otherwise."""
+    """A query that matches or lists lemmas, on a corpus with lemmas in some
+    texts only (IPCHG: 98 of 145): say that the other texts can hardly match,
+    or what the column has there. None otherwise."""
     if corpus is None or not getattr(query, "main", None):
         return None
     ops = lemma_relations(query)
-    if not ops or not corpus.has_lemmas:
+    listed = bool(query.node_meta.get("lemmastring"))
+    if not (ops or listed) or not corpus.has_lemmas:
         return None
     with_lemmas, texts = corpus.lemma_texts
     if with_lemmas >= texts:
         return None
     rest = texts - with_lemmas
+    column = f"In a lemmastring column, a word without a lemma is {ResultSet.NO_LEMMA}."
+    if not ops:
+        return (f"Only {with_lemmas:,} of the {texts:,} texts in this corpus are lemmatized. {column}")
     return (f"This query matches lemmas ({', '.join(ops)}), but only {with_lemmas:,} of the {texts:,} "
             f"texts in this corpus are lemmatized. In the other {rest:,} "
             f"{'text' if rest == 1 else 'texts'} almost no word has a lemma, so lemma lines "
-            f"hardly ever match there.")
+            f"hardly ever match there." + (f" {column}" if listed else ""))
 
 
 def query_notice(query, corpus, legacy: bool = False) -> str:

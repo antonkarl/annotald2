@@ -70,7 +70,8 @@ links in the table lead to them.</p>
 <h2 id="reading">Reading this page</h2>
 <p>The definitions use the terms of the Relations page (<a href="/docs/relations#bindings">names
 and results</a>). A <b>name</b> stands for a node. A <b>binding</b> gives every name of a section a
-node of one tree, different nodes for different names. A line <b>holds</b> under a binding when
+node of one tree, different nodes for different names (names that only two different coding variables
+or <code>either:</code> groups use may get the same node). A line <b>holds</b> under a binding when
 its relation holds between (or for) the nodes the binding gives its names. The query has one
 <b>result</b> for each node that is the anchor of at least one binding under which every line
 it needs holds. The formulas use this notation (as on the Relations page,
@@ -306,17 +307,17 @@ counts add up as the logic says they must.</p>
       <a class="count" data-query="IP-SUB labelexists&#10;&#10;none:&#10;IP-SUB idoms NEG&#10;IP-SUB !idoms MD.*">44,350</a>, or <code>either:</code> ¬A / <code>or:</code> B,
       <a class="count" data-query="IP-SUB labelexists&#10;&#10;either:&#10;IP-SUB !idoms NEG&#10;&#10;or:&#10;IP-SUB idoms MD.*">44,350</a> (= 46,383 − (2,603 − 570))</td></tr>
   <tr><td>A ⊕ B (exactly one)</td><td><code>either:</code> A / <code>or:</code> B, and a
-      <code>none:</code> block with both: <a class="count" data-query="IP-SUB labelexists&#10;&#10;none:&#10;IP-SUB idoms [1]NEG&#10;IP-SUB idoms [1]MD.*&#10;&#10;either:&#10;IP-SUB idoms NEG&#10;&#10;or:&#10;IP-SUB idoms MD.*">5,913</a>
+      <code>none:</code> block with both: <a class="count" data-query="IP-SUB labelexists&#10;&#10;none:&#10;IP-SUB idoms NEG&#10;IP-SUB idoms MD.*&#10;&#10;either:&#10;IP-SUB idoms NEG&#10;&#10;or:&#10;IP-SUB idoms MD.*">5,913</a>
       (= 6,483 − 570)</td></tr>
 </table>
-<p>The last one, written out. The block's names get number prefixes because a block may not use
-a name that an alternative uses (<a href="#either">either:/or:</a>); as the block's own names
-they are its own nodes anyway:</p>
+<p>The last one, written out. The block and the alternatives both write <code>NEG</code> and
+<code>MD.*</code>, but a block has <a href="/docs/reference#sections">nodes of its own</a>: it rules out a
+clause with both, whichever of them an alternative has found.</p>
 <pre class="query">IP-SUB labelexists
 
 none:
-IP-SUB idoms [1]NEG
-IP-SUB idoms [1]MD.*
+IP-SUB idoms NEG
+IP-SUB idoms MD.*
 
 either:
 IP-SUB idoms NEG
@@ -537,7 +538,8 @@ and, or and not work on the answers.</p>
       otherwise value 0. Each condition is an ordinary set of lines, as complex as it needs to be.</li>
   <li><b>Names of their own</b> for the nodes each variable adds (<code>[1]PRO.*</code>,
       <code>[2]PRO.*</code>), so that the conditions are independent: a name that two variables share
-      is one node, and a notice says so. Nodes the conditions should share go in the first section.</li>
+      is one node, while the nodes behind two different names may or may not be the same. Nodes the
+      conditions should share go in the first section.</li>
   <li><b>The logic in a <a href="#filter">filter</a></b> (to keep or remove results) or in a
       <a href="#logic">logic variable</a> (to classify them), with <code>and</code>, <code>or</code>,
       <code>not</code> and parentheses as deep as needed.</li>
@@ -675,8 +677,8 @@ node whose label does not match, which CorpusSearch has no way to say. A CorpusS
 writes <code>NP-SBJ idoms !PRO.*</code> in PaCQL gets the other meaning (<a href="#not-label">a
 negated label</a>).</p>
 <p><b>Different names.</b> In CorpusSearch, different names joined by <code>AND</code> may still be
-the same node, unless number prefixes keep them apart; in PaCQL different names are always
-different nodes. A conjunction in PaCQL therefore says more: <code>IP-.* idoms NP-SBJ</code> and
+the same node, unless they are the same pattern with two different number prefixes; in PaCQL different
+names within a section are different nodes. A conjunction in PaCQL therefore says more: <code>IP-.* idoms NP-SBJ</code> and
 <code>IP-MAT idoms NP-OB1</code> are two clauses.</p>
 <p><b>How far <code>NOT</code> reaches.</b> CorpusSearch's <code>NOT</code> rules a structure out for
 the whole boundary node (<code>node:</code>), so with <code>node: $ROOT</code> one clause with a subject

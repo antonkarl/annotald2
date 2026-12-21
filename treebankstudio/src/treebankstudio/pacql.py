@@ -159,6 +159,8 @@ from .treeid import COLUMNS as TREE_COLUMNS, TreePattern
 BINARY = {"idoms", "idomsfirst", "idomslast", "idomsonly", "idomsnumber", "idomsmod", "doms",
           "sprec", "isprec", "precedes", "iprecedes", "hassister", "sameindex", "ccommands",
           "idomsviatrace", "domslowest", "domslocal"}
+# relations that make B a child of A
+PARENT_OPS = {"idoms", "idomsfirst", "idomsnumber", "idomslast", "idomsonly"}
 NUMBERED = {"idomsnumber"}    # "A idomsnumber 2 B": a position before B
 VIA = {"idomsmod"}            # "A idomsmod NP|CONJP B": the labels allowed in between
 # "A domslocal IP-SUB.* B": the labels not looked into; "A domswordslocal
@@ -409,6 +411,10 @@ class Dialect:
         return not self.legacy
 
     @property
+    def names_by_section(self):      # different names, different nodes: within a section (views)
+        return not self.legacy
+
+    @property
     def negation_distinct(self):     # 'A !rel B', B new: not a node already named
         return not self.legacy
 
@@ -568,6 +574,30 @@ class Subquery:
     # main section's names: the nodes a block's new nodes must differ from
     none: list[list[Expr]] = field(default_factory=list)
     main_names: set[str] = field(default_factory=set)
+    # the lines by section: the main section, then the value of each variable.
+    # Empty (the 2015 dialect): all lines are one section
+    sections: list[list[Expr]] = field(default_factory=list)
+
+    def views(self) -> list[tuple[set[str], list[Expr]]] | None:
+        """For each section, the nodes it sees and its lines. A section sees
+        the main section's nodes and those its own lines name. Different
+        names are different nodes when some section sees both (apart); the
+        nodes that two coding variables add may be one node, so that each
+        variable is about the main section's nodes, whatever the others say.
+        None: every node is seen everywhere."""
+        if not self.sections:
+            return None
+        bound = set(bound_names(self.exprs))
+
+        def named(lines):
+            return {n for e in lines for n in _line_names(e)} & bound
+        main = named(self.sections[0]) | (self.main_names & bound)
+        return [(main | named(lines), lines) for lines in self.sections]
+
+
+def apart(views, x: str, y: str) -> bool:
+    """Whether two names must be different nodes (Subquery.views)."""
+    return views is None or any(x in seen and y in seen for seen, _ in views)
 
 
 @dataclass
@@ -575,7 +605,7 @@ class Query:
     text: str
     subqueries: list[Subquery]
     coding: list[str]               # coding variable names, in order
-    # label/nodewords/nodestring/firstwordposition/lastwordposition -> node
+    # label/nodewords/nodestring/lemmastring/firstwordposition/lastwordposition -> node
     # names; wordsbetween -> names a pair at a time (A1, B1, A2, B2, ...)
     node_meta: dict[str, list[str]] = field(default_factory=dict)
     tree_meta: list[str] = field(default_factory=list)             # treewords, treeid, id
@@ -823,7 +853,9 @@ def parse(query: str, dialect: Dialect = DEFAULT, text_attributes=(), text_key: 
         exprs = list(main)
         for key in combo:
             exprs.extend(blocks[key])
-        q.subqueries.append(Subquery(codes={v: val for v, val in combo if v not in q.hidden}, exprs=exprs))
+        q.subqueries.append(Subquery(codes={v: val for v, val in combo if v not in q.hidden}, exprs=exprs,
+                                     sections=[list(main)] + [list(blocks[key]) for key in combo]
+                                     if dialect.names_by_section else []))
     if not q.subqueries:
         q.subqueries.append(Subquery(codes={}, exprs=list(main)))
     q.main, q.values = list(main), {v: list(variations[v]) for v in all_vars}
@@ -865,6 +897,7 @@ def parse(query: str, dialect: Dialect = DEFAULT, text_attributes=(), text_key: 
         _check(sq)
     _check_none(q)
     if not dialect.legacy:
+        _check_parents(q, dialect)
         _check_columns(q, text_key)
     return q
 
@@ -878,13 +911,61 @@ def _line_names(e: Expr) -> list[str]:
     return [e.a, e.b] if e.op in BINARY else [e.a]
 
 
+def another_name(name: str) -> str:
+    """A name with the same pattern for another node: [1]NP for NP, [2]NP for
+    [1]NP. '!' stays first."""
+    neg = "!" if name.startswith("!") else ""
+    m = NODE_PREFIX.match(name[len(neg):])
+    return f"{neg}[{int(m.group(1)) + 1}]{m.group(2)}" if m else f"{neg}[1]{name[len(neg):]}"
+
+
+def _check_parents(q: Query, dialect: Dialect):
+    """One name is one node in every section, and a node has one parent. So
+    'NP-SBJ idoms PRO' in one variable and 'NP-OB1 idoms PRO' in another
+    never hold together, and a clause with two pronouns would get the
+    second variable's next value without a word. An error, when no value of
+    the one that names the node can hold with one of the other. Parents are
+    surely two nodes if one of them is the main section's."""
+    main = set(bound_names(q.main))
+    parents = {}                    # (variable, value) -> new name -> (its parent, line)
+    for key, exprs in q.blocks.items():
+        found = parents[key] = {}
+        for e in exprs:
+            if e.op in PARENT_OPS and not e.negated and e.b not in main:
+                found.setdefault(e.b, (e.a, e))
+    groups = q.coding + q.hidden
+    named = {}                      # variable -> new name -> that, for each value with the name
+    for v in groups:
+        named[v] = {}
+        for val in q.values[v]:
+            for name in set(bound_names(q.blocks[(v, val)])) - main:
+                named[v].setdefault(name, []).append(parents[(v, val)].get(name))
+    for i, w in enumerate(groups):
+        for v in groups[:i]:
+            first, second = named[v], named[w]
+            for name in sorted(first.keys() & second.keys()):
+                pairs = [(a, b) for a in first[name] for b in second[name]]
+                if all(a and b and a[0] != b[0] and {a[0], b[0]} & main for a, b in pairs):
+                    one, two = sorted((pairs[0][0][1], pairs[0][1][1]), key=lambda x: x.line or 0)
+                    plain = label_pattern(name, dialect)
+                    raise PacqlError(
+                        f"'{name}' is one node wherever the query names it, and a node has one parent, so "
+                        f"'{one.a} {one.op} {name}' (line {one.line}) and '{two.a} {two.op} {name}' (line "
+                        f"{two.line}) never hold together. For two nodes, give them two names: "
+                        f"[1]{plain} and [2]{plain}, each in every line about it", two.line)
+
+
 def _check_none(q: Query):
     """The rules of none: blocks: names of the main
-    section are its nodes; a block's own names are new nodes; a name that
-    only a coding value or an either:/or: alternative binds may not appear
-    (its meaning would change from one combination to the next); a block's
-    nodes are not results, so meta: cannot list them; conditions and
-    negations need a node bound in the main section or in the block."""
+    section are its nodes; a block's other names are nodes of its own, also
+    when a coding value or an either:/or: alternative uses the same name (a
+    block says what is not there, so its nodes cannot be ones found
+    elsewhere). Such a name must be tied to the main section by the block's
+    own lines: without that, 'NP-OB1 idoms PRO.*' would rule out any such
+    node in the tree where the object that a coding value finds was
+    probably meant. A block's nodes are not results, so meta: cannot list
+    them; conditions and negations need a node bound in the main section or
+    in the block."""
     if not q.none:
         return
     main = set(bound_names(q.main))
@@ -892,19 +973,30 @@ def _check_none(q: Query):
     listed = {n for names in q.node_meta.values() for n in names}
     for block in q.none:
         bound = main | set(bound_names(block))
+        tied, more = set(main), True
+        while more:
+            more = False
+            for e in block:
+                if e.op in BINARY and (e.a in tied) != (e.b in tied):
+                    tied |= {e.a, e.b}
+                    more = True
         for e in block:
             for name in _line_names(e):
-                if name in coding:
-                    raise PacqlError(f"{name!r} in a none: block is a node of a coding value or an "
-                                     "either:/or: alternative; a none: block can only use the main "
-                                     "section's nodes (and its own)", e.line)
+                if name in coding and name not in tied:
+                    anchor = next(n for n in bound_names(q.main))
+                    tie = f" (e.g. '{anchor} idoms {name}')" if anchor != TREE_NODE else ""
+                    raise PacqlError(f"{name!r} in a none: block is also a node of a coding value or an "
+                                     "either:/or: alternative, but a none: block has nodes of its own, and no "
+                                     "line of this one ties it to the main section: it would be any such node "
+                                     f"in the tree. Add a line that ties it{tie}, or write "
+                                     f"{another_name(name)} here if any such node is meant", e.line)
             if e.op in EXISTS:
                 continue
             if (e.op in UNARY or e.negated) and e.a not in bound:
                 raise PacqlError(f"{e.a!r} in a none: block does not appear in any two-node relation or "
                                  "exists line of the main section or the block, so there is no node "
                                  "to test", e.line)
-        for name in (set(bound_names(block)) - main) & listed:
+        for name in (set(bound_names(block)) - main - coding) & listed:
             raise PacqlError(f"{name!r} is a node of a none: block, which does not exist in the "
                              "results, so meta: cannot list it", None)
 
@@ -1813,7 +1905,7 @@ def _where(lines, q: Query, text_attributes, hline, dialect: Dialect):
         q.where.append((attr, pattern, negated, n))
 
 
-NODE_META = ("label", "nodewords", "nodestring", "firstwordposition", "lastwordposition")
+NODE_META = ("label", "nodewords", "nodestring", "lemmastring", "firstwordposition", "lastwordposition")
 WORD_POSITIONS = ("firstwordposition", "lastwordposition", "wordsbetween")
 
 
@@ -1855,7 +1947,7 @@ def _meta(lines, q: Query, text_attributes, dialect: Dialect = None, text_key: s
         kinds = {"node": NODE_META + ("wordsbetween",), "tree": ("treewords",) + (("treeid",) if dialect is not None and dialect.legacy else ("treeid", "id")),
                  "text": tuple(text_attributes)}.get(kind, ())
         what, column = _column_name(chunks[1], kind, kinds, n, dialect)
-        if kind == "node" and what in WORD_POSITIONS and dialect is not None and dialect.legacy:
+        if kind == "node" and what in WORD_POSITIONS + ("lemmastring",) and dialect is not None and dialect.legacy:
             raise PacqlError(f"'node {what}' is not in the 2015 dialect", n)
 
         def add(key, again=None):
@@ -1917,12 +2009,12 @@ def _meta(lines, q: Query, text_attributes, dialect: Dialect = None, text_key: s
 def node_columns(q: Query, keys: bool = False):
     """(kind, node name or (A, B) pair, column name) of the 'meta: node'
     columns, in output order: by kind (label, nodewords, nodestring,
-    firstwordposition, lastwordposition, wordsbetween), then as written. A
+    lemmastring, firstwordposition, lastwordposition, wordsbetween), then as written. A
     column without a chosen name is called after its kind, numbered among
     the unnamed ones of that kind ('nodewords', 'nodewords2', ...). With
     ``keys``, each tuple also has the column's key in Query.meta_lines."""
     out = []
-    for kind in NODE_META[:3] + WORD_POSITIONS:
+    for kind in NODE_META[:4] + WORD_POSITIONS:
         names = q.node_meta.get(kind, [])
         if kind == "wordsbetween":
             names = [tuple(names[i:i + 2]) for i in range(0, len(names), 2)]
