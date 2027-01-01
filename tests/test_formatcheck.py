@@ -73,6 +73,39 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(kinds(pair % ""), [])
         self.assertEqual(kinds(pair % " (N b)"), ["lone-split-word"] * 2)
 
+    def test_two_indexes(self):
+        self.assertEqual([x[2:] for x in found("( (IP (NP-1 (D a))\n      (NP-2 (D b))\n      (NP *T*-1-2))\n  (ID T,1))\n")],
+                         [("malformed-index", "(NP *T*-1-2) has more than one index")])
+
+    def lemmas(self, *leaves, sep="-", **kw):
+        words = [f"(N w{sep}l)"] * 40
+        text = "( (NP " + " ".join([*words, *leaves]) + ")\n  (ID T,1))\n"
+        out = formatcheck.check_text(text, Path("x.psd"), set(), **kw)[0]
+        return [(p.kind, p.text) for p in out]
+
+    def test_lemmas(self):
+        self.assertEqual(self.lemmas("(N Ytri-Tungu-ytri-tunga)", "(N fram--fram-)", "(, -)", "(, ---)", "(. .-.)",
+                                     "(CODE a-b-c)", "(, <dash/>)"), [])
+        self.assertEqual(self.lemmas("(N mynda--mynd)", '(" "-"-")', "(N -x)", "(N x-)"), [
+            ("malformed-lemma", "(N mynda--mynd) has 2 -, which do not divide it evenly"),
+            ("malformed-lemma", '(" "-"-") has 2 -, which do not divide it evenly'),
+            ("malformed-lemma", "(N -x) has no word before the -"),
+            ("malformed-lemma", "(N x-) has no lemma after the -")])
+        self.assertEqual([k for k, _ in self.lemmas("(N a=b=c)", "(N a-b-c=a-b)", "(X ===)", sep="=")], ["malformed-lemma"])
+
+    def test_no_lemma(self):
+        self.assertEqual(self.lemmas("(N x)", "(, ,)", '(" ")'), [("no-lemma", "(N x)")])
+        self.assertEqual(self.lemmas(*["(N x)"] * 5), [])  # only some of the words have lemmas
+        self.assertEqual(self.lemmas("(N x)", "(N a--b)", lemmas=""), [])  # as configured: none
+        self.assertEqual(kinds("( (NP (N a-b-c) " + "(N d) " * 9 + "(N e))\n  (ID T,1))\n"), [])  # no lemmas in the file
+
+    def test_escape_dash(self):
+        leaves = "(N Ytri-Tungu-ytri-tunga)", "(, -)", "(, ---)", "(N Ytri<dash/>Tungu-ytri<dash/>tunga)", "(N a--b)"
+        self.assertEqual(self.lemmas(*leaves, escape_dash=True), [
+            ("unescaped-dash", "(N Ytri-Tungu-ytri-tunga)"), ("unescaped-dash", "(, -)"), ("unescaped-dash", "(, ---)"),
+            ("malformed-lemma", "(N a--b) has 2 -, which do not divide it evenly")])
+        self.assertEqual(self.lemmas("(N a-b=a-b)", sep="=", escape_dash=True), [])
+
     def test_line_of_a_node(self):
         text = GOOD + "( (IP-MAT (VBD sat)\n\t  (NP (N a)\n\t      (PP (P in) (, ,)))\n\t  (. .))\n  (ID T,.2))\n"
         self.assertIn((8, 2, "low-punctuation", ", at the end of PP"), found(text))

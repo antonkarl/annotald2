@@ -300,6 +300,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--all", action="store_true", help="with --format-check: list every problem")
     ap.add_argument("-o", "--output", metavar="FILE", help="with --format-check: write every problem to FILE, a table with tabs between the columns; only the counts are shown")
     ap.add_argument("--only", action="append", metavar="KINDS", help="with --format-check: only these kinds of problems, such as low-punctuation,no-id")
+    ap.add_argument("--escape-dash", action="store_true", help="with --format-check: also report hyphens in words and lemmas that are not written <dash/>, in files with word-lemma")
     ap.add_argument("--debug", action="store_true", help="show the Python traceback of an unexpected error (it is always in the log file)")
     # corpus tips are experimental: off unless asked for, and not in --help
     ap.add_argument("--tips", action="append", metavar="CORPUS", help=argparse.SUPPRESS)
@@ -336,7 +337,10 @@ def format_check(args) -> int:
         raise InputError(str(e)) from None
     if not files:
         raise InputError("no .psd files, or .txt files with trees, in " + ", ".join(map(str, paths)))
-    report = formatcheck.check_files(files, labels, marker, only)
+    lemmas = lemma_option(args.lemma_separator if args.lemma_separator is not None else cfg.get("lemma_separator"),
+                          manifest or cfg.get("manifest"))
+    escape_dash = args.escape_dash or bool(only and "unescaped-dash" in only)
+    report = formatcheck.check_files(files, labels, marker, only, lemmas, escape_dash)
     if output:
         report.write(output)
     try:
@@ -366,8 +370,8 @@ def run(argv: list[str] | None = None) -> int:
         raise InputError("--recursive is for folders, with --query or --format-check")
     if args.format_check:
         return format_check(args)
-    for option in ("list", "all", "output", "only"):
-        if getattr(args, option):
+    for option in ("list", "all", "output", "only", "escape-dash"):
+        if getattr(args, option.replace("-", "_")):
             raise InputError(f"--{option} is for --format-check")
     if not args.query and len(args.paths) != 1:
         raise InputError("give one .psd file (or use --query to search several files)")

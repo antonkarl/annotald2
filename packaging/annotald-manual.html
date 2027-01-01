@@ -500,6 +500,10 @@ annotald2 --format-check --list --only low-punctuation,no-id texts/*.psd</code><
   <li><code>--output</code> writes every problem to a file and shows only the counts. The file is a table with tabs
   between the columns, which Excel opens. It may replace an earlier list, but no other file.</li>
   <li>An error in one tree does not hide the others. A tree that cannot be read is not checked for anything else.</li>
+  <li>In a file with lemmas, the separator must divide each word and its lemma evenly: <code>Ytri-Tungu-ytri-tunga</code>
+  passes, <code>mynda--mynd</code> does not. <code>--escape-dash</code> is stricter, for corpora that write a hyphen in a
+  word as <code>&lt;dash/&gt;</code> (<code>Ytri&lt;dash/&gt;Tungu-ytri&lt;dash/&gt;tunga</code>): it reports every hyphen
+  but the one before the lemma, also <code>-</code> and <code>---</code> for a dash.</li>
   <li>The exit status is 1 if there are problems, and 0 if there are none or only warnings.</li>
   <li>Indexes and punctuation follow the rules of the red marks (<a href="#leaves">4.5</a>, <a href="#move">4.2</a>),
   also where <code>format_checks</code> turns those off. If the corpus's punctuation labels have letters, such as
@@ -514,11 +518,14 @@ annotald2 --format-check --list --only low-punctuation,no-id texts/*.psd</code><
 <tr><td><code>no-id</code></td><td>trees without an ID</td></tr>
 <tr><td><code>repeated-id</code></td><td>IDs that another tree in the file has too</td></tr>
 <tr><td><code>misplaced-id</code></td><td>ID nodes that are not at the top of a tree, or a second one</td></tr>
-<tr><td><code>malformed-index</code></td><td>indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ...</td></tr>
+<tr><td><code>malformed-index</code></td><td>indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ..., and traces with two</td></tr>
 <tr><td><code>lone-index</code></td><td>indexes that nothing else in the tree has</td></tr>
 <tr><td><code>no-index</code></td><td>traces (*T*, *ICH*, *CL*) without an index</td></tr>
 <tr><td><code>low-punctuation</code></td><td>punctuation that could be attached higher</td></tr>
 <tr><td><code>lone-split-word</code></td><td>parts of a split word without the other part</td></tr>
+<tr><td><code>malformed-lemma</code></td><td>words that cannot be divided into a word and its lemma</td></tr>
+<tr><td><code>no-lemma</code></td><td>words without a lemma, in a file where nearly all words have one</td></tr>
+<tr><td><code>unescaped-dash</code></td><td>hyphens in a word or lemma that are not written &lt;dash/&gt; (only with --escape-dash)</td></tr>
 <tr><td><code>indentation</code></td><td>files with trees indented unlike the others</td></tr>
 <tr><td><code>possible-low-punctuation</code></td><td>punctuation with only empty categories between it and the edge of its phrase (a warning)</td></tr>
 <tr><td><code>mixed-layouts</code></td><td>files in different layouts (a warning)</td></tr>
@@ -978,6 +985,7 @@ runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else 
 <tr><td><code>--all</code></td><td>with --format-check: list every problem</td></tr>
 <tr><td><code>-o, --output FILE</code></td><td>with --format-check: write every problem to FILE, a table with tabs between the columns; only the counts are shown</td></tr>
 <tr><td><code>--only KINDS</code></td><td>with --format-check: only these kinds of problems, such as low-punctuation,no-id</td></tr>
+<tr><td><code>--escape-dash</code></td><td>with --format-check: also report hyphens in words and lemmas that are not written &lt;dash/&gt;, in files with word-lemma</td></tr>
 <tr><td><code>--debug</code></td><td>show the Python traceback of an unexpected error (it is always in the log file)</td></tr>
 <tr><td><code>--version</code></td><td>show the versions of Annotald and Treebank Studio</td></tr>
 </table>

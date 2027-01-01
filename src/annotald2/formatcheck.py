@@ -20,7 +20,7 @@ from pathlib import Path
 from . import ids
 from .errors import InputError, reason
 from .psd import (LABEL_INDEX, TEXT_INDEX, Layout, PsdError, Tree, walk, format_tree,
-                  id_on_last_line, index_series, parse, split_marker)
+                  id_on_last_line, index_series, is_word_leaf, lemma_separator, parse, split_marker)
 from .server import read_text
 
 # the kinds of problems, in the order they are listed; the names are those of
@@ -33,11 +33,14 @@ KINDS = {
     "no-id": "trees without an ID",
     "repeated-id": "IDs that another tree in the file has too",
     "misplaced-id": "ID nodes that are not at the top of a tree, or a second one",
-    "malformed-index": "indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ...",
+    "malformed-index": "indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ..., and traces with two",
     "lone-index": "indexes that nothing else in the tree has",
     "no-index": "traces (*T*, *ICH*, *CL*) without an index",
     "low-punctuation": "punctuation that could be attached higher",
     "lone-split-word": "parts of a split word without the other part",
+    "malformed-lemma": "words that cannot be divided into a word and its lemma",
+    "no-lemma": "words without a lemma, in a file where nearly all words have one",
+    "unescaped-dash": "hyphens in a word or lemma that are not written <dash/> (only with --escape-dash)",
     "indentation": "files with trees indented unlike the others",
     # warnings: these may be as they should
     "possible-low-punctuation": "punctuation with only empty categories between it and the edge of its phrase",
@@ -115,6 +118,7 @@ def read(src: str) -> tuple[list[tuple[int, Tree]], list[tuple[int, int, str]], 
 
 _LETTER_INDEX = re.compile(r"[^-=][-=](o+)$")
 _BARE_TRACE = re.compile(r"\*(T|ICH|CL)\*$")
+_INDEXES = re.compile(r"\*[^-]*((?:-\d+){2,})$")  # *T*-1-2
 
 
 def is_punctuation(t: Tree, labels: set[str]) -> bool:
@@ -181,6 +185,11 @@ def index_problems(t: Tree):
         m = LABEL_INDEX.match(n.label)
         letters = None if m else _LETTER_INDEX.search(n.label)
         trace = TEXT_INDEX.match(n.text) if n.is_leaf else None
+        several = _INDEXES.match(n.text) if n.is_leaf else None
+        if several:
+            yield n, "malformed-index", f"({n.label} {n.text}) has more than one index"
+            for index in several.group(1)[1:].split("-"):  # what it is linked to is not alone
+                places.setdefault(index, []).extend([(n, "")] * 2)
         if n.is_leaf and not m and not letters and _BARE_TRACE.match(n.text):
             yield n, "no-index", f"({n.label} {n.text})"
         for index, shown in ((m.group(3) if m else letters.group(1) if letters else None, n.label),
@@ -211,6 +220,47 @@ def split_word_problems(trees: list[tuple[int, Tree]], mark: str):
             out[num].append((w, f"{w.text}: the word before it does not end in {mark}"))
         elif opens[i] and not (i + 1 < len(words) and closes[i + 1]):
             out[num].append((w, f"{w.text}: the word after it does not start with {mark}"))
+    return out
+
+
+def even_halves(text: str, sep: str) -> tuple[str, str] | None:
+    """Word and lemma, divided at the middle separator: a word with a hyphen
+    has a lemma with one too, Ytri-Tungu-ytri-tunga, and --- is a hyphen
+    with its lemma. None if there is no middle one, or nothing on one side."""
+    parts = text.split(sep)
+    half = len(parts) // 2
+    word, lemma = sep.join(parts[:half]), sep.join(parts[half:])
+    return (word, lemma) if len(parts) % 2 == 0 and word and lemma else None
+
+
+NEARLY_ALL = 0.95  # of a file's words with a lemma: one without is a mistake
+
+
+def lemma_problems(trees: list[tuple[int, Tree]], sep: str, escape_dash: bool):
+    """{tree number: [(leaf, kind, description)]} for how words and lemmas are
+    written, word-lemma or word=lemma."""
+    out = collections.defaultdict(list)
+    without = []
+    words = 0
+    for num, t in trees:
+        for n in walk(t):
+            if not n.is_leaf or n.label == "ID" or n.label.startswith("CODE") or _is_empty(n) or n.text[0] == "{":
+                continue
+            word = is_word_leaf(n)
+            words += word
+            if sep not in n.text:
+                if word:
+                    without.append((num, n))
+            elif n.text != sep and even_halves(n.text, sep) is None:
+                count = n.text.count(sep)
+                out[num].append((n, "malformed-lemma", f"({n.label} {n.text}) " + (
+                    f"has {count} {sep}, which do not divide it evenly" if count > 1 else
+                    f"has no {'word before' if n.text.startswith(sep) else 'lemma after'} the {sep}")))
+            elif escape_dash and sep == "-" and (n.text == "-" or n.text.count("-") > 1):
+                out[num].append((n, "unescaped-dash", f"({n.label} {n.text})"))
+    if len(without) <= words * (1 - NEARLY_ALL):
+        for num, n in without:
+            out[num].append((n, "no-lemma", f"({n.label} {n.text})"))
     return out
 
 
@@ -274,9 +324,11 @@ def _layout_name(trees: list[tuple[int, Tree]], layout: Layout) -> str | None:
     return None
 
 
-def check_text(src: str, path: Path, labels: set[str], marker: str | None = None):
+def check_text(src: str, path: Path, labels: set[str], marker: str | None = None, lemmas: str | None = None,
+               escape_dash: bool = False):
     """(problems, number of trees, how many of them cannot be read, layout)
-    for the text of a file."""
+    for the text of a file. `lemmas` is the separator, "" for a corpus
+    without lemmas; None: as the file shows."""
     src = src.replace("\r\n", "\n")
     trees, bad, total = read(src)
     out = [Problem("brackets", path, line, n, "", why) for line, n, why in bad]
@@ -284,6 +336,8 @@ def check_text(src: str, path: Path, labels: set[str], marker: str | None = None
     with_ids = ids.uses_ids(plain)
     mark = marker or split_marker(plain)
     split = split_word_problems(trees, mark) if mark else {}
+    sep = lemma_separator(plain) if lemmas is None else lemmas
+    lemma = lemma_problems(trees, sep, escape_dash) if sep else {}
     seen: dict[str, int] = {}
     if not with_ids and any(_wants_id(t) for t in plain):
         out.append(Problem("no-id", path, 1, 0, "", "no tree in this file has an ID"))
@@ -312,6 +366,7 @@ def check_text(src: str, path: Path, labels: set[str], marker: str | None = None
             found.append((leaf, "low-punctuation" if certain else "possible-low-punctuation",
                           f"{leaf.text} at the {side} of {phrase.label or '( )'}"))
         found += [(w, "lone-split-word", why) for w, why in split.get(num, ())]
+        found += lemma.get(num, ())
         if found:
             lines = _lines(src, t)
             out += [Problem(kind, path, lines[id(n)], num, tree_id, text) for n, kind, text in found]
@@ -427,7 +482,7 @@ def check_output(path: Path) -> None:
 
 
 def check_files(files: list[Path], labels: list[str] = (), marker: str | None = None,
-                only: set[str] | None = None) -> Report:
+                only: set[str] | None = None, lemmas: str | None = None, escape_dash: bool = False) -> Report:
     report = Report(files=len(files))
     layouts: dict[str, list[Path]] = {}
     progress = sys.stderr.isatty() and len(files) > 1
@@ -435,7 +490,8 @@ def check_files(files: list[Path], labels: list[str] = (), marker: str | None = 
         if progress:
             print(f"\rChecking file {i:,} of {len(files):,} ", end="", file=sys.stderr, flush=True)
         try:
-            found, trees, broken, layout = check_text(read_text(path), path, set(labels), marker)
+            found, trees, broken, layout = check_text(read_text(path), path, set(labels), marker, lemmas,
+                                                       escape_dash)
         except (PsdError, OSError) as e:
             why = reason(e) if isinstance(e, OSError) else str(e)
             found, trees, broken, layout = [Problem("brackets", path, 1, 0, "", why)], 0, 0, None

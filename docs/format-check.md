@@ -19,6 +19,7 @@ The counts of each kind come last. With more than 200 problems, only the first
 | `--all` | list every problem |
 | `-o FILE`, `--output FILE` | write every problem to `FILE`, and show only the counts |
 | `--only KINDS` | only these kinds, such as `--only low-punctuation,no-id` |
+| `--escape-dash` | also report hyphens in words and lemmas that are not written `<dash/>` |
 | `--recursive` | every subfolder of a folder (otherwise as with [`--query`](checks-and-queries.md)) |
 
 Everything is listed, too, when the output goes to another program
@@ -40,11 +41,14 @@ warnings.
 | `no-id` | trees without an ID |
 | `repeated-id` | IDs that another tree in the file has too |
 | `misplaced-id` | ID nodes that are not at the top of a tree, or a second one |
-| `malformed-index` | indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ... |
+| `malformed-index` | indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ..., and traces with two |
 | `lone-index` | indexes that nothing else in the tree has |
 | `no-index` | traces (*T*, *ICH*, *CL*) without an index |
 | `low-punctuation` | punctuation that could be attached higher |
 | `lone-split-word` | parts of a split word without the other part |
+| `malformed-lemma` | words that cannot be divided into a word and its lemma |
+| `no-lemma` | words without a lemma, in a file where nearly all words have one |
+| `unescaped-dash` | hyphens in a word or lemma that are not written `<dash/>` (only with `--escape-dash`) |
 | `indentation` | files with trees indented unlike the others |
 | `possible-low-punctuation` | punctuation with only empty categories between it and the edge of its phrase (a warning) |
 | `mixed-layouts` | files in different layouts (a warning) |
@@ -59,5 +63,14 @@ warnings.
   `format_checks` in a config file does not turn them off here. For a corpus whose
   punctuation labels have letters, such as `PON`, name its Treebank Studio
   settings file with `--manifest` or in `annotald.toml`.
+- **Lemmas.** In a file with lemmas (`word-lemma`, `word=lemma`), the separator
+  must divide each word and its lemma evenly: `Ytri-Tungu-ytri-tunga` is a word and
+  a lemma with a hyphen each, but `mynda--mynd` and `a=b=c` cannot be divided.
+  `-` and `---` are accepted for a dash in the text. A word without a lemma is
+  reported if at least 95% of the file's words have one.
+- **`--escape-dash`** is for corpora that write a hyphen in a word as `<dash/>`, as
+  in IcePaHC: `Ytri<dash/>Tungu-ytri<dash/>tunga`, so that the only hyphen is the one
+  before the lemma. It reports every other hyphen, also `-` and `---`. It has no
+  effect in files without `word-lemma`.
 - **Warnings** may be as they should. Punctuation with CODE outside it is not
   reported at all.
