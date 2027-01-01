@@ -187,7 +187,7 @@ class Document:
         roots = parse(src)
         bare = [r.label != "" for r in roots]
         self.bare = sum(bare) * 2 > len(roots)
-        self.trees = [Tree("", [r], span=r.span) if b else r for r, b in zip(roots, bare)]
+        self.trees = [self._wrap(r) if b else r for r, b in zip(roots, bare)]
         # what surrounds the trees: kept as it was
         if self.trees:
             gaps = collections.Counter(src[a.span[1]:b.span[0]] for a, b in zip(self.trees, self.trees[1:]))
@@ -209,21 +209,32 @@ class Document:
         # each tree's content, its ID and its text
         self.disk = [(canon(t, skip_id=True), ids.id_text(t), src[t.span[0]:t.span[1]]) for t in self.trees]
 
+    def _wrap(self, root: Tree) -> Tree:
+        """The tree with the outer bracket. Its ID goes up with it, next to
+        the root, or saving would give it a second one; but not in a file
+        written without the bracket, where its place is in the root."""
+        own = None if self.bare or root.is_leaf or len(root.children) < 2 else ids.id_leaf(root)
+        if own:
+            root.children.remove(own)
+        return Tree("", [root, own] if own else [root], span=root.span)
+
     def settings_js(self) -> str:
         return settings_js(self.settings_path)
 
-    def render(self, trees: list[Tree], had: list[str | None] | None = None) -> tuple[str, int]:
+    def render(self, trees: list[Tree], had: list[str | None] | None = None,
+               rewrite: frozenset[int] = frozenset()) -> tuple[str, int]:
         """The file text for `trees`, and how many trees were reformatted.
         ``had``: their IDs before they were renumbered, which tell trees with
-        the same content apart."""
+        the same content apart. ``rewrite``: trees (as they are numbered on
+        disk) that are written anew though nothing in them changed."""
         keys = [canon(t, skip_id=True) for t in trees]
         had = had if had is not None else [ids.id_text(t) for t in trees]
-        same = match_trees([(key, i) for key, i, _ in self.disk], list(zip(keys, had)))
+        same = match_trees([(None if i in rewrite else key, had_id) for i, (key, had_id, _) in enumerate(self.disk)], list(zip(keys, had)))
         # trees in another order than they were: any with the same content
         pool = collections.defaultdict(collections.deque)
         used = set(same.values())
         for i, (key, _, _) in enumerate(self.disk):
-            if i not in used:
+            if i not in used and i not in rewrite:
                 pool[key].append(i)
         out = []
         changed = 0
@@ -269,7 +280,7 @@ class Document:
     def _disk_sig(self):
         return disk_sig(self.path)
 
-    def write_trees(self, trees: list[Tree]) -> int:
+    def write_trees(self, trees: list[Tree], rewrite: frozenset[int] = frozenset()) -> int:
         """Write `trees` as the file's new content (renumbering IDs if the
         file's scheme is reid's); unchanged trees keep their text. Returns how
         many trees were reformatted. Refuses (PsdError) if the file changed
@@ -280,18 +291,18 @@ class Document:
         if self.id_mode == "positional":
             ids.reid(trees, self.id_name)
         try:
-            return self._write(trees, had)
+            return self._write(trees, had, rewrite)
         except BaseException:
             ids.assign(trees, had)
             raise
 
-    def _write(self, trees: list[Tree], had: list[str | None]) -> int:
+    def _write(self, trees: list[Tree], had: list[str | None], rewrite: frozenset[int] = frozenset()) -> int:
         with self.lock:
             if self.path.exists() and self._disk_sig() != self.sig:
                 raise PsdError(f"{self.path.name} changed on disk since Annotald read it "
                                "(another program, or a git pull?); not saved, so as not to "
                                f"overwrite that. {self.to_reload}")
-            text, changed = self.render(trees, had)
+            text, changed = self.render(trees, had, rewrite)
             if self.path.exists() and read_text(self.path) == text:
                 return 0
             fd, tmp = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)

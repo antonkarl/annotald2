@@ -64,6 +64,7 @@ const A2 = {
     checksShown: true, // the user wants to see them (the checkbox)
     flags: new Map(), // node -> [check names], from the last check run
     flagText: new Map(), // format check: node -> what is wrong with it
+    fixes: new Map(), // format check: node -> [{fix, node}], what its Fix button does
     formatMode: false, // the trees with format problems, flagged by the server (formatsession.py)
     checkInfo: new Map(), // check name -> description
     checkSeq: 0,
@@ -244,6 +245,16 @@ function renderNode(n, isRoot) {
         f.textContent = flags.join(", ");
         f.title = A2.flagText.get(n) || flags.map((c) => A2.checkInfo.get(c) || c).join("\n");
         el.appendChild(f);
+        const fixes = A2.fixes.get(n);
+        if (fixes) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "fixbutton";
+            b.textContent = "Fix";
+            b.title = "Fix: " + fixes[0].fix.say + " (Shift-F for the current problem)";
+            b.addEventListener("click", () => fixProblem(n));
+            el.appendChild(b);
+        }
     }
     if ((lone || low) && !A2.formatMode) {
         // the format checks' own flag, like a check's but paler
@@ -893,6 +904,7 @@ function setChecksShown(show) {
         A2.checkSeq++; // a run still under way is ignored
         const touched = new Set([...A2.flags.keys()].filter(nodeAlive).map(Model.tokenOf));
         A2.flags = new Map();
+        A2.fixes = new Map();
         refresh([...touched]);
         document.getElementById("problemcount").textContent = "off";
         document.getElementById("problemcount").classList.remove("bad");
@@ -2032,25 +2044,31 @@ function showCheckResult(res) {
     }
     const flags = new Map();
     const texts = new Map();
+    const fixes = new Map();
     for (const h of res.hits || []) {
         let n = A2.tokens[h.tree];
         for (const i of h.path) n = n && n.children[i];
+        const at = n;
         // a problem of the tree or its ID is shown on its top node
         if (!n || n.isToken || (Model.isIdNode(n) && n.parent.isToken)) n = A2.tokens[h.tree] && Model.contentChildren(A2.tokens[h.tree])[0];
         if (!n) continue;
         const list = flags.get(n) || [];
         if (!list.includes(h.check)) list.push(h.check);
         flags.set(n, list);
-        if (h.text) texts.set(n, (texts.has(n) ? texts.get(n) + "\n" : "") + h.check + ": " + h.text);
+        if (h.text) texts.set(n, (texts.has(n) ? texts.get(n) + "\n" : "") + h.check + ": " + h.text +
+                              (h.note ? " (" + h.note + ")" : ""));
+        if (h.fix) fixes.set(n, (fixes.get(n) || []).concat({ fix: h.fix, node: at }));
     }
     const touched = new Set();
     for (const n of new Set([...A2.flags.keys(), ...flags.keys()])) {
         const a = (A2.flags.get(n) || []).join();
         const b = (flags.get(n) || []).join();
-        if ((a !== b || A2.flagText.get(n) !== texts.get(n)) && nodeAlive(n)) touched.add(Model.tokenOf(n));
+        const says = (m) => (m.get(n) || []).map((f) => f.fix.say).join();
+        if ((a !== b || A2.flagText.get(n) !== texts.get(n) || says(A2.fixes) !== says(fixes)) && nodeAlive(n)) touched.add(Model.tokenOf(n));
     }
     A2.flags = flags;
     A2.flagText = texts;
+    A2.fixes = fixes;
     if (touched.size) refresh([...touched]);
     showProblems();
 }
@@ -2157,6 +2175,77 @@ function nextValidationError() {
         return;
     }
     nextFlag();
+}
+
+// Format check: correct a problem that has one answer, as an ordinary edit.
+function fixProblem(n) {
+    if (A2.editing || A2.dialogOpen) return;
+    const found = n && nodeAlive(n) && A2.fixes.get(n);
+    if (!found) {
+        return refuse(n && A2.flags.has(n) ? "There is more than one way to correct this: use the ordinary keys."
+            : "No problem is being reviewed: use Next problem.");
+    }
+    const { fix, node } = found[0];
+    setCurrentProblem(n);
+    A2.cursor = n;
+    if (fix.ask) askForId(fix.id, (id) => applyFix(n, { do: "id", id }, node));
+    else applyFix(n, fix, node);
+}
+
+function applyFix(n, fix, node) {
+    const t = Model.tokenOf(n);
+    A2.fixes.delete(n); // until the next check
+    change([t], () => {
+        if (fix.do === "push") {
+            Model.raisePunctuation(node);
+        } else if (fix.do === "wrap") {
+            t.wrapped = true;
+        } else if (fix.do === "lift") {
+            Model.detach(node);
+            t.children.push(node);
+            node.parent = t;
+        } else if (fix.do === "id") {
+            const own = t.children.find(Model.isIdNode);
+            if (own) {
+                own.text = fix.id;
+            } else {
+                const id = Model.node("ID", [], fix.id);
+                t.children.push(id);
+                id.parent = t;
+            }
+        }
+        return true;
+    });
+    clearSelection();
+    clearTimeout(A2.checkTimer);
+    runChecks();
+}
+
+// What is around the number (a page, a time, line numbers) is that of the
+// tree before, and may be wrong.
+function askForId(id, then) {
+    const body = document.createElement("div");
+    const p = document.createElement("p");
+    p.textContent = "Worked out from the IDs of the trees next to it, which differ in more than the number: correct it if needed.";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = id;
+    input.id = "newid";
+    input.size = Math.max(30, id.length + 4);
+    body.append(p, input);
+    dialog("ID for this tree", body, [
+        ["Use this ID", () => {
+            const v = input.value.trim();
+            if (!v || /[\s()]/.test(v)) {
+                message("An ID cannot be empty or have spaces or brackets in it.", "warn");
+                return false;
+            }
+            then(v);
+        }],
+        ["Cancel", () => {}],
+    ]);
+    input.focus();
+    input.select();
 }
 
 // Format check: the first problem on a later page (after the last page, the first).
@@ -2447,7 +2536,7 @@ function onMouseDown(e) {
     if (e.target.closest("#conMenu")) return;
     // the context is for reading: a click there changes neither the
     // selection nor the trees (its text can be selected and copied)
-    if (e.target.closest(".treecontext, .contexttoggle")) return hideContextMenu();
+    if (e.target.closest(".treecontext, .contexttoggle, .fixbutton")) return hideContextMenu();
     const n = nodeFromEvent(e);
     if (n) A2.cursor = n; // "next match/problem" continues from here
     if (e.button === 2) {
@@ -2549,6 +2638,7 @@ function initQuery(data) {
     A2.sources = data.sources;
     A2.tokens.forEach((t, i) => {
         t.group = data.groups[i];
+        t.wrapped = !!data.wrapped && data.wrapped.includes(t.group);
         for (const path of data.matches[i] || []) {
             let n = t;
             for (const k of path) n = n && n.children[k];
@@ -2782,6 +2872,9 @@ function annotaldInit(data) {
     if (data.mode === "format" && !A2.commands.has(keyId(78, false, false, false))) {
         addCommand({ keycode: 78 }, nextValidationError);
     }
+    if (data.mode === "format" && !A2.commands.has(keyId(70, false, true, false))) {
+        addCommand({ keycode: 70, shift: true }, () => fixProblem(A2.currentProblem));
+    }
 
     const pane = document.getElementById("editpane");
     pane.addEventListener("mousedown", onMouseDown);
@@ -2901,6 +2994,7 @@ function loadPage(data) {
     A2.contexts = new Map();
     A2.flags = new Map();
     A2.flagText = new Map();
+    A2.fixes = new Map();
     A2.currentProblem = null;
     A2.undoStack = [];
     A2.redoStack = [];
@@ -2948,6 +3042,7 @@ function pageForm(extra) {
     const text = A2.tokens.map(Model.toBrackets).join("\n\n");
     const form = { trees: text, page: String(A2.page.index) };
     if (A2.queryMode) form.groups = JSON.stringify(A2.tokens.map((t) => t.group));
+    if (A2.formatMode) form.wrapped = JSON.stringify(A2.tokens.filter((t) => t.wrapped).map((t) => t.group));
     return new URLSearchParams(Object.assign(form, extra || {}));
 }
 

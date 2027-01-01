@@ -67,6 +67,9 @@ def read_trees(src: str) -> list[str] | None:
     text = "\n".join(trees)
     if _WRONG.search(text) or not _one_tree_per_line(text):
         return None
+    bare = sum(t[1] != " " for t in trees)
+    if 0 < bare * 2 <= len(trees):
+        return None  # only some trees without the outer bracket: Document._wrap
     # (IP-MAT ...) gets the outer bracket that ( (IP-MAT ...)) has, as in
     # Document; only now, since it would hide two trees on a line
     return [t if t[1] == " " else f"( {t})" for t in trees]

@@ -440,6 +440,22 @@ label.toggle:not(.paneltitle) {
     background: #ffd3da;
 }
 
+/* format check: corrects the problem flagged before it. Green, which nothing
+   else in the trees is, so that it is seen next to the pale flag */
+.fixbutton {
+    font-size: 10px;
+    line-height: 12px;
+    color: #fff;
+    background: #1b7a34;
+    border: 1px solid #125a25;
+    border-radius: 3px;
+    padding: 0 6px;
+    margin-left: 4px;
+    cursor: pointer;
+}
+
+.fixbutton:hover { background: #125a25; }
+
 /* the problem being reviewed (Next problem, the list, or a click): its
    note dark red and bold, with a pointer, and no more than that */
 .currentproblem > .flagnote {

@@ -59,6 +59,7 @@ const Model = (() => {
         };
         if (n.isToken) c.isToken = true;
         if (n.group !== undefined) c.group = n.group;
+        if (n.wrapped) c.wrapped = true;
         c.children.forEach((k) => (k.parent = c));
         return c;
     }
@@ -69,6 +70,7 @@ const Model = (() => {
         t.label = c.label;
         t.text = c.text;
         t.collapsed = c.collapsed;
+        t.wrapped = !!c.wrapped; // format check: gets the outer bracket when saved
         t.children = c.children;
         t.children.forEach((k) => (k.parent = t));
     }
@@ -357,8 +359,8 @@ const Model = (() => {
     // Move the sisters a..b (in order) as high as they go in their tree
     // without passing a word or any other node: out of each phrase they are
     // at the edge of, but never out of the top one. Returns why not, or null
-    // after moving.
-    function pushHigh(a, b) {
+    // after moving. `inMeta`: not out of a META phrase, as the format check has it.
+    function pushHigh(a, b, inMeta) {
         const inTree = (p) => !p.isToken && !p.parent.isToken;
         let p = a.parent;
         if (!inTree(p)) return "This is as high as it goes in this tree.";
@@ -374,6 +376,7 @@ const Model = (() => {
         let out = p;
         while (inTree(out.parent)) {
             const sisters = out.parent.children;
+            if (inMeta && baseCat(out.parent.label) === "META") break;
             if (sisters[first ? 0 : sisters.length - 1] !== out) break;
             out = out.parent;
         }
@@ -383,6 +386,17 @@ const Model = (() => {
             else insertAfter(out, n);
         }
         return null;
+    }
+
+    // Move a mark that lowPunctuation finds as high as it goes by that rule,
+    // together with the marks between it and the edge of its phrase.
+    function raisePunctuation(n) {
+        for (let moved = true; moved && lowPunctuation(tokenOf(n)).has(n);) {
+            const kids = n.parent.children;
+            const k = kids.indexOf(n);
+            const last = kids.slice(k).every(isPunctuation);
+            moved = pushHigh(last ? n : kids[0], last ? kids[kids.length - 1] : n, true) === null;
+        }
     }
 
     // Move the indices under n (a node being merged into the tree `into`)
@@ -491,7 +505,7 @@ const Model = (() => {
         isAncestor, walk, leaves, words, splitLemma, joinLemma, setLemmaSep,
         splitIndex, coreLabel, baseCat, dashTags, withIndex,
         getIndex, removeIndex, setIndex, dropLoneIndices, maxIndex, maxZeros, shiftIndices, indexProblems,
-        setPunctuation, lowPunctuation, pushHigh,
+        setPunctuation, lowPunctuation, pushHigh, raisePunctuation,
         indexValue, indexText,
         precedes, detach, insertAt, insertBefore, insertAfter, appendChild,
         wrap, unwrap, toBrackets,

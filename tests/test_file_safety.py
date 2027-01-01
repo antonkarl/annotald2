@@ -49,6 +49,17 @@ class FileSafetyTest(unittest.TestCase):
         out = self.save(self.doc(f"{BARE}\n\n{rest}\n\n{rest}\n"), "VBD", "VBP")
         self.assertEqual(out, f"{ONE.replace('VBD', 'VBP')}\n\n{rest}\n\n{rest}\n")
 
+    def test_bare_tree_with_its_id_inside(self):
+        # among trees with the bracket: the ID goes with the bracket, and the tree gets no second one
+        bare = BARE[:-1] + "\n        (ID T,.2))"
+        rest = [ONE[:-1] + f"\n  (ID T,.{i}))" for i in (1, 3)]
+        text = f"{rest[0]}\n\n{bare}\n\n{rest[1]}\n"
+        self.assertUnchanged(text)
+        new = ONE[:-1].replace("VBD", "VBP") + "\n  (ID T,.2))"
+        out = self.save(self.doc(text), "(VBD left)) (ID T,.2)", "(VBP left)) (ID T,.2)")
+        self.assertEqual(out, f"{rest[0]}\n\n{new}\n\n{rest[1]}\n")
+        self.assertUnchanged(f"{bare}\n\n{bare.replace('T,.2', 'T,.3')}\n")  # a file of them: inside
+
     def test_bare_tree_with_two_daughters_gets_the_bracket(self):
         # two nodes at the top cannot be written without it
         out = self.save(self.doc(BARE + "\n"), "(IP-MAT (NP-SBJ (PRO he)) (VBD left))", "(NP-SBJ (PRO he)) (VBD left)")

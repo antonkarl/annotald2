@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import collections
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from .psd import Tree
@@ -162,3 +163,95 @@ def check(trees: list[Tree], name: str) -> dict[int, str]:
         if have:
             seen.setdefault(have, i)
     return problems
+
+
+# --------------------------------------------------------------------------
+# an ID for one tree, in a file whose IDs are kept as they are. Each scheme
+# has a number that goes up by one; where it stands, and what is around it
+# (a page, a recording time, the lines of a poem), differs.
+
+_DIGITS = re.compile(r"\d+")
+_LETTER = re.compile(r"[a-z]$")  # 72a, 72b: a sentence that became two trees
+
+
+def _number(text: str, which: int) -> re.Match | None:
+    found = list(_DIGITS.finditer(text))
+    return found[which] if -len(found) <= which < len(found) else None
+
+
+def _around(text: str, which: int) -> tuple[str, str]:
+    m = _number(text, which)
+    return text[:m.start()], text[m.end():]
+
+
+@dataclass(frozen=True)
+class Scheme:
+    which: int  # of the numbers in an ID: -1 the last, 0 the first, ...
+    by_tree: bool  # it counts every tree, also those that get no ID
+
+
+def scheme(have: list[str | None]) -> Scheme | None:
+    """Which number goes up by one from tree to tree, if one does nearly
+    always. `have`: the ID of each tree of the file."""
+    places = [(i, x) for i, x in enumerate(have) if x]
+    for which in (-1, 0, 1, 2, 3):
+        numbers = [(i, int(m.group()), x[m.end():]) for i, x in places if (m := _number(x, which))]
+        if not numbers or len(numbers) < len(places) * 0.9:
+            continue
+        steps = [(b - a, j - i) for (i, a, x), (j, b, y) in zip(numbers, numbers[1:])
+                 if not (a == b and x != y and _LETTER.fullmatch(y))]
+        if len(steps) * 3 < len(numbers) - 1:
+            continue
+        if sum(up == 1 or up == trees for up, trees in steps) >= len(steps) * 0.9:
+            apart = [(up, trees) for up, trees in steps if trees > 1]
+            return Scheme(which, sum(up == trees for up, trees in apart) > sum(up == 1 for up, trees in apart))
+    return None
+
+
+def suggest(have: list[str | None], wants: list[bool], at: int, how: Scheme) -> tuple[str | None, bool]:
+    """(an ID for the tree `at` that changes no other, whether the part
+    around its number is only a guess), or (None, False) if no number is free."""
+    def near(places):
+        return next((i for i in places if have[i] and _number(have[i], how.which)), None)
+
+    def steps(a: int, b: int) -> int:
+        return b - a if how.by_tree else sum(wants[i] for i in range(a + 1, b + 1) if i != b) + 1
+
+    before, after = near(range(at - 1, -1, -1)), near(range(at + 1, len(have)))
+    value = lambda i: int(_number(have[i], how.which).group())
+    if before is not None:
+        like, number = before, value(before) + steps(before, at)
+        m = _number(have[before], how.which)
+        letter = have[before][m.end():]
+        if not _LETTER.fullmatch(letter):
+            letter = ""
+        if after is not None and number >= value(after) >= value(before):
+            # after 72b comes 72c, if 73 is taken
+            new = have[before][:-1] + chr(ord(letter) + 1) if letter and letter < "z" else None
+            return (new, True) if new and new not in have else (None, False)
+        if letter:
+            new = have[before][:m.start()] + str(number)
+            return (new, True) if new not in have else (None, False)
+        other = after if after is not None else near(range(before - 1, -1, -1))
+    elif after is not None:
+        like, number = after, value(after) - steps(at, after)
+        if number < 1:
+            return None, False
+        other = near(range(after + 1, len(have)))
+    else:
+        return None, False
+    m = _number(have[like], how.which)
+    first, last = _around(have[like], how.which)
+    new = f"{first}{number:0{len(m.group()) if m.group()[0] == '0' else 1}d}{last}"
+    if new in have:
+        return None, False
+    return new, other is not None and _around(have[other], how.which) != (first, last)
+
+
+def pages(trees: list[Tree]) -> list[str]:
+    """The page that the positional ID of each tree has."""
+    out, page = [], ""
+    for t in trees:
+        page = _first_page(t) or page
+        out.append(page)
+    return out

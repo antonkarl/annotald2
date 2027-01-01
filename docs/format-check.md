@@ -21,14 +21,37 @@ back into its own file, and nothing is written before that.
 - **A file with a bracket error** cannot be opened. The terminal and the panel
   name it, with the line and what is wrong: correct it in a text editor and start
   again. The other files are opened.
-- **Trees without an ID**, or with a repeated one: if the file's IDs are numbered
-  by Annotald, they are put right when an edit to that file is saved. IDs of
-  another kind are kept as they are.
-- **A missing outer bracket** is written when an edit to that tree is saved. In a
-  file where most trees are without it, it is not flagged.
+- **A missing outer bracket** is not flagged in a file where most trees are
+  without it.
 - **Only listed, not opened:** indentation, warnings, and a file where no tree
   has an ID.
 - The corpus's own checks do not run here.
+
+### The Fix button
+
+Where a problem has one answer, there is a **Fix** button next to its flag.
+Shift-F does the same for the current problem (the one that `n` went to). A fix is
+an ordinary edit: undo takes it back, and nothing is written before you save.
+
+| flag | what Fix does |
+|---|---|
+| `low-punctuation` | moves the mark as high as it goes, with the marks between it and the edge of the phrase |
+| `no-wrapper` | writes the outer bracket |
+| `misplaced-id` | makes an ID inside the tree the tree's own, if it has none |
+| `no-id`, `repeated-id` | gives the tree an ID |
+
+IDs depend on the file:
+
+- If Annotald numbers the file's IDs, Fix shows the one that saving gives the
+  tree. Saving any other edit to the file gives it, too.
+- Other IDs are kept as they are, and Fix takes the number after that of the tree
+  before, in the form that the file has (`TEXT.,148`, `TEXT,24.3.148`, or `72c` after
+  `72b`). If the IDs around it differ in more than the number, such as a page, you can
+  correct the new ID first.
+- If no number is free between the trees around it, there is no button, and the
+  panel says so.
+
+The other problems need a decision, and are corrected with the ordinary keys.
 
 ## The list
 

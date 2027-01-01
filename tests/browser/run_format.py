@@ -1,6 +1,7 @@
-"""Browser test for --format-check: three files, one of them broken, on two
-pages, in headless Chrome/Edge. python3 tests/browser/run_format.py"""
+"""Browser tests for --format-check in headless Chrome/Edge: three files, one of
+them broken, on two pages; and the Fix buttons. python3 tests/browser/run_format.py"""
 import html, os, re, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -13,36 +14,62 @@ LOW = "( (IP-MAT (NP-SBJ (D the) (N dog) (, ,))\n\t  (NP-OB1 *T*-7)\n\t  (VBD sa
 NO_ID = "( (IP-MAT (NP-SBJ (D a) (N b))\n\t  (VBD c)))\n\n"
 
 
-def main():
+BARE = "(IP-MAT (NP-SBJ (D a) (N d))\n\t(VBD e)\n\t(ID A,.6))\n\n"
+RUNS = [
+    ("format_test.js", "8475", "8", {
+        "a.psd": GOOD % ("A", 1) + LOW + GOOD % ("A", 3),
+        "b.psd": GOOD % ("B", 1) + NO_ID + GOOD % ("B", 3),
+        "c.psd": GOOD % ("C", 1) + "( (IP-MAT (N a)\n  (ID C,.2))\n"}),
+    ("format_fix_test.js", "8476", "50000", {
+        "a.psd": GOOD % ("A", 1) + LOW.replace("(, ,)", "(, ,) (\" \")") + NO_ID + "( (IP-MAT (NP (N f) (ID A,.4))))\n\n"
+                 + GOOD % ("A", 5) + BARE,
+        # IDs of another kind, with what is around the number different from tree to tree
+        "b.psd": "".join("( (IP (N a%d))\n  (ID B,x%d.%d))\n\n" % (i, i * 7, i) for i in (1, 2, 3))
+                 + "( (IP (N a4)))\n\n" + "( (IP (N a5))\n  (ID B,x35.5))\n\n"}),
+]
+
+
+def run(script, port, nodes, files):
+    """(the lines of the page's test, the files afterwards)"""
     tmp = Path(tempfile.mkdtemp())
     data = tmp / "data"
     data.mkdir()
-    a = GOOD % ("A", 1) + LOW + GOOD % ("A", 3)
-    b = GOOD % ("B", 1) + NO_ID + GOOD % ("B", 3)
-    (data / "a.psd").write_text(a, encoding="utf-8")
-    (data / "b.psd").write_text(b, encoding="utf-8")
-    (data / "c.psd").write_text(GOOD % ("C", 1) + "( (IP-MAT (N a)\n  (ID C,.2))\n", encoding="utf-8")
-    port = "8475"
+    for name, text in files.items():
+        (data / name).write_text(text, encoding="utf-8")
     srv = subprocess.Popen([sys.executable, str(ROOT / "annotald2"), "--no-browser", "-p", port,
                             "-s", str(HERE.parent / "fixtures" / "settings.js"), "--format-check",
-                            "--inject-js", str(HERE / "format_test.js"), str(data)],
+                            "--inject-js", str(HERE / script), str(data)],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           env={**os.environ, "ANNOTALD_PAGE_NODES": "8", "XDG_CONFIG_HOME": str(tmp)})
+                           env={**os.environ, "ANNOTALD_PAGE_NODES": nodes, "XDG_CONFIG_HOME": str(tmp)})
     try:
         time.sleep(1.5)
         br = browser()
-        profile = "C:\\Windows\\Temp\\annotald2-ftest" if br.endswith(".exe") else str(tmp / "profile")
+        profile = f"C:\\Windows\\Temp\\annotald2-ftest{port}" if br.endswith(".exe") else str(tmp / "profile")
         out = subprocess.run([br, "--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + profile,
                               "--virtual-time-budget=15000", "--dump-dom", f"http://127.0.0.1:{port}/"],
                              capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
     finally:
         srv.terminate()
     found = re.findall(r'<pre id="results">(.*?)</pre>', out, re.S)
-    lines = html.unescape(found[-1]).split("\n") if found else ["FAIL no results (page error?)"]
+    lines = html.unescape(found[-1]).split("\n") if found else [f"FAIL {script}: no results (page error?)"]
+    return lines, {name: (data / name).read_text(encoding="utf-8") for name in files}
+
+
+def main():
+    with ThreadPoolExecutor() as pool:
+        (lines, saved), (more, fixed) = pool.map(lambda r: run(*r), RUNS)
+    lines += more
     check = lambda c, n: lines.append(("PASS " if c else "FAIL ") + n)
-    saved = (data / "a.psd").read_text(encoding="utf-8")
-    check(saved == a.replace("(N dog) (, ,))\n", "(N dog))\n\t  (, ,)\n"), "a.psd: only the comma moved")
-    check((data / "b.psd").read_text(encoding="utf-8") == b, "b.psd: as it was")
+    a, b = RUNS[0][3]["a.psd"], RUNS[0][3]["b.psd"]
+    check(saved["a.psd"] == a.replace("(N dog) (, ,))\n", "(N dog))\n\t  (, ,)\n"), "a.psd: only the comma moved")
+    check(saved["b.psd"] == b, "b.psd: as it was")
+    want = (RUNS[1][3]["a.psd"].replace('(N dog) (, ,) (" "))\n', '(N dog))\n\t  (, ,)\n\t  (" ")\n')
+            .replace("(VBD c)))", "(VBD c))\n  (ID A,.3))")
+            .replace("( (IP-MAT (NP (N f) (ID A,.4))))", "( (IP-MAT (NP (N f)))\n  (ID A,.4))")
+            .replace(BARE, "( (IP-MAT (NP-SBJ (D a) (N d))\n\t  (VBD e))\n  (ID A,.6))\n\n"))
+    check(fixed["a.psd"] == want, "a.psd: each tree corrected, the others as they were" + ("" if fixed["a.psd"] == want else ": " + fixed["a.psd"]))
+    want = RUNS[1][3]["b.psd"].replace("( (IP (N a4)))", "( (IP (N a4))\n  (ID B,x28.4))")
+    check(fixed["b.psd"] == want, "b.psd: the tree has the ID that was typed" + ("" if fixed["b.psd"] == want else ": " + fixed["b.psd"]))
     print("\n".join(lines))
     fails = sum(l.startswith("FAIL") for l in lines)
     print(f"\n{len(lines) - fails} passed, {fails} failed")

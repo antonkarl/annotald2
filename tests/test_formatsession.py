@@ -48,7 +48,8 @@ class SessionTest(unittest.TestCase):
         data = s.page_data(0)
         self.assertEqual(data["mode"], "format")
         self.assertEqual(data["found"]["hits"], [{"tree": 0, "path": [0, 0, 2], "check": "low-punctuation",
-                                                  "text": ", at the end of NP-SBJ"}])
+                                                  "text": ", at the end of NP-SBJ",
+                                                  "fix": {"do": "push", "say": "move it up"}}])
         self.assertIn("1 tree with problems in 1 of 2 files", data["summary"])
 
     def test_the_same_problems_as_the_list(self):
@@ -95,6 +96,70 @@ class SessionTest(unittest.TestCase):
         # where most trees are so, it is the file's way of writing them
         self.put("a.psd", bare % 1 + bare.replace(" (, ,)", "") % 2)
         self.assertEqual([g.first_position for g in self.open().groups], [1])
+
+    def fixes(self, result):
+        return [(h["tree"], h["check"], h.get("fix", {}).get("do"), h.get("fix", {}).get("id")) for h in result["hits"]]
+
+    def test_fix_wrapper(self):
+        bare = "(IP-MAT (NP (N a))\n\t(VB b)\n\t(ID T,.%d))\n\n"
+        rest = GOOD % 1 + "/* a note */\n\n" + GOOD % 2
+        self.put("a.psd", rest + bare % 3 + bare % 4)
+        s = self.open()
+        self.assertEqual(self.fixes(s.page_data(0)["found"]), [(0, "no-wrapper", "wrap", None), (1, "no-wrapper", "wrap", None)])
+        payload, form = self.page(s)
+        form["wrapped"] = ["[0]"]
+        self.assertEqual(self.kinds(s.check_trees(payload, form)), [(1, "no-wrapper")])
+        self.assertFalse(s.staged)
+        s.stage(payload, form)
+        self.assertTrue(s.staged)
+        self.assertEqual(s.page_data(0)["wrapped"], [0])
+        s.save(payload, form)
+        self.assertEqual(self.text("a.psd"), rest + "( (IP-MAT (NP (N a))\n\t  (VB b))\n  (ID T,.3))\n\n" + bare % 4)
+        self.assertFalse(s.staged)
+        s.save(*self.page(s))
+        self.assertIn(bare % 4, self.text("a.psd"))
+
+    def test_fix_ids_numbered_by_annotald(self):
+        no_id = "( (IP (N a)))\n\n"
+        self.put("a.psd", GOOD % 1 + no_id + GOOD % 3 + GOOD % 3 + GOOD % 5 + "( (IP (N a) (ID T,.6)))\n\n")
+        s = self.open()
+        self.assertEqual(self.fixes(s.page_data(0)["found"]), [
+            (0, "no-id", "id", "T,.2"), (1, "repeated-id", "id", "T,.4"), (2, "misplaced-id", "lift", None),
+            (2, "no-id", None, None)])
+        payload, form = self.page(s, lambda x: x.replace("( (IP (N a)))", "( (IP (N a)) (ID T,.2))"))
+        self.assertEqual([t for t, _ in self.kinds(s.check_trees(payload, form))], [1, 2, 2])
+        s.save(payload, form)
+        self.assertEqual(self.text("a.psd").count("(ID T,.4)"), 1)
+
+    def test_the_other_tree_has_the_wrong_id(self):
+        self.put("a.psd", GOOD % 1 + GOOD % 3 + GOOD % 3 + GOOD % 4)
+        hit, = self.open().page_data(0)["found"]["hits"]
+        self.assertNotIn("fix", hit)
+        self.assertIn("the other tree", hit["note"])
+
+    def test_fix_ids_that_are_kept(self):
+        tree = "( (IP (N a))\n  (ID %s))\n\n"
+        no_id = "( (IP (N a)))\n\n"
+        self.put("a.psd", "".join(tree % f"Text.,{i}" if i else no_id for i in (7, 8, 0, 10, 11, 0, 12, 13, 0)))
+        s = self.open()
+        hits = s.page_data(0)["found"]["hits"]
+        self.assertEqual([h.get("fix", {}).get("id") for h in hits], ["Text.,9", None, "Text.,14"])
+        self.assertEqual(hits[1]["note"], "no number is free for it")
+        self.assertFalse(hits[0]["fix"]["ask"])
+        payload, form = self.page(s, lambda x: x.replace("( (IP (N a)))", "( (IP (N a)) (ID Text.,9))", 1))
+        self.assertEqual(self.kinds(s.check_trees(payload, form)), [(1, "no-id"), (2, "no-id")])
+        before = self.text("a.psd")
+        s.save(payload, form)
+        self.assertEqual(self.text("a.psd"), before.replace(no_id, tree % "Text.,9", 1))
+
+    def test_bare_file_with_ids_inside(self):
+        bare = "(IP-MAT (NP (N a) %s)\n\t(VB b)\n\t(ID T,.%d))\n\n"
+        self.put("a.psd", bare % ("(, ,)", 1) + bare % ("(N c)", 2))
+        s = self.open()
+        self.assertEqual(self.kinds(s.page_data(0)["found"]), [(0, "low-punctuation")])
+        s.save(*self.page(s, lambda x: x.replace("(, ,))", ") (, ,)")))
+        self.assertEqual(self.kinds(s.page_data(0)["found"]), [])
+        self.assertEqual(self.text("a.psd").count("(ID"), 2)
 
     def test_split_word_in_the_next_tree(self):
         self.put("a.psd", "( (IP (N zu@) (N c) (N b@))\n  (ID T,1))\n\n( (IP (N @m) (P x@) (D @y))\n  (ID T,2))\n")

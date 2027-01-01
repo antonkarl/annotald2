@@ -502,9 +502,13 @@ each edit, and nothing is written before you save.</p>
 <ul>
   <li>A file with a bracket error cannot be opened. The terminal and the panel name it, with the line and what is
   wrong: correct it in a text editor and start again. The other files are opened.</li>
-  <li>Trees without an ID, or with a repeated one, are put right when an edit to their file is saved, if Annotald
-  numbers the file's IDs. IDs of another kind are kept as they are.</li>
-  <li>A missing outer bracket is written when an edit to that tree is saved.</li>
+  <li><strong>Fix:</strong> where a problem has one answer, there is a button next to its flag.
+  <kbd>Shift</kbd>-<kbd>F</kbd> does the same for the current problem. It moves low punctuation up, writes a missing
+  outer bracket, makes an ID inside a tree the tree's own, and gives an ID to a tree without one or with a repeated one.
+  It is an ordinary edit, and can be undone.</li>
+  <li>If Annotald numbers the file's IDs, the new ID is the one that saving gives. Otherwise it goes on from the tree
+  before, and you can correct it first if the IDs around it differ in more than the number. If no number is free, there
+  is no button, and the panel says so.</li>
   <li>Indentation, warnings, and a file where no tree has an ID are only listed.</li>
 </ul>
 <p><strong>The list</strong></p>

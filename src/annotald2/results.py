@@ -34,9 +34,14 @@ class Group:
     matches: list[list[int]] = field(default_factory=list)  # paths to the matched nodes
     first_position: int = 0  # the tree's position in the file when found (1-based)
     pending: list[Tree] = field(default_factory=list)  # as edited in the browser, not yet saved
+    rewrite: bool = False  # to be written anew, though nothing in it has changed
 
     def saved(self) -> list[Tree]:
         return self.doc.saved(self.start, self.count)
+
+    @property
+    def changed(self) -> bool:
+        return self.rewrite or [canon(t) for t in self.pending] != [canon(t) for t in self.saved()]
 
 
 class ResultSession:
@@ -96,7 +101,7 @@ class ResultSession:
 
     @property
     def staged(self) -> bool:
-        return any([canon(t) for t in g.pending] != [canon(t) for t in g.saved()] for g in self.groups)
+        return any(g.changed for g in self.groups)
 
     def page_data(self, k: int) -> dict:
         lo, hi = self._range(k)
@@ -215,13 +220,14 @@ class ResultSession:
             failed: list[str] = []  # a file that cannot be saved does not hold up the others
             for d in self.docs:
                 mine = [g for g in self.groups if g.doc is d]
-                if not mine or all([canon(t) for t in g.pending] == [canon(t) for t in g.saved()] for g in mine):
+                if not any(g.changed for g in mine):
                     continue
                 file_trees = list(d.document.trees)
                 for g in sorted(mine, key=lambda g: -g.start):
                     file_trees[g.start:g.start + g.count] = g.pending
+                rewrite = frozenset(i for g in mine if g.rewrite for i in range(g.start, g.start + g.count))
                 try:
-                    changed_trees += d.document.write_trees(file_trees)
+                    changed_trees += d.document.write_trees(file_trees, rewrite)
                 except PsdError as e:
                     failed.append(str(e))
                     continue
@@ -237,7 +243,7 @@ class ResultSession:
                     shift += len(g.pending) - g.count
                     g.count = len(g.pending)
                 for g in mine:
-                    g.pending = list(g.saved())
+                    g.pending, g.rewrite = list(g.saved()), False
                 self._written(d)
         if failed and not written:
             raise PsdError("\n\n".join(failed))
