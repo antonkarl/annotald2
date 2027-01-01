@@ -220,6 +220,39 @@ const Model = (() => {
         }
     }
 
+    // The indexes a node has: on its label, and on the text of a trace.
+    // (NP-2 *T*-1) has both.
+    function indicesOf(n) {
+        const out = [];
+        const s = splitIndex(n.label);
+        if (s.index !== null) out.push(s.index);
+        const m = isLeaf(n) && TEXT_INDEX.exec(n.text);
+        if (m) out.push(indexValue(m[2]));
+        return out;
+    }
+
+    // After `gone`, an empty category, was deleted from the tree t: if only
+    // one node there still has its index, on its label, take it off. An index
+    // on a trace's text stays, since a trace without an antecedent is a
+    // mistake that should be seen; so does a malformed index, which is kept as
+    // written. Returns the nodes changed.
+    function dropLoneIndices(t, gone) {
+        const changed = [];
+        for (const index of indicesOf(gone)) {
+            if (isMalformed(index)) continue;
+            const left = [];
+            walk(t, (k) => {
+                if (!isIdNode(k) && indicesOf(k).includes(index)) left.push(k);
+            });
+            if (left.length !== 1) continue;
+            const s = splitIndex(left[0].label);
+            if (s.index !== index) continue;
+            left[0].label = s.core;
+            changed.push(left[0]);
+        }
+        return changed;
+    }
+
     // The largest index of the 1, 2, 3 series under n (0 if none): a new
     // link takes the next one.
     function maxIndex(n) {
@@ -359,7 +392,7 @@ const Model = (() => {
         isLeaf, isIdNode, isEmptyLeaf, isTextLeaf, tokenOf, contentChildren,
         isAncestor, walk, leaves, words, splitLemma, joinLemma, setLemmaSep,
         splitIndex, coreLabel, baseCat, dashTags, withIndex,
-        getIndex, removeIndex, setIndex, maxIndex, maxZeros, shiftIndices, malformedIndices,
+        getIndex, removeIndex, setIndex, dropLoneIndices, maxIndex, maxZeros, shiftIndices, malformedIndices,
         indexValue, indexText,
         precedes, detach, insertAt, insertBefore, insertAfter, appendChild,
         wrap, unwrap, toBrackets,

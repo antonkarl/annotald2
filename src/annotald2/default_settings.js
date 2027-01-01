@@ -14,7 +14,7 @@ var caseMarkers = ["N", "A", "D", "G"];
 var caseBarriers = ["IP", "CP", "NP"];
 
 // Dash tags that are switched on and off, in the order they are written
-// after the category.  setLabel keeps them when cycling through labels.
+// after the category.  (setLabel does not keep them: it keeps only the index.)
 var extensions = ["SPE", "PRN", "SBJ", "LFD", "RSP", "XXX", "ZZZ"];
 var clause_extensions = extensions;
 var leaf_extensions = [];

@@ -265,6 +265,9 @@ an empty category moves only inside a phrase: wrap it in an <code>XP</code> firs
   </ol>
   Which node was clicked first does not matter. A trace gets its index on its text (<code>*T*-1</code>); an expletive
   subject on its label, <code>(NP-SBJ-1 *exp*)</code>. With one node selected, <kbd>c</kbd> removes its index.</li>
+  <li>Deleting a trace or another empty category (<kbd>d</kbd>) also removes its index from the node it was linked
+  to, if no other node has that index: without its <code>*T*-1</code>, <code>WNP-1</code> becomes <code>WNP</code>,
+  and a message says so. A trace left alone keeps its index, since it still needs an antecedent.</li>
   <li>A new index is the next after the tree's largest of the 1, 2, 3 series. Trees in YCOE and HeliPaD also have a
   second series, <code>0</code>, <code>00</code>, <code>000</code> (<code>IP-MAT-0</code> with <code>IPX-MAT=0</code>),
   for another kind of link; <code>0</code> and <code>00</code> are different indexes. Linking a node to one of those

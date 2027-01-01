@@ -250,6 +250,49 @@
         ok(doc() === original, "words cannot be deleted");
     });
 
+    step("deleting a trace takes its index off a lone antecedent", () => {
+        const byText = (x) => all().find((n) => n.text === x);
+        const man = () => all().find((n) => n.label.startsWith("NP-OB1") && Model.words(n).includes("man"));
+        const del = (n) => { key(32); select(n); key(68); };
+        del(byText("*T*-1"));
+        ok(!byText("*T*-1") && find("WNP") && !find("WNP-1"), "the antecedent's index goes: WNP-1 -> WNP");
+        ok(document.getElementById("messages").firstChild.textContent.includes("WNP"), "a message says so");
+        key(90);
+        ok(doc() === original, "one undo brings back the trace and the index");
+        // another node still has the index: it stays
+        let ob = man();
+        ob.label = "NP-OB1-1"; // for the test only (put back below)
+        refresh([Model.tokenOf(ob)]);
+        del(byText("*T*-1"));
+        ok(find("WNP-1") && man().label === "NP-OB1-1", "two others have the index: both keep it");
+        key(90);
+        man().label = "NP-OB1=1";
+        find("WNP-1").label = "WNP-2";
+        del(byText("*T*-1"));
+        ok(man().label === "NP-OB1" && find("WNP-2"), "a gapping index (=1) goes too; another index (-2) stays");
+        key(90);
+        // 0 and 00 are different indexes, and 0 is one
+        man().label = "NP-OB1-0";
+        find("WNP-2").label = "WNP-00";
+        byText("*T*-1").text = "*T*-00";
+        del(byText("*T*-00"));
+        ok(find("WNP") && man().label === "NP-OB1-0", "-00 goes, -0 stays");
+        key(90);
+        // what is left is itself a trace: its index stays, to show what is missing
+        man().label = "NP-OB1";
+        find("WNP-00").label = "WNP";
+        byText("*T*-00").text = "*T*-1";
+        const extra = Model.node("NP-SBJ-1", [], "*exp*");
+        Model.insertBefore(byText("*T*-1"), extra);
+        refresh([Model.tokenOf(extra)]);
+        del(extra);
+        ok(byText("*T*-1"), "a trace left alone keeps its index");
+        key(32);
+        find("WNP").label = "WNP-1";
+        refresh([Model.tokenOf(man())]);
+        ok(doc() === original, "the tree as it was");
+    });
+
     step("coindexing", () => {
         key(32);
         const a = find("NP-SBJ", "I");

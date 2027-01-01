@@ -684,12 +684,16 @@ function pruneNode() {
         if (!parent.isToken && parent.children.length === 1) {
             return refuse("This is the only daughter; delete its mother instead.");
         }
-        change([n], () => {
+        const tree = Model.tokenOf(n);
+        let freed = [];
+        const ok = change([n], () => {
             Model.detach(n);
+            freed = Model.dropLoneIndices(tree, n);
             if (parent.isToken && !Model.contentChildren(parent).length) {
                 A2.tokens.splice(tokenIndex(parent), 1);
             }
         });
+        if (ok) for (const k of freed) message("Took the index off " + k.label + ": nothing else has it now.");
         clearSelection();
         return;
     }

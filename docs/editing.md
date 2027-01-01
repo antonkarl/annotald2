@@ -72,6 +72,11 @@ Which node was clicked first does not matter. A trace gets its index on its
 text (`*T*-1`); an expletive subject on its label, `(NP-SBJ-1 *exp*)`. With
 one node selected, `c` removes its index.
 
+Deleting a trace or another empty category (`d`) also removes its index from
+the node it was linked to, if no other node has that index: without its
+`*T*-1`, `WNP-1` becomes `WNP`, and a message says so. A trace that is left
+alone keeps its index, since it still needs an antecedent.
+
 A new index is the next after the tree's largest of the 1, 2, 3 series. Trees
 in YCOE and HeliPaD also have a second series, 0, 00, 000 (`IP-0` with
 `IPX=0`); linking a node to one of those gives it the same index, and a new
