@@ -17,8 +17,8 @@
 </header>
 <main class="wrap doc manual">
 <h1>Local Treebank Studio manual</h1>
-<p class="sub">Treebank Studio 1.0.0b8, on your own computer</p>
-<p class="manual-links"><a href="/docs/local">Download</a> · <a href="/docs/annotald-manual">Annotald manual</a> · <a href="/docs/releases">Release notes</a> · This manual describes the download of <a href="/docs/releases#v2.0.0b13">Annotald 2.0.0b13 with Treebank Studio 1.0.0b8</a>.</p>
+<p class="sub">Treebank Studio 1.0.1, on your own computer</p>
+<p class="manual-links"><a href="/docs/local">Download</a> · <a href="/docs/annotald-manual">Annotald manual</a> · <a href="/docs/releases">Release notes</a> · This manual describes the download of <a href="/docs/releases#v2.0.1">Annotald 2.0.1 with Treebank Studio 1.0.1</a>.</p>
 
 <p>This manual explains how to use Treebank Studio on your own computer: adding and looking after corpora, the
 settings files that say how a corpus is read, giving corpora to others, and searching from the terminal. To get
@@ -373,6 +373,8 @@ tbs corpus reindex all</code></pre>
 <code>texts.tsv</code> or <code>treebankstudio.toml</code> edited. The index is always built from the files as
 they are now. Reindex prints the same counts and checks as <code>corpus add</code>, and says which files are new
 and which are gone (<a href="#texts">3.4</a>).</p>
+<p>A very large corpus (gigabytes of trees) takes an hour or so. If the work is interrupted, run the same command
+again: it goes on where it was, unless a file has changed in the meantime.</p>
 <p>A Treebank Studio that is running picks up the new index by itself: run the search again. A search that was
 already running finishes on the old index.</p>
 <p>After an update of Treebank Studio that needs the indexes rebuilt, it says so, and offers to do it when you
@@ -477,7 +479,7 @@ text textid jartein</code></pre>
 <p>The results come out as a <code>.psd</code> file with comments: a header that says what was searched and how,
 the query, then one entry per result, and a table at the end with the results per file.</p>
 <pre><code><span class="out">/*
-Treebank Studio 1.0.0b8, tbs query -f anchors
+Treebank Studio 1.0.1, tbs query -f anchors
 run:     2026-12-10 02:47:03 +00:00
 corpus:  icepahc (icepahc)
 index:   built 2026-12-10 02:46:54, 61 files, 72,976 trees
@@ -563,6 +565,9 @@ spread over its subfolders (about a second and a half for 40 IcePaHC files), and
   R, Python</td></tr>
   <tr><td><code>xlsx</code></td><td>The same table as an Excel file, with each result's anchor as a tree in color; needs
   <code>-o results.xlsx</code></td><td>coding results by hand with the analysis in view (<a href="#xlsx">below</a>)</td></tr>
+  <tr><td><code>summary</code></td><td>A table of counts: per century (or <code>--by year</code>, <code>--by genre</code>,
+  ...), the results, trees and words, and how many results have each coding value</td><td>the answer itself, however
+  many results there are (<a href="#large">7.5</a>)</td></tr>
   <tr><td><code>count</code></td><td>The number of results</td><td>quick checks, scripts</td></tr>
   <tr><td><code>keys</code></td><td>File, tree number and anchor of each result</td><td>joining results with other
   data</td></tr>
@@ -605,7 +610,36 @@ would give the second query only the anchor nodes.)</p>
 looks at whole trees and does not know which node the first one found: "a tree with an object pronoun, and a tree
 with a subject" is not "a clause with both". To ask about the same node, write one query.</p>
 
-<h3 id="query-options">7.5 Other options</h3>
+<h3 id="large">7.5 Many results</h3>
+<p>A broad query on a large corpus can have millions of results. Often the counts are what you want:</p>
+<pre><code>tbs query -c icepahc ov.pacql -f summary
+tbs query -c icepahc ov.pacql -f summary --by genre -o ov-by-genre.tsv</code></pre>
+<p>There is one line per century, or per value of the attribute you name with <code>--by</code>
+(<code>tbs info icepahc</code> lists the attributes). A coding variable <code>ov</code> gives the columns
+<code>ov:1</code> and <code>ov:0</code>. The screen also shows a line with the total; a file does not have it, so that
+adding up a column gives the right sum.</p>
+<p>To read some of the results, take a sample:</p>
+<pre><code>tbs query -c icepahc ov.pacql --sample 200 -o sample.psd</code></pre>
+<p>The results are drawn at random, and are the same ones each time. If 200 were too few, <code>--sample 500</code> has
+those 200 and 300 more. It works with every format, Excel too.</p>
+<p>Before it writes a file of more than about 500 MB, <code>tbs query</code> tells you how large it will be and how long
+it takes, and asks:</p>
+<pre><code><span class="out">1,985,720 results. The file will be about 2.8 GB (anchors as trees) and take about 4 min to write.
+A table (-f tsv) would be about 590 MB.
+Smaller: the counts (-f summary), or a random sample (--sample 500).
+Write it? [Y/n] (goes on by itself after 60 s)</span></code></pre>
+<p>With <code>--yes</code> it does not ask. In a script or a pipe it never asks. If the disk has too little room, it stops
+before writing. While it writes, the file has <code>.part</code> after its name; an old file with the name you gave is
+replaced only when the new one is complete.</p>
+<p>A search that takes long in a very large corpus first tries a small part of it, and then says what to expect:</p>
+<pre><code><span class="out">note: a long search: about 18 min, with about 47 million results (estimated from a small part of the corpus).
+Ctrl+C stops it. The pattern .* is every node and every word: a label instead of it, such as NP.*, makes the search
+much smaller. 'where:' limits it to some of the texts.</span></code></pre>
+<p>It goes on unless you stop it. Only if there would be more results than the computer's memory can hold does it stop by
+itself: about 55 million with 16 GB. With <code>--timeout</code>, a search that would clearly take longer than that stops
+right after the trial.</p>
+
+<h3 id="query-options">7.6 Other options</h3>
 <table>
   <tr><th>Option</th><th>What it does</th></tr>
   <tr><td><code>-o FILE</code></td><td>Write the results to a file. It will not write over a file being searched.</td></tr>
@@ -805,7 +839,10 @@ reading settings ([format]) kept, ...".</p>
 <tr><td><code>--recursive</code></td><td>files: read the files in all subfolders of a folder, however deep</td></tr>
 <tr><td><code>--like CORPUS</code></td><td>files: read them as this indexed corpus is read (punctuation, CODE, lemmas); default: as the folder&#x27;s treebankstudio.toml or the header of a file written by tbs query says, else as the files look</td></tr>
 <tr><td><code>-m, --manifest MANIFEST</code></td><td>files: read them as this corpus description (.toml) says</td></tr>
-<tr><td><code>-f, --format FORMAT</code></td><td>anchors (default): each result&#x27;s anchor as a tree, in a .psd file with comments; trees: each tree with results once, whole, its results listed above it (as CorpusSearch writes them); treematches: each result&#x27;s whole tree, so a tree with two results twice; tsv: a table, one row per result in the order of anchors and treematches; xlsx: the same table for Excel, with each result&#x27;s anchor as a tree in color (needs -o); count: the number of results; keys: file, tree and anchor of each result</td></tr>
+<tr><td><code>-f, --format FORMAT</code></td><td>anchors (default): each result&#x27;s anchor as a tree, in a .psd file with comments; trees: each tree with results once, whole, its results listed above it (as CorpusSearch writes them); treematches: each result&#x27;s whole tree, so a tree with two results twice; tsv: a table, one row per result in the order of anchors and treematches; xlsx: the same table for Excel, with each result&#x27;s anchor as a tree in color (needs -o); summary: how many results, trees and words, and how many results with each coding value, per value of an attribute (--by); count: the number of results; keys: file, tree and anchor of each result</td></tr>
+<tr><td><code>--by ATTRIBUTE</code></td><td>with -f summary: the attribute to count by, e.g. year, genre, author (default: century, period, decade or year, whichever the corpus has first)</td></tr>
+<tr><td><code>--sample N</code></td><td>only N of the results, drawn at random: the same ones each time, and those of a smaller sample are in a larger one</td></tr>
+<tr><td><code>-y, --yes</code></td><td>write a very large file (over 500 MB) without asking</td></tr>
 <tr><td><code>--legacy</code></td><td>reproduce treebankstudio.org (2015) behavior, quirks included</td></tr>
 <tr><td><code>--timeout TIMEOUT</code></td><td>stop after this many seconds</td></tr>
 <tr><td><code>--memory-limit MEMORY_LIMIT</code></td><td>e.g. 4GB (larger queries spill to disk)</td></tr>

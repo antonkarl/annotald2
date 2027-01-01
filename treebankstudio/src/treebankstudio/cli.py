@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 from . import __version__
-from .errors import BOM, IndexProblem, UserError, os_message, read_text
+from .errors import BOM, IndexProblem, UserError, os_message, read_text, whole_number
 
 
 # -- asking, and opening an index ------------------------------------------------
@@ -121,7 +121,7 @@ def _index(args):
     try:
         m = Manifest.load(args.manifest)
         out = Path(args.output) if args.output else Path("index") / f"{m.id}.duckdb"
-        info = build_index(m, out, progress=not args.quiet)
+        info = build_index(m, out, progress=not args.quiet, processes=None)
     except (ManifestError, PsdError) as e:
         sys.exit(f"cannot index: {e}")
     print(f"{m.id}: {info['files']} files, {info['trees']} trees, {info['nodes']} nodes, "
@@ -275,6 +275,10 @@ def _query(args):
         raise UserError("give either --like or -m, not both")
     if args.format == "xlsx" and not args.out:
         raise UserError("-f xlsx writes an Excel file: say which with -o, e.g. -o results.xlsx")
+    if args.by and args.format != "summary":
+        raise UserError("--by is for -f summary: the attribute to count by")
+    if args.sample and args.format in ("count", "summary"):
+        raise UserError(f"--sample draws results to look at; -f {args.format} counts them all")
     stdin = args.query in (None, "-")
     # a query file is read before the index is opened, and perhaps rebuilt;
     # standard input after it, since a question may come first
@@ -370,7 +374,8 @@ def _query_files(args, text, paths, folders, dialect, define_files):
     settings = _files_settings(args, paths, folders)
     try:
         search = filesearch.Search(paths, settings, text, dialect, define_files, threads=args.threads,
-                                   memory_limit=args.memory_limit, quiet=args.quiet)
+                                   memory_limit=args.memory_limit, quiet=args.quiet,
+                                   all_trees=args.format == "summary")       # it counts the trees searched
     except PacqlError as e:
         sys.exit(f"query error: {e}")
     with search:
@@ -390,19 +395,22 @@ def _read_stdin() -> str:
     return text.removeprefix(BOM)
 
 
+LONG_SEARCH = 60       # seconds from which a search is announced as a long one
+
+
 def _run_query(args, text, corpus, dialect, define_files=None, source=None, contents=True, started=None):
     """``source``: for a search of files, what the output says about them
     (treeout.write). ``contents``: whether notes about what the index holds
     (a pattern that matches nothing) hold of the files; not if only some of
     their trees are in it. ``started``: when the search began, if before
     this (reading the files), for the time reported."""
-    from .engine import QueryCancelled
+    from .engine import QueryCancelled, TooBroad, TooManyResults, about, about_time, advice
     from .pacql import PacqlError
+    from .web import limits
+    from . import output
     show = sys.stderr.isatty() and not args.quiet
-
-    def progress(p):
-        print(f"\r{p:5.1f}%", end="", file=sys.stderr, flush=True)
-
+    fmt = args.format
+    searching = output.Progress(100, show, "searching ")
     t = started or time.perf_counter()
     try:
         q = corpus.parse(text, dialect, define_files)
@@ -412,44 +420,72 @@ def _run_query(args, text, corpus, dialect, define_files=None, source=None, cont
             from .engine import query_notes
             for note in query_notes(corpus, q, dialect, limit=20, contents=contents):
                 print(f"note: {note}", file=sys.stderr)
-        rs = corpus.run(q, dialect, timeout=args.timeout, on_progress=progress if show else None)
+        said = []
+
+        def on_estimate(guess):
+            """Of a long search, after a trial on a small part of the corpus, and as it goes on."""
+            if not said and not args.quiet and guess.left >= LONG_SEARCH:
+                searching.end()
+                print(f"note: a long search: about {about_time(guess.left)}, with about {about(guess.results)} results "
+                      f"(estimated from a small part of the corpus). Ctrl+C stops it. {advice(q)}", file=sys.stderr)
+            said.append(guess)
+            searching.more = f", about {about(guess.results)} results"
+        # as many results as the memory can hold: more would stop the program, or the computer
+        rs = corpus.run(q, dialect, timeout=args.timeout, on_progress=searching if show else None,
+                        max_results=limits.most_results(), on_estimate=on_estimate)
     except PacqlError as e:
         sys.exit(f"query error: {e}")
+    except (TooBroad, TooManyResults) as e:
+        searching.end()
+        text = str(e)
+        sys.exit(f"{text[:1].upper()}{text[1:]}{'' if text.endswith('.') else '.'}"
+                 + (" The number of results is limited by this computer's memory." if "results" in text else ""))
     except QueryCancelled as e:
         sys.exit(f"\n{e}. Try narrowing the labels in the query, or raise --timeout.")
-    if show:
-        print("\r", end="", file=sys.stderr)
+    finally:
+        searching.end()
 
-    path = getattr(args, "out", None)
-    if args.format == "xlsx":
+    path, found = getattr(args, "out", None), len(rs)
+    if args.sample:
+        rs = output.sample(rs, args.sample)
+
+    def report():
+        if not args.quiet:
+            drawn = f"{len(rs)} of {found} results, drawn at random," if len(rs) < found else f"{found} results"
+            print(f"{drawn} in {time.perf_counter() - t:.2f} s", file=sys.stderr)
+    if fmt == "xlsx":
         from . import xlsx
         if why := xlsx.too_many(len(rs)):
-            sys.exit(why)
-        xlsx.save(rs, path)
-        if not args.quiet:
-            print(f"{len(rs)} results in {time.perf_counter() - t:.2f} s", file=sys.stderr)
+            sys.exit(why + " A random sample: --sample 1000.")
+        with output.whole_file(path) as name:
+            xlsx.save(rs, name)
+        report()
         return
+    asked = time.perf_counter()
+    if not output.go_ahead(rs, fmt, path, yes=args.yes, quiet=args.quiet, source=source):
+        sys.exit("Nothing was written.")
+    t += time.perf_counter() - asked                 # the time reported is the search's and the writing's
     # always UTF-8 with \n, the same on every computer (on Windows, a file
     # or pipe otherwise gets the system's encoding and \r\n); -o is opened
     # only now that there are results to write
-    if not path and not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+    screen = not path and sys.stdout.isatty()
+    if not path and not screen and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-    with (open(path, "w", encoding="utf-8", newline="\n") if path else contextlib.nullcontext(sys.stdout)) as out:
-        if args.format == "count":
+    with (output.whole_file(path) if path else contextlib.nullcontext()) as name, \
+            (open(name, "w", encoding="utf-8", newline="\n") if path else contextlib.nullcontext(sys.stdout)) as out:
+        if fmt == "count":
             print(len(rs), file=out)
-        elif args.format == "keys":
-            header, rows = rs.keys()
-            out.write("\n".join("\t".join(r) for r in [header] + rows) + "\n")
-        elif args.format in ("anchors", "trees", "treematches"):
-            from .treeout import write
-            write(rs, out, args.format, getattr(args, "query_text", text), getattr(args, "query_file", None),
-                  legacy=bool(args.legacy), source=source)
+        elif fmt == "summary":
+            by, header, rows, total = output.summary_lines(rs, args.by)
+            out.write(output.summary_text(header, rows, total, aligned=screen))
+            if not args.quiet and not args.by:
+                print(f"note: counted by {by}; another attribute: --by (tbs info lists them)" if by else
+                      "note: counted together; by an attribute: --by (tbs info lists them)", file=sys.stderr)
         else:
-            if len(rs):
-                for piece in rs.iter_tsv():
-                    out.write(piece)
-    if not args.quiet:
-        print(f"{len(rs)} results in {time.perf_counter() - t:.2f} s", file=sys.stderr)
+            output.write(rs, fmt, out, show=show and not screen, query_text=getattr(args, "query_text", text),
+                         query_file=getattr(args, "query_file", None), legacy=bool(args.legacy), source=source,
+                         drawn_from=found if len(rs) < found else None)
+    report()
 
 
 def _stats(args):
@@ -508,8 +544,9 @@ def _serve_local(args):
     import uvicorn
 
     from . import __version__, local
+    from .web import limits
     from .web.localmode import LocalSession
-    from .web.server import create_app
+    from .web.server import create_app, spill_root
 
     sock = socket.socket()
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -523,12 +560,13 @@ def _serve_local(args):
                            idle=args.idle * 60, port=port)
     idx = local.index_dir()
     idx.mkdir(parents=True, exist_ok=True)
+    limits.fill(args, limits.local(spill_root(idx)))
     app = create_app(idx, max_running=args.workers, timeout=args.timeout or None,
                      worker_memory=args.worker_memory,
                      worker_spill=args.worker_spill, heavy_workers=args.heavy_workers,
                      heavy_memory=args.heavy_memory, heavy_spill=args.heavy_spill,
                      max_results=args.max_results, per_minute=1000, per_client=8,
-                     log_dir=None, local=session)
+                     show_timeout=300.0, log_dir=None, local=session)
     config = uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=3)
     server = uvicorn.Server(config)
     session.on_stop = lambda: setattr(server, "should_exit", True)
@@ -559,6 +597,7 @@ def _serve(args):
 
     import uvicorn
 
+    from .web import limits
     from .web.server import create_app
     import errno
     import os
@@ -584,6 +623,7 @@ def _serve(args):
     if args.include_licensed:
         print("note: --include-licensed is no longer needed: every index in the folder is offered "
               "unless --public names a list", file=sys.stderr)
+    limits.fill(args, limits.PUBLIC)
     app = create_app(Path(args.index_dir), max_running=args.workers,
                      timeout=args.timeout or None, memory_limit=args.memory_limit,
                      public=public, worker_memory=args.worker_memory,
@@ -865,6 +905,12 @@ def _port(s: str) -> int:
     return int(s)
 
 
+def _count(text):
+    if (n := whole_number(text)) is None or n < 1:
+        raise argparse.ArgumentTypeError(f"a whole number from 1, not {text!r}")
+    return n
+
+
 def _threads(s: str) -> int:
     if not s.isascii() or not s.isdigit():
         raise argparse.ArgumentTypeError(f"a whole number, 1 or more, got {s!r}")
@@ -1004,15 +1050,25 @@ def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
                         "default: as the folder's treebankstudio.toml or the header of a file written by "
                         "tbs query says, else as the files look")
     s.add_argument("-m", "--manifest", help="files: read them as this corpus description (.toml) says")
-    s.add_argument("-f", "--format", choices=["anchors", "trees", "treematches", "tsv", "xlsx", "count", "keys"],
+    s.add_argument("-f", "--format", choices=["anchors", "trees", "treematches", "tsv", "xlsx", "summary", "count", "keys"],
                    default="anchors",
                    help="anchors (default): each result's anchor as a tree, in a .psd file with "
                         "comments; trees: each tree with results once, whole, its results listed above "
                         "it (as CorpusSearch writes them); treematches: each result's whole tree, so a "
                         "tree with two results twice; tsv: a table, one row per result in the order "
                         "of anchors and treematches; xlsx: the same table for Excel, with each "
-                        "result's anchor as a tree in color (needs -o); count: the number of results; keys: file, tree "
+                        "result's anchor as a tree in color (needs -o); summary: how many results, trees and words, and "
+                        "how many results with each coding value, per value of an attribute (--by); "
+                        "count: the number of results; keys: file, tree "
                         "and anchor of each result")
+    s.add_argument("--by", metavar="ATTRIBUTE",
+                   help="with -f summary: the attribute to count by, e.g. year, genre, author (default: century, "
+                        "period, decade or year, whichever the corpus has first)")
+    s.add_argument("--sample", type=_count, metavar="N",
+                   help="only N of the results, drawn at random: the same ones each time, and those of a "
+                        "smaller sample are in a larger one")
+    s.add_argument("-y", "--yes", action="store_true",
+                   help="write a very large file (over 500 MB) without asking")
     s.add_argument("--legacy", action="store_true",
                    help="reproduce treebankstudio.org (2015) behavior, quirks included")
     s.add_argument("--timeout", type=_seconds, default=None, help="stop after this many seconds")
@@ -1057,18 +1113,25 @@ def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
     s.add_argument("--display-workers", type=int, default=2,
                    help="processes that prepare results for display (0: the web process does it, which a "
                         "very slow pattern can then stop; only for a server of your own)")
-    s.add_argument("--timeout", type=_seconds, default=120, help="seconds per query (0: no limit)")
+    s.add_argument("--timeout", type=_seconds, default=None,
+                   help="seconds per query (0: no limit; default 120, with --local an hour)")
     s.add_argument("--heavy-after", type=float, default=2.0,
                    help="seconds after which a query counts as large and moves to the heavy lane")
     s.add_argument("--quick-max", type=float, default=10.0,
                    help="seconds a large query may go on in the quick lane while the heavy lane is full")
     s.add_argument("--max-heavy-queue", type=int, default=10, help="large queries waiting at most")
     s.add_argument("--memory-limit", type=_size, default=None, help="for displaying results, per index, e.g. 4GB")
-    s.add_argument("--worker-memory", type=_size, default="2GB", help="memory per quick worker (DuckDB limit)")
+    s.add_argument("--worker-memory", type=_size, default=None,
+                   help="memory per quick worker (DuckDB limit; default 2GB, with --local 1-2GB, a sixteenth of the "
+                        "computer's)")
     s.add_argument("--worker-spill", type=_size, default="4GB", help="disk a quick worker's query may spill to")
-    s.add_argument("--heavy-memory", type=_size, default="2GB", help="memory per heavy worker (DuckDB limit)")
-    s.add_argument("--heavy-spill", type=_size, default="10GB", help="disk a large query may spill to")
-    s.add_argument("--max-results", type=int, default=1_000_000, help="results per query")
+    s.add_argument("--heavy-memory", type=_size, default=None,
+                   help="memory per heavy worker (DuckDB limit; default 2GB, with --local 40%% of the computer's)")
+    s.add_argument("--heavy-spill", type=_size, default=None,
+                   help="disk a large query may spill to (default 10GB, with --local half of what is free, at "
+                        "most 100GB)")
+    s.add_argument("--max-results", type=int, default=None,
+                   help="results per query (default 1000000, with --local as the memory allows, at least 10000000)")
     s.add_argument("--per-minute", type=int, default=30, help="queries per minute per visitor (browser)")
     s.add_argument("--per-client", type=int, default=2, help="queries at the same time per visitor (browser)")
     s.add_argument("--net-per-minute", type=int, default=600,
@@ -1112,6 +1175,17 @@ def build_parser(prog: str = "tbs") -> argparse.ArgumentParser:
     return p
 
 
+def _interrupted(e: BaseException | None) -> bool:
+    """Whether an error comes from Ctrl+C. During a query of the database
+    DuckDB notices it first and raises an error of its own, and closing the
+    query can raise another on top."""
+    while e is not None:
+        if isinstance(e, KeyboardInterrupt) or isinstance(e, RuntimeError) and str(e) == "Query interrupted":
+            return True
+        e = e.__context__
+    return False
+
+
 def main(argv=None):
     import errno
     import os
@@ -1139,6 +1213,9 @@ def main(argv=None):
         print("\nStopped.", file=sys.stderr)
         sys.exit(130)
     except Exception as e:
+        if _interrupted(e) and not debug:
+            print("\nStopped.", file=sys.stderr)
+            sys.exit(130)
         # the user's own server runs in the background: its log gets the traceback
         if debug or getattr(args, "local", False):
             raise

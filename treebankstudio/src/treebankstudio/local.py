@@ -589,7 +589,7 @@ def _build(corpus_id: str, config: Path, quiet: bool = False) -> dict:
     # then picks it up by itself (web/server.py, refresh)
     with file_lock(corpus_id):
         out = indexfiles.next_path(index_dir(), corpus_id)
-        info = build_index(m, out, progress=not quiet)
+        info = build_index(m, out, progress=not quiet, processes=None)
         indexfiles.prune(index_dir(), corpus_id)
         return info
 

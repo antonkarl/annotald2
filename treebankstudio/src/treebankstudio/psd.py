@@ -116,14 +116,24 @@ def split_word_marker(files) -> str:
 
 def marker_in(texts) -> str:
     """The same for the texts of files."""
-    n = {}
+    return marker_of(count_markers(texts))
+
+
+def count_markers(texts) -> list[int]:
+    """How many words are split with "$" and with "@"."""
+    pairs = []
     for m in "$@":
         q = re.escape(m)
-        pair = re.compile(rf"[^\s()]{q}(?:[-=^][^\s()]*)?\)[\s)]*(?:\([^\s()]+\s*)+{q}[^\s()]")
-        n[m] = pair, 0
+        pairs.append(re.compile(rf"[^\s()]{q}(?:[-=^][^\s()]*)?\)[\s)]*(?:\([^\s()]+\s*)+{q}[^\s()]"))
+    n = [0, 0]
     for text in texts:
-        n = {m: (pair, k + sum(1 for _ in pair.finditer(text))) for m, (pair, k) in n.items()}
-    return "@" if n["@"][1] > n["$"][1] else "$"
+        for k, pair in enumerate(pairs):
+            n[k] += sum(1 for _ in pair.finditer(text))
+    return n
+
+
+def marker_of(counts) -> str:
+    return "@" if counts[1] > counts[0] else "$"
 
 
 TREE_START = re.compile(r"^\((?=\s)", re.M)    # a tree's "( " at the start of a line

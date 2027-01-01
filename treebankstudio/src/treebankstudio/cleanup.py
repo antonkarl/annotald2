@@ -20,7 +20,9 @@ forever). What is looked at:
   temporary folder and in `<index dir>/.tmp/`;
 - half-built indexes, `*.tmp.duckdb` (+ `.wal`): no process id in the name,
   so they are deleted only when no process has them open and they have not
-  changed for an hour.
+  changed for an hour; for a week if they are large (LARGE), since the
+  build of a large corpus goes on where it was broken off
+  (indexer.build_index).
 
 Nothing here stops or slows a running query: a pass only lists a few
 folders and, for half-built indexes, the open files of the user's processes.
@@ -39,6 +41,8 @@ DUCKDB_TEMP = re.compile(r"^duckdb_temp_(\d+)_")
 OURS = re.compile(r"^tbs-(\d+)-")
 WORKER = re.compile(r"^w(\d+)-")
 HALF_BUILT_AGE = 3600          # seconds without change before a half-built index counts as abandoned
+LARGE = 100_000_000            # bytes: half-built indexes of this size are kept longer
+LARGE_AGE = 7 * 24 * 3600
 
 
 def _boot_time() -> float | None:
@@ -183,8 +187,12 @@ def leftovers(index_dir: str | Path | None = None, spill_root: str | Path | None
             now = time.time()
             for f in half:
                 try:
-                    old = now - f.stat().st_mtime > HALF_BUILT_AGE
-                except OSError:
+                    # the write-ahead log stays or goes with its index
+                    index = f.with_name(f.name.removesuffix(".wal"))
+                    st = [x.stat() for x in (index, f) if x.exists()]
+                    large = max(x.st_size for x in st) >= LARGE
+                    old = now - max(x.st_mtime for x in st) > (LARGE_AGE if large else HALF_BUILT_AGE)
+                except (OSError, ValueError):        # gone meanwhile
                     continue
                 if old and str(f.resolve()) not in open_now:
                     found.append(f)

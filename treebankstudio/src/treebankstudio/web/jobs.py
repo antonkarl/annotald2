@@ -28,6 +28,9 @@ is promoted where it runs (nothing is lost); if not, it is stopped and queued
 for the heavy lane, where it starts again. It may first go on in the quick
 lane up to `quick_max` seconds, in case the heavy lane frees up, but only
 while no quick query waits for a worker and one quick worker stays free. A
+query whose progress shows that it will be done within `quick_max` is not a
+large one, only a slow one on a busy server: it stays, whoever waits, since
+starting it again later would cost everyone more. A
 query that runs out of memory or disk in the quick lane is also queued for
 the heavy lane. One large query per visitor and `net_heavy` per network at a
 time, and at most `max_heavy_queue` waiting.
@@ -58,6 +61,8 @@ class Job:
     legacy: bool
     state: str = "queued"           # queued, running, done, error, cancelled
     progress: float = 0.0
+    left: float | None = None       # of a long query: seconds it still takes, and
+    expected: int | None = None     # the number of results, both estimated (engine.Estimate)
     error: str | None = None
     error_line: int | None = None
     created: float = field(default_factory=time.time)
@@ -86,6 +91,8 @@ class Job:
         return {
             "id": self.id, "corpus": self.corpus_id, "state": self.state,
             "progress": round(self.progress, 1),
+            "left": round(self.left) if self.left is not None and self.state == "running" else None,
+            "expected": self.expected if self.state == "running" else None,
             "seconds": round(end - self.started, 2) if self.started else 0.0,
             "error": self.error, "error_line": self.error_line,
             "total": len(self.result) if self.result is not None else None,
@@ -108,8 +115,9 @@ class JobManager:
                  keep_rows: int = 20_000_000, net_per_minute: int = 600, net_concurrent: int = 40,
                  net_heavy: int = 3, usage_halflife: float = 60.0,
                  usage=None, heavy_workers: int = 0, heavy_after: float = 2.0,
-                 quick_max: float = 10.0, max_heavy_queue: int = 10):
+                 quick_max: float = 10.0, max_heavy_queue: int = 10, local: bool = False):
         self.corpora = corpora
+        self.local = local              # the user's own computer, not a server for many
         self.timeout = timeout
         self.keep, self.ttl, self.keep_rows = keep, ttl, keep_rows
         self.max_query_chars = max_query_chars
@@ -326,6 +334,15 @@ class JobManager:
                 mine += j.browser == job.browser
         return mine, net
 
+    @staticmethod
+    def _time_left(job: Job, seconds: float) -> float | None:
+        """How long a query in the quick lane still takes at its pace so far;
+        None before it has any progress. It has progress only once it runs
+        slice by slice, after a first try in one piece (Corpus.run)."""
+        if not job.progress:
+            return None
+        return max(seconds - Corpus.FIRST_TRY, 0.0) * (100 - job.progress) / job.progress
+
     def _decider(self, job: Job, slot: list):
         def decide(seconds: float):
             if seconds < self.heavy_after:
@@ -338,6 +355,10 @@ class JobManager:
                     job.lane, job.overtime = "heavy", False
                     self._free_slot(job, slot)  # the pool puts a fresh quick worker in its place
                     return "promote"
+                left = self._time_left(job, seconds)
+                if left is not None and left <= max(self.quick_max - seconds, 1.0):
+                    job.overtime = True
+                    return None
                 # going on in the quick lane must not hold up quick queries
                 waiting = any(j.state == "queued" and j.lane == "quick" for j in self.jobs.values())
                 over = sum(1 for j in self.jobs.values() if j is not job and j.overtime
@@ -395,6 +416,7 @@ class JobManager:
                 return ("This is a large query, and too many large queries are waiting for the "
                         "server; please try again in a few minutes.")
             job.lane, job.state, job.progress, job.restarted = "heavy", "queued", 0.0, True
+            job.left = job.expected = None
             job.overtime = False
             self.heavy_waiting.append(job)
             self._dispatch()
@@ -408,6 +430,11 @@ class JobManager:
     def _progress(self, job: Job):
         return lambda p: setattr(job, "progress", p)
 
+    def _estimate(self, job: Job):
+        def on_estimate(left: float, results: int):
+            job.left, job.expected = left, results
+        return on_estimate
+
     def _run(self, job: Job, slot: list | None = None):
         """A query in the quick lane; slot: [True] while it holds a quick slot."""
         if job.cancel.is_set():
@@ -418,7 +445,7 @@ class JobManager:
         try:
             answer = self.workers.run(self._task(job), self.timeout, job.cancel,
                                       on_progress=self._progress(job), control=control,
-                                      on_start=self._started(job))
+                                      on_start=self._started(job), on_estimate=self._estimate(job))
         except Exception as e:  # report, never kill the job thread
             answer = ("error", f"{type(e).__name__}: {e}")
         finally:
@@ -449,7 +476,8 @@ class JobManager:
             t0 = time.monotonic()
             try:
                 answer = self.heavy.run(self._task(job), self.timeout, job.cancel,
-                                        on_progress=self._progress(job), on_start=self._started(job))
+                                        on_progress=self._progress(job), on_start=self._started(job),
+                                        on_estimate=self._estimate(job))
             except Exception as e:
                 answer = ("error", f"{type(e).__name__}: {e}")
             with self.lock:
@@ -475,8 +503,9 @@ class JobManager:
             elif kind == "too_many":
                 job.state, job.error = "error", answer[1][:1].upper() + answer[1][1:] + "."
             elif kind == "memory" or answer == ("killed", "oom"):
-                job.state, job.error = "error", MEMORY_MESSAGE
-            elif kind == "refused":
+                job.state = "error"
+                job.error = MEMORY_MESSAGE.replace("the server", "this computer") if self.local else MEMORY_MESSAGE
+            elif kind in ("refused", "too_broad"):
                 job.state, job.error = "error", answer[1]
             elif kind == "timeout" or answer == ("killed", "timeout"):
                 job.state = "cancelled"

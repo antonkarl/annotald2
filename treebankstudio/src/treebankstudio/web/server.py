@@ -20,6 +20,7 @@ Serves the single-page interface (static/) and a small JSON API:
     GET  /api/manuscript                 ?corpus=&ref=   manuscript pages of a tree
     GET  /api/text                       ?corpus=&file=  a text and its edition (About this text)
     GET  /api/jobs/{id}/tsv              download
+    GET  /api/jobs/{id}/tsv/size         about how large it will be
 
 By default it listens on 127.0.0.1 only. Queries are PaCQL, compiled to SQL
 with integer ids only, so no user text reaches the database as SQL.
@@ -50,7 +51,7 @@ from starlette.responses import FileResponse, PlainTextResponse, HTMLResponse, J
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .. import cleanup, indexfiles, xlsx
+from .. import cleanup, indexfiles, output, xlsx
 from ..citation import describe as describe_citation
 from ..display import sentence_text
 from ..engine import Corpus, Results
@@ -90,6 +91,8 @@ TOO_SLOW = ("This took too long and was stopped, probably because a pattern in t
             "match. Try a simpler pattern, without repetition inside repetition.")
 CONTEXT = 3           # trees of context on each side of a result
 CLEAN_EVERY = 600     # seconds between looks for leftover temporary files
+WAKE_EVERY = 300      # seconds between small queries that keep a public server's workers awake (workers.py)
+WAKE_EXAMPLE = "02-ov-modal"      # the query: the example the page shows first for DEFAULT_CORPUS
 REFRESH_EVERY = 2.0   # local server: seconds between looks for new or rebuilt indexes
 BROWSER_KEY = re.compile(r"[0-9a-f]{32}")
 
@@ -350,7 +353,7 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
                           "heavy": {"memory_limit": heavy_memory, "max_temp": heavy_spill,
                                     "oom_score_adj": 800, "nice": 10}},
                       heavy_workers=heavy_workers, heavy_after=heavy_after, quick_max=quick_max,
-                      max_heavy_queue=max_heavy_queue, usage=usage)
+                      max_heavy_queue=max_heavy_queue, usage=usage, local=local is not None)
 
     def client_of(request) -> str:
         """The client's address (for the usage log's daily visitor hash)."""
@@ -651,14 +654,16 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
             "warm": [str(c.path) for cid, c in corpora.items() if cid == DEFAULT_CORPUS]}, grace=0.0), show_timeout)
         read_turns = display.Turns(WorkerPool(1, shared, grace=0.0), read_timeout)
 
-    async def shown(request, job, what, start: int = 0, stop: int | None = None, **args):
-        """display.show of the results from ``start`` to ``stop``. ValueError:
+    async def shown(request, job, what, start: int = 0, stop: int | None = None, only=None, **args):
+        """display.show of the results from ``start`` to ``stop``, or ``only`` those with these numbers. ValueError:
         a wrong request; CannotShow: not possible, with the status and the
         message for the visitor."""
         rs = job.result
         rows = rs.results
         if what == "notice":
             rows = Results()
+        elif only is not None:
+            rows = rows.select(only)
         elif start or (stop is not None and stop < len(rows)):
             rows = rows.select(range(min(start, len(rows)), len(rows) if stop is None else min(stop, len(rows))))
         if show_turns is None:
@@ -863,6 +868,22 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
                     yield await shown(request, job, "tsv", i, i + size, first=False)
         return StreamingResponse(pieces(), media_type=media, headers=headers)
 
+    async def api_tsv_size(request):
+        """About how large the TSV will be, for the page to say so before a
+        very large one: {"results": n, "bytes": n, "text": "590 MB", "ask": true}."""
+        job, e = _done(request)
+        if e:
+            return e
+        total = len(job.result)
+        some = output.spread(total)
+        try:
+            text = await shown(request, job, "tsv", only=some, first=False) if some else ""
+        except CannotShow as ex:
+            return err(ex.args[1], ex.args[0])
+        size = len(text.encode("utf-8")) * total / max(len(some), 1)
+        return JSONResponse({"results": total, "bytes": round(size), "text": output.size_text(size),
+                             "ask": size >= output.ASK_FROM})
+
     async def api_xlsx(request):
         """The table with the trees, for Excel (xlsx.py). Sent when all of it
         is made: how many columns the trees take is known only then."""
@@ -925,6 +946,7 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
         Route("/api/text", api_text),
         Route("/manuscripts/{name}/{file}", manuscript_image),
         Route("/api/jobs/{job_id}/summary", api_summary),
+        Route("/api/jobs/{job_id}/tsv/size", api_tsv_size),
         Route("/api/jobs/{job_id}/tsv", api_tsv),
         Route("/api/jobs/{job_id}/xlsx", api_xlsx),
         Mount("/static", RevalidatedStatic(directory=STATIC), name="static"),
@@ -940,10 +962,27 @@ def create_app(index_dir: Path, max_running: int = 2, timeout: float | None = 12
                 return
     threading.Thread(target=clean_loop, name="cleanup", daemon=True).start()
 
+    # a public server's workers are kept awake (workers.py, "Kept awake"),
+    # from the start; a local one has no such pauses in its memory
+    stop_waking = threading.Event()
+
+    def wake_loop():
+        query = next(e["query"] for e in examples if e["id"] == WAKE_EXAMPLE)
+        while True:
+            corpus = corpora.get(DEFAULT_CORPUS)
+            if corpus is not None:
+                for pool in [jobs.workers] + ([show_turns.pool] if show_turns is not None else []):
+                    pool.wake(str(corpus.path), query)
+            if stop_waking.wait(WAKE_EVERY):
+                return
+    if public is not None:
+        threading.Thread(target=wake_loop, name="wake", daemon=True).start()
+
     @contextlib.asynccontextmanager
     async def lifespan(app):
         yield
         stop_cleaning.set()
+        stop_waking.set()
         jobs.shutdown()
         for turns in (show_turns, read_turns):
             if turns is not None:

@@ -78,8 +78,9 @@ def _comment(text: str) -> str:
     return text.replace("*/", "* /")
 
 
-def header(rs, fmt: str, query_text: str, query_file: str | None, legacy: bool, source: dict | None = None) -> str:
-    """``source``: for a search of files without an index (filesearch.py):
+def header(rs, fmt: str, query_text: str, query_file: str | None, legacy: bool, source: dict | None = None,
+           drawn_from: int | None = None) -> str:
+    """``drawn_from``: these results are a sample of so many. ``source``: for a search of files without an index (filesearch.py):
     {"files": n, "trees": n, "format": settings}."""
     from .filesearch import format_line, of_index
     info = rs.corpus.info
@@ -105,11 +106,13 @@ def header(rs, fmt: str, query_text: str, query_file: str | None, legacy: bool, 
     for f in rs.query.define_files:
         lines.append(f"define:  {f}")
     if fmt == "trees":
-        n_trees = len(set(rs.results.t)) if len(rs) else 0
+        n_trees = rs.results.n_trees()
         lines.append(f"results: {len(rs):,} in {n_trees:,} trees (one entry per tree; results numbered as "
                      "the rows of -f tsv)")
     else:
         lines.append(f"results: {len(rs):,} (one entry per result, in the same order as the rows of -f tsv)")
+    if drawn_from is not None:
+        lines.append(f"sample:  drawn at random from {drawn_from:,} results; the same ones each time")
     out = "/*\n" + _comment("\n".join(lines)) + "\n*/\n\n"
     out += "/*\nQUERY:\n" + _comment(query_text.strip("\n")) + "\n*/\n"
     return out
@@ -132,14 +135,14 @@ def _columns(names: list[str], values: list[str], width: int = 78, first: str = 
     return lines
 
 
-def entries(rs, fmt: str, source: dict | None = None):
+def entries(rs, fmt: str, source: dict | None = None, with_footer: bool = True):
     """The entries, piece by piece (a chunk of results at a time), and at
     the end the footer. Results come in tree order, so in `trees` those of
     one tree are next to each other (perhaps across two chunks)."""
     head = rs.header()
     keep = [i for i, h in enumerate(head) if h not in FIXED_COLUMNS]
     text_at = len(head) - len(FIXED_COLUMNS) + list(FIXED_COLUMNS).index("text")
-    per_file: dict[str, list] = {}           # file -> [results, set of trees]
+    per_file: dict[str, list] = {}           # file -> [results, trees, the last tree]
     n = 0
     tree = None                              # trees: [tree_id, text, comment lines, root, ref]
 
@@ -156,9 +159,11 @@ def entries(rs, fmt: str, source: dict | None = None):
         for row, place, r in zip(rows, places, chunk):
             n += 1
             file, position, ref, path, label = place
-            seen = per_file.setdefault(file, [0, set()])
+            seen = per_file.setdefault(file, [0, 0, None])
             seen[0] += 1
-            seen[1].add(position)
+            if position != seen[2]:          # the results of a tree are next to each other
+                seen[1] += 1
+                seen[2] = position
             root = trees[r.tree_id]
             where = ".".join(map(str, path)) if path else "the top node"
             columns = [head[i] for i in keep], [row[i] for i in keep]
@@ -181,7 +186,8 @@ def entries(rs, fmt: str, source: dict | None = None):
         yield "".join(pieces)
     if tree is not None:
         yield entry(*tree[1:])
-    yield footer(rs, per_file, (source or {}).get("totals"))
+    if with_footer:
+        yield footer(rs, per_file, (source or {}).get("totals"))
 
 
 def _trees(rs, chunk) -> dict:
@@ -209,8 +215,8 @@ def footer(rs, per_file: dict, file_totals: dict | None = None) -> str:
     rows = []
     for text_no in sorted(corpus.texts):
         file = corpus.texts[text_no]["file"]
-        got = per_file.get(file, [0, set()])
-        rows.append([file, got[0], len(got[1]),
+        got = per_file.get(file, [0, 0])
+        rows.append([file, got[0], got[1],
                      file_totals[file] if file_totals and file in file_totals else totals.get(text_no, 0)])
     rows.append(["total", sum(r[1] for r in rows), sum(r[2] for r in rows), sum(r[3] for r in rows)])
     names = ["results", "trees", "total"]
@@ -226,13 +232,6 @@ def footer(rs, per_file: dict, file_totals: dict | None = None) -> str:
            line(["file"] + names)]
     out += [line([r[0]] + [f"{v:,}" for v in r[1:]]) for r in rows]
     return "\n/*\n" + _comment("\n".join(out)) + "\n*/\n"
-
-
-def write(rs, out, fmt: str, query_text: str, query_file: str | None = None, legacy: bool = False,
-          source: dict | None = None):
-    out.write(header(rs, fmt, query_text, query_file, legacy, source))
-    for piece in entries(rs, fmt, source):
-        out.write(piece)
 
 
 def _has_trees(p: Path) -> bool:

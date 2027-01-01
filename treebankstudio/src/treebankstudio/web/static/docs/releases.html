@@ -24,6 +24,7 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
 <a href="/docs/treebankstudio-manual">the local Treebank Studio manual</a>.</p>
 
 <ul>
+  <li><a href="#v2.0.1">Annotald 2.0.1 with Treebank Studio 1.0.1</a> (1 January 2027)</li>
   <li><a href="#v2.0.0b13">Annotald 2.0.0b13 with Treebank Studio 1.0.0b8</a> (21 December 2026)</li>
   <li><a href="#v2.0.0b12">Annotald 2.0.0b12 with Treebank Studio 1.0.0b7</a> (21 December 2026)</li>
   <li><a href="#v2.0.0b11">Annotald 2.0.0b11 with Treebank Studio 1.0.0b6</a> (20 December 2026)</li>
@@ -34,6 +35,28 @@ Annotald 2</a>. Everything the programs do is described in the manuals:
   <li><a href="#v2.0.0b6">Annotald 2.0.0b6 with Treebank Studio 0.4.4</a> (7 December 2026)</li>
   <li><a href="#v2.0.0b5">Annotald 2.0.0b5 with Treebank Studio 0.4.2</a> (1 December 2026)</li>
 </ul>
+
+<h2 id="v2.0.1">Annotald 2.0.1 with Treebank Studio 1.0.1 — 1 January 2027</h2>
+
+<p>From this release on, Annotald 2 and Treebank Studio no longer have beta version numbers. The download installs Annotald 2.0.1 and Treebank Studio 1.0.1. Annotald itself is unchanged since 2.0.0b10; this release brings a new Treebank Studio, which is better at large corpora and at queries with many results.</p>
+<p><strong>Install or update:</strong> download <a href="https://github.com/antonkarl/annotald2/releases/download/v2.0.1/annotald-tbs-v2.0.1.zip"><code>annotald-tbs-v2.0.1.zip</code></a>, unzip it, and run <code>install-windows.cmd</code> (Windows) or <code>sh install-linux-mac.sh</code> (Linux and macOS). Then open <code>annotald-guide.html</code> in the folder. Your settings, corpora and search indexes are kept. If you update from 2.0.0b9 or earlier, the search index of each corpus you have added must be rebuilt once: Treebank Studio offers to do it when it starts, or run <code>tbs corpus reindex all</code>.</p>
+<p><strong>New in Treebank Studio 1.0.1</strong></p>
+<ul>
+  <li><strong>Counts as a table.</strong> <code>tbs query -c mycorpus myquery.pacql -f summary</code> gives the number of results, trees and words, and how many results have each coding value, per century or period. <code>--by genre</code> counts by another attribute of the corpus.</li>
+  <li><strong>A random sample of the results.</strong> <code>--sample 200</code> writes 200 of the results, drawn at random, in any format, Excel too. The sample is the same each time, and a larger sample includes the smaller one.</li>
+  <li><strong>More results on the local page.</strong> The page on your own computer stopped at one million results and two minutes. The limits now follow the computer's memory, and a search may take an hour.</li>
+  <li><strong>A question before very large files.</strong> Before writing a file of more than about 500 MB, <code>tbs query</code> says how large it will be and how long it takes, and asks; the page asks too. <code>--yes</code> skips the question, and scripts are never asked. A file is replaced only when the new one is complete.</li>
+  <li><strong>Long searches say what to expect.</strong> A search that takes long first tries a small part of the corpus, and then shows about how long it will take and how many results there will be.</li>
+  <li><strong>Adding a corpus is faster and needs less memory.</strong> Medium-sized and large corpora are indexed about three to five times faster than before on a computer with eight cores, and corpora of hundreds of millions of words can be indexed on an ordinary computer. If the work is interrupted, run the same command again and it goes on where it was.</li>
+</ul>
+<p><strong>Repaired</strong></p>
+<ul>
+  <li><strong>Security:</strong> a corpus description (<code>treebankstudio.toml</code>) written to do harm could make a search write files on your computer. This needed a corpus made for the purpose, and we know of no such case. Please update if you add corpora from others.</li>
+  <li>Ctrl+C while results were being written could be reported as a fault in the program.</li>
+  <li>The page on local use in your own copy has links to both manuals again.</li>
+</ul>
+<p>Queries give the same results as in 1.0.0b8. The manual has a new section, "Many results".</p>
+<p>Please email with feedback on your usage experience, including bugs you encounter; the address is on the <a href="https://treebankstudio.org/docs/local">download page</a>. You can also write in <a href="https://github.com/antonkarl/annotald2/issues">Issues</a>.</p>
 
 <h2 id="v2.0.0b13">Annotald 2.0.0b13 with Treebank Studio 1.0.0b8 — 21 December 2026</h2>
 

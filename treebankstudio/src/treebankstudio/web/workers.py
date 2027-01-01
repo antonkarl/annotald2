@@ -27,6 +27,14 @@ worker started later (a replacement) prepares the same corpora at start
 (settings 'warm'). A query that arrives meanwhile runs at once and shares
 the corpus with the warm-up. Not every corpus at start: the lists cost 5-70
 MB per corpus and worker, about 290 MB for all eleven open corpora.
+
+Kept awake: on a virtual server, memory that nothing has used for hours is
+slow to get again, and the first query after a long pause took up to 3 s
+instead of 0.1. WorkerPool.wake(path, query) has every worker run a small
+typical query in the thread for messages, unless it is busy or ran something
+within WAKE_AFTER seconds; the public server asks for it every few minutes
+(server.py, WAKE_EVERY). A worker started later runs it at start. A visitor's
+query that arrives meanwhile stops it.
 """
 from __future__ import annotations
 
@@ -46,6 +54,8 @@ from .. import cleanup
 
 # a worker needs a moment to be killed and replaced; after that it is usable
 SPAWN = mp.get_context("spawn")
+WAKE_AFTER = 120        # seconds without a query after which a worker is woken when asked
+WAKE_TIMEOUT = 10       # seconds a waking query may take
 
 
 def _set_oom_score(adj: int | None):
@@ -83,7 +93,7 @@ def _worker_main(conn, settings: dict, control):
     signal.signal(signal.SIGINT, signal.SIG_IGN)     # Ctrl+C is the server's business
     import duckdb
 
-    from ..engine import Corpus, QueryCancelled, TooManyResults
+    from ..engine import Corpus, QueryCancelled, TooBroad, TooManyResults
     from ..pacql import DEFAULT, LEGACY, PacqlError, local_definitions
 
     corpora: dict[str, Corpus] = {}
@@ -129,9 +139,30 @@ def _worker_main(conn, settings: dict, control):
         except Exception:       # a corpus that cannot be opened fails its own queries
             pass
 
+    # for waking: whether a query runs now, when the last one ended, the
+    # waking query's stop signal, and how many there have been (for tests)
+    busy = threading.Event()
+    stop_waking = threading.Event()
+    activity = {"last": None, "woken": 0}
+
+    def wake(path, query):
+        last = activity["last"]
+        if busy.is_set() or last is not None and time.monotonic() - last < WAKE_AFTER:
+            return
+        stop_waking.clear()
+        if busy.is_set():       # a query came just now, before the signal was cleared
+            return
+        try:
+            open_corpus(path).run(query, timeout=WAKE_TIMEOUT, cancel=stop_waking)
+        except Exception:       # stopped, or not a query for this corpus: nobody waits for it
+            pass
+        activity["last"] = time.monotonic()
+        activity["woken"] += 1
+
     # messages from the pool besides tasks, on a pipe of their own read by a
     # thread: ("heavy",) switches to the heavy settings while a query runs,
-    # ("warm", path) prepares a corpus. A pipe, not a multiprocessing Event
+    # ("warm", path) prepares a corpus, ("wake", path, query) runs a small
+    # query after a pause. A pipe, not a multiprocessing Event
     # and SimpleQueue as before: those are named semaphores
     # (files in /dev/shm on Linux) that were left behind, with a
     # "leaked semaphore objects" warning, when a server ended abruptly; a
@@ -139,6 +170,8 @@ def _worker_main(conn, settings: dict, control):
     def listen():
         for path in settings.get("warm") or ():
             warm(path)
+        if settings.get("wake"):
+            wake(*settings["wake"])
         while True:
             try:
                 msg = control.recv()
@@ -148,6 +181,8 @@ def _worker_main(conn, settings: dict, control):
                 go_heavy()
             elif msg[0] == "warm":
                 warm(msg[1])
+            elif msg[0] == "wake":
+                wake(*msg[1:])
 
     if settings.get("start_heavy"):     # started for the heavy lane
         go_heavy()
@@ -160,6 +195,9 @@ def _worker_main(conn, settings: dict, control):
             kind, payload = conn.recv()
         except (EOFError, OSError):
             return
+        if kind in ("query", "show"):       # a waking query makes way
+            busy.set()
+            stop_waking.set()
         try:
             if kind == "query":
                 path, query, legacy, timeout, max_results, base = payload
@@ -169,7 +207,8 @@ def _worker_main(conn, settings: dict, control):
                 defs = local_definitions(base) if base else None
                 rs = c.run(query, LEGACY if legacy else DEFAULT, timeout=timeout, max_results=max_results,
                            define_files=defs,
-                           on_progress=lambda p: conn.send(("progress", p)))
+                           on_progress=lambda p: conn.send(("progress", p)),
+                           on_estimate=lambda e: conn.send(("estimate", e.left, e.results)))
                 # the rows travel as a few arrays (engine.Results), not as objects
                 conn.send(("ok", rs.query, rs.plans, rs.results, rs.sql))
             elif kind == "show":                      # something of a query's results
@@ -204,12 +243,16 @@ def _worker_main(conn, settings: dict, control):
                 with lock:
                     conn.send(("ok", {p: c._words is not None and c._lemmas is not None
                                       for p, c in corpora.items()}))
+            elif kind == "woken":                     # for tests: how often
+                conn.send(("ok", activity["woken"]))
             elif kind == "ping":
                 conn.send(("pong",))
             else:
                 conn.send(("error", f"unknown task {kind!r}"))
         except PacqlError as e:
             conn.send(("query_error", str(e), e.line))
+        except TooBroad as e:
+            conn.send(("too_broad", str(e)))
         except TooManyResults as e:
             conn.send(("too_many", str(e)))
         except QueryCancelled as e:
@@ -219,13 +262,17 @@ def _worker_main(conn, settings: dict, control):
             conn.send(("memory", str(e).split("\n")[0][:200]))
         except Exception as e:          # report; the worker lives on
             conn.send(("error", f"{type(e).__name__}: {e}"))
+        finally:
+            if busy.is_set():
+                activity["last"] = time.monotonic()
+                busy.clear()
 
 
 @dataclass
 class _Worker:
     process: mp.Process
     conn: object
-    control: object                  # pipe to the worker: ("heavy",), ("warm", path)
+    control: object                  # pipe to the worker: ("heavy",), ("warm", path), ("wake", path, query)
     temp_dir: Path | None = None
     promoted: bool = False
     ready: bool = False              # has said ("ready",): started, its imports done
@@ -274,6 +321,7 @@ class WorkerPool:
         self.closed = False
         self.serial = 0
         self.warmed: list[str] = list(self.settings.get("warm") or [])
+        self.waking: tuple[str, str] | None = None      # what wake() was last asked
         root = self.settings.get("temp_root")
         self.temp_root = Path(root) if root else None
         if self.temp_root:
@@ -305,6 +353,7 @@ class WorkerPool:
             settings["temp_dir"] = str(temp_dir)
         with self.lock:
             settings["warm"] = list(self.warmed)
+            settings["wake"] = self.waking
         p = SPAWN.Process(target=_worker_main, args=(child, settings, listen_end), daemon=True)
         p.start()
         child.close()
@@ -326,6 +375,17 @@ class WorkerPool:
         for w in workers:
             w.tell("warm", path)    # False: a worker that just died; its replacement warms at start
         return True
+
+    def wake(self, path: str, query: str):
+        """Have every worker that has been idle for a while run a small query
+        (module docstring); workers started later do it at start."""
+        with self.lock:
+            if self.closed:
+                return
+            self.waking = (path, query)
+            workers = list(self.workers)
+        for w in workers:
+            w.tell("wake", path, query)
 
     def _retire(self, w: _Worker, count: bool = True):
         try:
@@ -376,10 +436,11 @@ class WorkerPool:
         return True
 
     def run(self, task, timeout: float | None, cancel: threading.Event | None = None,
-            on_progress=None, control: Control | None = None, on_start=None):
+            on_progress=None, control: Control | None = None, on_start=None, on_estimate=None):
         """Run a task; returns the worker's answer, or ('killed', reason)
         with reason timeout, cancelled, crashed, oom or moved. ('progress',
-        percent) messages on the way go to on_progress; on_start() is called
+        percent) messages on the way go to on_progress, ('estimate', seconds
+        left, results) to on_estimate; on_start() is called
         once a worker has been found."""
         w = self.idle.get()
         for tries in range(3):
@@ -415,6 +476,10 @@ class WorkerPool:
                     if answer[0] == "progress":
                         if on_progress:
                             on_progress(answer[1])
+                        continue
+                    if answer[0] == "estimate":
+                        if on_estimate:
+                            on_estimate(*answer[1:])
                         continue
                     return answer
                 if not w.process.is_alive():

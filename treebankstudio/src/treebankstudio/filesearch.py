@@ -463,7 +463,9 @@ class Search:
     the index (fewer than the total if the filter left some out)."""
 
     def __init__(self, paths: list[Path], settings: dict, query_text: str, dialect=DEFAULT,
-                 define_files=None, threads=None, memory_limit=None, quiet=False):
+                 define_files=None, threads=None, memory_limit=None, quiet=False, all_trees=False):
+        """``all_trees``: index them all, for counts of what was searched."""
+        self.all_trees = all_trees
         self.paths, self.settings, self.names = paths, settings, file_names(paths)
         self.query_text, self.dialect, self.define_files = query_text, dialect, define_files
         self.corpus_settings = {"threads": threads, "memory_limit": memory_limit}
@@ -529,7 +531,7 @@ class Search:
         None if all the trees are to be indexed."""
         self._kept_totals: dict[int, int] = {}
         # treeid in a condition: the number of a tree among all of them
-        if self.dialect.legacy or q.text_meta or sum(map(len, self.texts)) < FILTER_FROM \
+        if self.all_trees or self.dialect.legacy or q.text_meta or sum(map(len, self.texts)) < FILTER_FROM \
                 or re.search(r"\btreeid\b", self.query_text):
             return None
         s = self.settings

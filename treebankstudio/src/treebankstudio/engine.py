@@ -28,7 +28,7 @@ import pyarrow.compute as pc
 
 from . import pacql, psd
 from .errors import IndexProblem, index_text
-from .indexer import SCHEMA_VERSION, legacy_text, plain_text, token_spans
+from .indexer import SCHEMA_VERSION, column_name, legacy_text, lemmatized_texts, plain_text, token_spans, tree_slices
 from .pacql import (BINARY, LOWEST, LOWEST_STRING, EXISTS, LOCAL_WORDS, NEAR, PARENT_OPS, STRING, STRING_EXISTS, TREE_ID, near_sides, Dialect, DEFAULT, Expr,
                     PacqlError, Query, apart, bound_names, empty_category_regex, label_pattern, quoted,
                     negated_word, string_text, word_pattern)
@@ -43,6 +43,42 @@ class TooManyResults(RuntimeError):
     def __init__(self, limit):
         super().__init__(f"more than {limit:,} results; narrow the query (e.g. more specific labels)")
         self.limit = limit
+
+
+class TooBroad(RuntimeError):
+    """A trial on a small part of the corpus shows that the search would pass
+    a limit (Corpus._run_sliced): it is stopped before it does."""
+
+
+@dataclass
+class Estimate:
+    """What a long search will come to, from a trial on a small part of the corpus."""
+    left: float             # seconds from now
+    results: int            # of the whole search
+
+
+def about(n: float) -> str:
+    """'12 million', '340,000': two figures of an estimated number."""
+    if n >= 1e6:
+        return f"{float(f'{n / 1e6:.2g}'):,g} million"
+    return f"{float(f'{n:.2g}'):,.0f}"
+
+
+def about_time(seconds: float) -> str:
+    if seconds < 90:
+        return f"{max(1, round(seconds / 10)) * 10} s"
+    if seconds < 5400:
+        return f"{round(seconds / 60)} min"
+    return f"{seconds / 3600:.1f} h"
+
+
+def advice(q: Query) -> str:
+    """What makes a search that takes too long smaller."""
+    names = bound_names(q.main + [e for block in q.blocks.values() for e in block])
+    every = any(re.sub(r"^\[\w+\]", "", n) == ".*" for n in names)
+    return (("The pattern .* is every node and every word: a label instead of it, such as NP.*, makes the search "
+             "much smaller. " if every else "More specific labels make the search smaller. ")
+            + "'where:' limits it to some of the texts.")
 
 
 @dataclass
@@ -91,9 +127,8 @@ class Results(Sequence):
         out = cls(_int32(table.column("t")), _int32(table.column("a")), _int32(table.column("c")))
         b = table.column("b")
         if b.null_count < len(b):
-            lengths = pc.list_value_length(b).fill_null(0).to_pylist()
             out.b = _int32(pc.list_flatten(b))
-            out.off = array("i", accumulate(lengths, initial=0))
+            out.off = array("i", [0]) + _int32(pc.cumulative_sum(pc.list_value_length(b).fill_null(0)))
         return out
 
     @classmethod
@@ -110,7 +145,7 @@ class Results(Sequence):
     def __len__(self):
         return len(self.t)
 
-    def select(self, keep: list[int]) -> "Results":
+    def select(self, keep: Sequence[int]) -> "Results":
         """The rows with these numbers, in this order."""
         out = Results(array("i", (self.t[i] for i in keep)), array("i", (self.a[i] for i in keep)),
                       array("i", (self.c[i] for i in keep)))
@@ -119,6 +154,15 @@ class Results(Sequence):
             out.b = array("i", (x for i in keep for x in self.b[off[i]:off[i + 1]]))
             out.off = array("i", accumulate((off[i + 1] - off[i] for i in keep), initial=0))
         return out
+
+    def column(self, name: str) -> pa.Array:
+        """t, a or c as an Arrow array of the same memory, for a query on the rows."""
+        values = getattr(self, name)
+        return pa.Array.from_buffers(pa.int32(), len(values), [None, pa.py_buffer(values)])
+
+    def n_trees(self) -> int:
+        """How many different trees the rows are of."""
+        return pc.count_distinct(self.column("t")).as_py() if len(self) else 0
 
     def _row(self, i) -> Result:
         binding = list(self.b[self.off[i]:self.off[i + 1]]) if self.b is not None else []
@@ -174,8 +218,12 @@ class Corpus:
         # the web server gives each worker process a directory of its own
         temp_dir = temp_dir or os.environ.get("TBS_TEMP_DIR")
         if temp_dir:
-            self.con.execute("SET temp_directory = ?", [str(temp_dir)])
+            self._spill_to(str(temp_dir))
         self.set_limits(memory_limit, max_temp)
+        # a second wall: from here on DuckDB reads and writes no file but the
+        # index and its own temporary ones, whatever the SQL says
+        if self.SHUT:
+            self.con.execute("SET enable_external_access = false")
         try:
             self._load()
         except duckdb.OutOfMemoryException:
@@ -187,6 +235,15 @@ class Corpus:
         except IndexProblem:
             self.con.close()
             raise
+
+    def _spill_to(self, folder: str):
+        """The folder for temporary files. An index that this process has open
+        already keeps the one it has (one database with one set of settings,
+        whose folder is fixed once other files are shut off)."""
+        try:
+            self.con.execute("SET temp_directory = ?", [folder])
+        except duckdb.PermissionException:
+            pass
 
     def _load(self):
         """What is kept of the index while it is open; an IndexProblem if it
@@ -244,7 +301,7 @@ class Corpus:
         """Tree-level attributes for some trees (empty if the corpus has none)."""
         if not self.tree_attributes or not tree_ids:
             return {}
-        cols = ", ".join(f'"{a}"' for a in self.tree_attributes)
+        cols = ", ".join(map(column_name, self.tree_attributes))
         out = {}
         cur = self.con.cursor()
         try:
@@ -271,12 +328,17 @@ class Corpus:
         """(texts with lemmas, texts): a text counts if at least half of its
         words have a lemma. In the IPCHG only some texts are lemmatized
         (98 of 145), so the Lemmas checkbox can show nothing for the first
-        results."""
+        results. As the index has it, or counted for one built before it had
+        it: that reads all words, seconds in a very large corpus."""
         if not hasattr(self, "_lemma_texts"):
-            rows = self._fetch(
-                "SELECT t.text_no, count(n.wpos), count(n.lemma_id) FROM nodes n JOIN trees t USING (tree_id) "
-                "WHERE n.wpos IS NOT NULL GROUP BY t.text_no")
-            self._lemma_texts = (sum(1 for _, w, l in rows if w and l >= w / 2), len(self.texts))
+            stored = self.info.get("lemma_texts")
+            if stored is None:
+                cur = self.con.cursor()
+                try:
+                    stored = lemmatized_texts(cur)
+                finally:
+                    cur.close()
+            self._lemma_texts = (stored, len(self.texts))
         return self._lemma_texts
 
     def where_sql(self, where, tree_id_col: str) -> str:
@@ -296,11 +358,12 @@ class Corpus:
             text_nos = [no for no, t in self.texts.items() if ok(t.get(attr), pattern, negated)]
             on_text = f"tr.text_no IN {_ids(text_nos)}"
             if attr in self.tree_attributes:
+                col = column_name(attr)
                 values = [v for (v,) in self.con.execute(
-                    f'SELECT DISTINCT "{attr}" FROM tree_attrs WHERE coalesce("{attr}", \'\') <> \'\'').fetchall()]
+                    f"SELECT DISTINCT {col} FROM tree_attrs WHERE coalesce({col}, '') <> ''").fetchall()]
                 keep = [v for v in values if ok(v, pattern, negated)]
                 lit = "(" + ",".join("'" + str(v).replace("'", "''") + "'" for v in keep) + ")" if keep else "(NULL)"
-                conds.append(f'(CASE WHEN coalesce(ta."{attr}", \'\') <> \'\' THEN ta."{attr}" IN {lit} '
+                conds.append(f"(CASE WHEN coalesce(ta.{col}, '') <> '' THEN ta.{col} IN {lit} "
                              f"ELSE {on_text} END)")
             else:
                 conds.append(on_text)
@@ -317,14 +380,18 @@ class Corpus:
             hits = self._tree_hits.get(p)
         if hits is None:
             m = p.matcher()
-            if p.what == "id":
-                rows = self._fetch("SELECT tree_id, tree_ref FROM trees")
-            else:
-                rows = [(t, str(t)) for (t,) in self._fetch("SELECT tree_id FROM trees")]
-            hits = bytearray(max((t for t, _ in rows), default=0) + 1)
-            for t, ref in rows:
-                if m(ref or ""):
-                    hits[t] = 1
+            cur = self.con.cursor()
+            try:
+                [(most,)] = cur.execute("SELECT coalesce(max(tree_id), 0) FROM trees").fetchall()
+                hits = bytearray(most + 1)
+                cur.execute("SELECT tree_id, tree_ref FROM trees" if p.what == "id" else
+                            "SELECT tree_id, tree_id::VARCHAR FROM trees")
+                while rows := cur.fetchmany(100_000):        # not all at once: there can be many millions
+                    for t, ref in rows:
+                        if m(ref or ""):
+                            hits[t] = 1
+            finally:
+                cur.close()
             if p.error() and 1 not in hits and self.HINTS:
                 raise PacqlError(f"invalid regular expression {p.text!r}: {p.error()} (and no tree of this "
                                  f"corpus has it as its ID){_star_hint(p.text)}", line)
@@ -358,10 +425,19 @@ class Corpus:
         per corpus (4 bytes per tree), for the summary."""
         with self._lock:
             if getattr(self, "_tree_texts", None) is None:
-                rows = self._fetch("SELECT tree_id, text_no FROM trees")
-                out = array("i", [0]) * (max((t for t, _ in rows), default=0) + 1)
-                for t, text_no in rows:
-                    out[t] = text_no
+                # as arrays: a very large corpus has many millions of trees
+                cur = self.con.cursor()
+                try:
+                    rows = cur.sql("SELECT tree_id, text_no FROM trees ORDER BY tree_id").to_arrow_table()
+                finally:
+                    cur.close()
+                trees, text_nos = _int32(rows.column(0)), _int32(rows.column(1))
+                if len(trees) and (trees[0], trees[-1]) != (1, len(trees)):     # not 1, 2, 3, ...
+                    out = array("i", [0]) * (trees[-1] + 1)
+                    for t, text_no in zip(trees, text_nos):
+                        out[t] = text_no
+                else:
+                    out = array("i", [0]) + text_nos
                 self._tree_texts = out
         return self._tree_texts
 
@@ -557,9 +633,12 @@ class Corpus:
     def run(self, query: str | Query, dialect: Dialect = DEFAULT,
             timeout: float | None = None, on_progress=None,
             cancel: threading.Event | None = None, max_results: int | None = None,
-            define_files=None) -> "ResultSet":
+            define_files=None, on_estimate=None) -> "ResultSet":
         """Run a query. ``timeout`` (seconds) and ``cancel`` (set it from
         another thread) stop it with QueryCancelled; ``on_progress`` gets 0-100;
+        ``on_estimate`` gets an Estimate now and then if the search is a long one.
+        One that would clearly pass ``timeout`` or ``max_results`` is stopped
+        early with TooBroad;
         ``define_files``: see pacql.parse. A query that runs out of memory in
         one piece is run again slice by slice, which needs much less; if that
         is not enough either: duckdb.OutOfMemoryException."""
@@ -569,7 +648,7 @@ class Corpus:
         # bounded inside the query, before anything is fetched
         limited = sql and sql + (f"\nLIMIT {int(max_results) + 1}" if max_results else "")
         start = time.monotonic()
-        if sql and on_progress:
+        if sql and (on_progress or on_estimate and len(self._slices()) > self.SLICES):
             # most queries take well under a second: run them in one piece
             # (slicing costs 10-50%); only a query still running after
             # FIRST_TRY seconds is restarted slice by slice, with progress;
@@ -584,9 +663,9 @@ class Corpus:
                     raise
                 if timeout and timeout <= self.FIRST_TRY:
                     raise QueryCancelled(f"query stopped after {timeout} s") from None
-                tables = self._run_sliced(q, dialect, timeout, on_progress, cancel, max_results, start)
+                tables = self._run_sliced(q, dialect, timeout, on_progress, cancel, max_results, start, on_estimate)
             except duckdb.OutOfMemoryException:
-                tables = self._run_sliced(q, dialect, timeout, on_progress, cancel, max_results, start)
+                tables = self._run_sliced(q, dialect, timeout, on_progress, cancel, max_results, start, on_estimate)
         elif sql:
             try:
                 tables = [self._run_sql(limited, timeout, None, cancel)]
@@ -609,95 +688,172 @@ class Corpus:
     # the treeid of each tree, if not its number in the index: an index of
     # only some of the trees of files searched (filesearch.py)
     tree_numbers: dict[int, int] | None = None
+    SHUT = True         # no other files for DuckDB while an index is open (off only in tests)
     COMBINED = True     # all coding combinations in one SQL (compile_combined)
     FIRST_TRY = 1.0     # seconds before a query is restarted slice by slice
     STEP = 0.7      # seconds per step of a sliced run
-    RETRY_STEP = 2.0    # a step that runs out of memory within this many seconds is tried again, smaller
+    TRIAL_FROM = 10.0   # seconds a sliced run should still take for a trial to be made first
+    TRIAL_PLACES = 8    # parts of the corpus the trial looks at
+    RETRY_STEP = 2.0    # a step that runs out of memory within this many seconds is tried again, half as long;
+    SLOW_RETRIES = 2    # after more seconds, a quarter as long, and only so many times in a search
 
     def _slices(self) -> list[tuple[int, int, float]]:
-        """The trees in SLICES runs of about equal numbers of nodes, as
-        (first tree_id, last tree_id, share of all nodes up to the last)."""
+        """The trees in runs of about equal numbers of nodes (indexer.tree_slices):
+        as the index has them, or worked out for one built before it had them."""
         if getattr(self, "_slice_bounds", None) is None:
-            rows = self.con.execute("SELECT tree_id, count(*) FROM nodes GROUP BY 1 ORDER BY 1").fetchall()
-            total = sum(n for _, n in rows) or 1
-            out, acc, lo = [], 0, rows[0][0] if rows else 0
-            for t, n in rows:
-                acc += n
-                if acc >= total * (len(out) + 1) / self.SLICES and len(out) < self.SLICES - 1:
-                    out.append((lo, t, acc / total))
-                    lo = t + 1
-            out.append((lo, rows[-1][0] if rows else 0, 1.0))
-            self._slice_bounds = out
+            stored = self.info.get("slices")
+            self._slice_bounds = ([tuple(b) for b in stored] if stored
+                                  else tree_slices(self.con.cursor(), self.SLICES))
         return self._slice_bounds
 
-    def _run_sliced(self, q, dialect, timeout, on_progress, cancel, max_results, started=None):
+    def _run_sliced(self, q, dialect, timeout, on_progress, cancel, max_results, started=None, on_estimate=None):
         """Run a query slice by slice of the corpus, reporting the share of
         nodes done (DuckDB's own estimates are too rough for these joins).
         Each slice is a range of whole trees and results are ordered by tree,
         so the rows are the same as from a single run. A query whose first
         slice is fast runs the rest in one go. A step of several slices that
-        soon runs out of memory (RETRY_STEP) is tried again with half as
-        many, and no later step is longer than that. ``started``: when the timeout began (the
-        first, unsliced try)."""
+        runs out of memory is tried again with fewer (RETRY_STEP,
+        SLOW_RETRIES), and no later step is longer than that. One slice is
+        not divided: what fails there is mostly a single large tree. ``started``: when the timeout began (the
+        first, unsliced try).
+
+        If it turns out to take long (TRIAL_FROM), it goes on at some places
+        spread over the corpus, since texts differ and the first ones say
+        little about the rest. From them the time and the number of results
+        are estimated, and a search that would clearly pass a limit is
+        stopped. What the trial has searched is not searched again."""
         sql, _ = compile_query(self, q, dialect, ranged=True, combined=self.COMBINED)
         slices = self._slices()
-        start, tables, rows, i = time.monotonic(), [], 0, 0      # rows: how many so far
-        started = started or start
-        steps = []          # seconds per step
+        share = [0.0] + [s[2] for s in slices]                   # of the nodes before each slice, and all
+        started = started or time.monotonic()
+        steps: list[tuple[float, float, int]] = []               # seconds, share, rows
+        tables = {}                                              # first slice -> rows
         most = len(slices)  # slices per step; fewer once a step ran out of memory
-        while i < len(slices):
-            last = i
-            if i:
-                # A step costs a fixed overhead (planning the SQL: 0.5 s for
-                # a query with 20 coding combinations) plus work in proportion
-                # to its share of the corpus. The first step is one small
-                # slice, so it is mostly overhead. Steps take about STEP
-                # seconds, or 3 times the overhead if that is more, so that
-                # the overhead stays a small part of the total; a query whose
-                # remaining work is small runs the rest at once.
-                done = slices[i - 1][2]
-                overhead = 0.8 * min(steps)
-                work = max(sum(steps) - len(steps) * overhead, 0.0) / done   # seconds per share
-                target = max(self.STEP, 3 * overhead)
-                if overhead + work * (1 - done) < max(1.0, target):
-                    last = len(slices) - 1
-                else:
-                    while (last + 1 < len(slices)
-                           and overhead + (slices[last][2] - done) * work < target):
-                        last += 1
-                last = min(last, i + most - 1)
-            left = None
-            if timeout:
-                left = timeout - (time.monotonic() - started)
-                if left <= 0:
-                    raise QueryCancelled(f"query stopped after {timeout} s")
-            if cancel is not None and cancel.is_set():
-                raise QueryCancelled("query cancelled")
-            limit = f"\nLIMIT {int(max_results) - rows + 1}" if max_results else ""
-            t0 = time.monotonic()
-            try:
-                tables.append(self._run_sql(sql + limit, left, None, cancel,
-                                            {"lo": slices[i][0], "hi": slices[last][1]}))
-                rows += tables[-1].num_rows
-                steps.append(time.monotonic() - t0)
-            except QueryCancelled as e:
-                if "stopped after" in str(e):
-                    raise QueryCancelled(f"query stopped after {timeout} s") from None
-                raise
-            except duckdb.OutOfMemoryException:
-                # only a quick failure: a slow one has filled the disk it may
-                # use, and doing that again for every halving held a worker
-                # for minutes (a broad precedes chain: 47 s -> 244 s)
-                if last == i or time.monotonic() - t0 > self.RETRY_STEP:
-                    raise
-                most = (last - i + 1) // 2
-                continue
+        slow = 0            # steps that did so late
+        rows, done = 0, 0.0
+
+        def step(i, last):
+            """Search the slices i to last, or fewer; the first not searched."""
+            nonlocal most, slow, rows, done
             if max_results and rows > max_results:
-                break
-            if on_progress:
-                on_progress(100.0 * slices[last][2])
-            i = last + 1
-        return tables
+                return i                        # too many already
+            while True:
+                last = min(last, i + most - 1)
+                left = None
+                if timeout:
+                    left = timeout - (time.monotonic() - started)
+                    if left <= 0:
+                        raise QueryCancelled(f"query stopped after {timeout} s")
+                if cancel is not None and cancel.is_set():
+                    raise QueryCancelled("query cancelled")
+                limit = f"\nLIMIT {int(max_results) - rows + 1}" if max_results else ""
+                t0 = time.monotonic()
+                try:
+                    found = self._run_sql(sql + limit, left, None, cancel, {"lo": slices[i][0], "hi": slices[last][1]})
+                    break
+                except QueryCancelled as e:
+                    if "stopped after" in str(e):
+                        raise QueryCancelled(f"query stopped after {timeout} s") from None
+                    raise
+                except duckdb.OutOfMemoryException:
+                    # a slow failure has filled the disk it may use, and doing
+                    # that again for every halving held a worker for minutes
+                    # (a broad precedes chain: 47 s -> 244 s)
+                    late = time.monotonic() - t0 > self.RETRY_STEP
+                    slow += late
+                    if last == i or slow > self.SLOW_RETRIES:
+                        raise
+                    most = max(1, (last - i + 1) // (4 if late else 2))
+            tables[i] = found
+            rows += found.num_rows
+            steps.append((time.monotonic() - t0, share[last + 1] - share[i], found.num_rows))
+            done += steps[-1][1]
+            if on_progress and not (max_results and rows > max_results):
+                on_progress(min(100.0 * done, 100.0))
+            return last + 1
+
+        def pace():
+            """(seconds every step costs, seconds per share of the corpus).
+            A step costs a fixed overhead (planning the SQL: 0.5 s for a query
+            with 20 coding combinations) plus work in proportion to its share.
+            The first step is one small slice, so it is mostly overhead."""
+            overhead = planning if planning is not None else 0.8 * min(t for t, _, _ in steps)
+            return overhead, max(sum(t for t, _, _ in steps) - len(steps) * overhead, 0.0) / done
+
+        def estimate():
+            overhead, work = pace()
+            left = work * (1 - done)
+            left += overhead * (len(todo) + left / max(self.STEP, 3 * overhead))
+            return Estimate(left, round(rows + density * (1 - done)))
+
+        planning = density = None       # known once there was a trial
+        todo = [(0, len(slices) - 1)]   # the parts not searched yet, first and last slice
+        while todo and not (max_results and rows > max_results):
+            i, end = todo[0]
+            last = i
+            if steps:
+                # Steps take about STEP seconds, or 3 times the overhead if
+                # that is more, so that the overhead stays a small part of the
+                # total; a query whose remaining work is small runs the rest
+                # at once.
+                overhead, work = pace()
+                target = max(self.STEP, 3 * overhead)
+                if (density is None and overhead + work * (1 - done) > self.TRIAL_FROM
+                        and end - i + 1 >= 2 * self.TRIAL_PLACES):
+                    before, todo = len(steps), self._trial(step, steps, i, end)
+                    if max_results and rows > max_results:
+                        break
+                    t0 = time.monotonic()               # no trees: what a step costs before it has done anything
+                    self._run_sql(sql, None, None, cancel, {"lo": 0, "hi": -1})
+                    planning = min(time.monotonic() - t0, 0.9 * min(t for t, _, _ in steps))
+                    density = sum(n for _, _, n in steps[before:]) / sum(x for _, x, _ in steps[before:])
+                    guess = estimate()
+                    self._stop_if_too_broad(q, guess, timeout, started, max_results)
+                    if on_estimate:
+                        on_estimate(guess)
+                    continue
+                if overhead + work * (share[end + 1] - share[i]) < max(1.0, target):
+                    last = end
+                else:
+                    while last < end and overhead + (share[last + 1] - share[i]) * work < target:
+                        last += 1
+            i = step(i, last)
+            todo[:1] = [(i, end)] if i <= end else []
+            if density is not None and on_estimate and todo:
+                on_estimate(estimate())
+        return [tables[i] for i in sorted(tables)]
+
+    def _trial(self, step, steps, first: int, end: int) -> list[tuple[int, int]]:
+        """Search some slices at each of TRIAL_PLACES between first and end;
+        the parts left between them. One slice at the first place, then more
+        while that is quick: short steps say little about how fast long ones are."""
+        n, size = end - first + 1, 1
+        todo, at = [], first
+        for k in range(self.TRIAL_PLACES):
+            i = first + int((k + 0.5) * n / self.TRIAL_PLACES)
+            after = step(i, i + size - 1)
+            if i > at:
+                todo.append((at, i - 1))
+            at = after
+            if steps[-1][0] < self.STEP / 2:
+                size = min(2 * size, max(1, n // (8 * self.TRIAL_PLACES)))
+        return todo + [(at, end)]
+
+    @staticmethod
+    def _stop_if_too_broad(q, guess: Estimate, timeout, started, max_results):
+        """The number of results was at most 1.2 times too high in tests on
+        real corpora; the time depends on what else the computer does."""
+        time_left = timeout - (time.monotonic() - started) if timeout else None
+        limits = []
+        if time_left is not None and guess.left > 2 * time_left:
+            limits.append(about_time(timeout))
+        if max_results and guess.results > 1.5 * max_results:
+            limits.append(f"{about(max_results)} results")
+        if not limits:
+            return
+        raise TooBroad(f"This search is too broad: a trial on a small part of the corpus shows that it would take about "
+                       f"{about_time(guess.left)} and have about {about(guess.results)} results. "
+                       f"The limit here is {' and '.join(limits)}. {advice(q)}")
 
     def _run_sql(self, sql, timeout=None, on_progress=None, cancel=None, params=None):
         cur = self.con.cursor()
@@ -2506,11 +2662,15 @@ class ResultSet:
         filters = [f for f in q.filters if f.uses_text]
         legacy = self.dialect.legacy_words
         tree_text = corpus.tree_texts()
-        attrs = corpus.tree_attrs(sorted(set(res.t))) if corpus.tree_attributes else {}
+        attrs = {}
         cache: dict[tuple, bool] = {}
-        keep = []
+        keep = array("i")
         last, outcome = None, ()
         for i, (tree_id, combo) in enumerate(zip(res.t, res.c)):
+            if i % self.CHUNK == 0 and corpus.tree_attributes:
+                # not those of all trees at once: there can be millions
+                attrs = corpus.tree_attrs(set(res.t[i:i + self.CHUNK]))
+                cache.clear()
             text_no, tree_attrs = tree_text[tree_id], attrs.get(tree_id)
             if tree_id != last:              # the rows are in tree order
                 last, outcome = tree_id, self.tree_outcome(tree_id)
@@ -2723,9 +2883,18 @@ class ResultSet:
 
     def keys(self):
         """Engine-independent result keys, as in tests/reference."""
-        header = ["file", "tree", "anchor_pos", "anchor_label"] + self.query.columns
-        rows = []
+        return (["file", "tree", "anchor_pos", "anchor_label"] + self.query.columns,
+                [row for rows in self._key_rows() for row in rows])
+
+    def iter_keys(self):
+        """The same as text, piece by piece (as iter_tsv)."""
+        yield "\t".join(["file", "tree", "anchor_pos", "anchor_label"] + self.query.columns) + "\n"
+        for rows in self._key_rows():
+            yield "".join("\t".join(row) + "\n" for row in rows)
+
+    def _key_rows(self):
         for chunk in self._chunks():
+            rows = []
             nodes, trees, tree_attrs = self.details(chunk)
             for r in chunk:
                 text_no, ordinal = trees[r.tree_id][:2]
@@ -2733,7 +2902,7 @@ class ResultSet:
                 codes = self.codes(r.combo, text_no, tree_attrs.get(r.tree_id), r.tree_id)
                 rows.append([self.corpus.texts[text_no]["file"], str(ordinal), pos,
                              self.corpus.labels[lid]] + [codes.get(k, "") for k in self.query.columns])
-        return header, rows
+            yield rows
 
     def _text_cols(self):
         q = self.query

@@ -194,6 +194,7 @@ class Table:
         path = Path(spec["file"])
         if not path.is_absolute():
             path = base / path
+        self.path = path
         self.level = spec.get("level", "text")
         self.key = spec["key"]                  # template over attributes
         missing = set(spec.get("missing", MISSING))
@@ -213,13 +214,18 @@ class Table:
             # attr -> column; without "fields", every column but the key, by
             # its own name
             self.fields = spec.get("fields") or {c: c for c in (reader.fieldnames or []) if c and c != col}
-            self.rows = {}
+            # key -> the values in the order of `fields`, each different string
+            # kept once: a table can have a row for each of 600,000 speeches
+            self.rows: dict[str, tuple] = {}
+            strings: dict[str, str] = {}
             for row in reader:
-                self.rows[row[col]] = {a: ("" if (row.get(c) or "").strip() in missing else row[c].strip())
-                                       for a, c in self.fields.items()}
+                values = ((row.get(c) or "").strip() for c in self.fields.values())
+                self.rows[row[col]] = tuple(strings.setdefault(v, v) for v in
+                                            ("" if v in missing else v for v in values))
 
     def lookup(self, attrs) -> dict[str, str] | None:
-        return self.rows.get(fill(self.key, attrs))
+        row = self.rows.get(fill(self.key, attrs))
+        return None if row is None else dict(zip(self.fields, row))
 
 
 # -- tree level ---------------------------------------------------------------------------
@@ -307,7 +313,15 @@ class MetadataSources:
             if d["from"] in tree_names:
                 tree_names.append(d["name"])
         self.tree_names = list(dict.fromkeys(tree_names))
+        self.reset_missing()
+
+    def reset_missing(self):
         self.missing = {"info": [], "table": [], "tree_table": 0, "tree_table_examples": [], "tree_node": []}
+
+    @property
+    def files(self) -> list[Path]:
+        """The files the metadata comes from."""
+        return [t.path for t in self.tables] + (list(self.info.pages.values()) if self.info else [])
 
     @property
     def has_tree_level(self):

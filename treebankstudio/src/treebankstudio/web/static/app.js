@@ -138,6 +138,7 @@ async function init() {
   $("anchor-only").addEventListener("change", refreshResults);
   $("lemmas").addEventListener("change", showLemmas);
   $("download-xlsx").addEventListener("click", downloadXlsx);
+  $("download").addEventListener("click", askBeforeLargeTsv);
   showLemmas();
   for (const b of document.querySelectorAll("nav.tabs button")) {
     b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -850,6 +851,33 @@ function renderReading() {
   }
 }
 
+// Many results: ask before a very large file. The server measures some rows.
+async function askBeforeLargeTsv(ev) {
+  const job = state.job;
+  if (!job || job.total < 100_000) return;          // the link does it
+  ev.preventDefault();
+  const url = `/api/jobs/${job.id}/tsv`, b = $("download");
+  if (b.dataset.busy) return;
+  b.dataset.busy = "1";
+  b.textContent = "Preparing…";
+  try {
+    const res = await fetch(`${url}/size`, { headers: { "X-TBS-Client": clientKey } });
+    const size = await res.json();
+    if (!res.ok) throw new Error(size.error || res.statusText);
+    if (size.ask && !confirm(`${fmt(size.results)} results. The file will be about ${size.text}. ` +
+        "The Summary tab has the counts. Download it?")) return;
+    const a = el("a");
+    a.href = url;
+    a.download = "";
+    a.click();
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    delete b.dataset.busy;
+    b.textContent = "Download TSV";
+  }
+}
+
 // ---------------------------------------------------------------- running
 // The Excel file has the trees as they are shown now (the two view options).
 // Fetched here rather than by a link: a large one takes some seconds to make,
@@ -968,6 +996,15 @@ async function poll(id) {
   onStatus(st);
 }
 
+function aboutTime(s) {
+  return s < 90 ? `${Math.max(1, Math.round(s / 10)) * 10} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+}
+
+function aboutCount(n) {
+  const two = x => Number(x.toPrecision(2)).toLocaleString("en-US");
+  return n >= 1e6 ? `${two(n / 1e6)} million` : two(n);
+}
+
 async function onStatus(st) {
   const id = st.id;
   const bar = $("progress");
@@ -986,6 +1023,8 @@ async function onStatus(st) {
     else if (st.state === "running" && p >= 100) text = "Preparing the results…";
     else if (st.state === "running" && p > 0) text = `${heavy ? "Large query: running" : "Running"}… ${Math.floor(p)}% · ${st.seconds.toFixed(0)} s`;
     else if (st.state === "running") text = `${heavy ? "Large query: running" : "Running"}… ${st.seconds.toFixed(1)} s`;
+    // of a long query, from a trial on a small part of the corpus (engine.Estimate)
+    if (st.left != null && p < 100) text += ` · about ${aboutTime(st.left)} left, about ${aboutCount(st.expected)} results`;
     bar.classList.toggle("indeterminate", !(p > 0 && p < 100));
     bar.firstElementChild.style.width = p > 0 && p < 100 ? `${p}%` : "";
     $("status").textContent = text;
