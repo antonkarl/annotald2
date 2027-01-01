@@ -268,6 +268,10 @@ an empty category moves only inside a phrase: wrap it in an <code>XP</code> firs
   <li>Deleting a trace or another empty category (<kbd>d</kbd>) also removes its index from the node it was linked
   to, if no other node has that index: without its <code>*T*-1</code>, <code>WNP-1</code> becomes <code>WNP</code>,
   and a message says so. A trace left alone keeps its index, since it still needs an antecedent.</li>
+  <li>An index that nothing else in the tree has is shown in red: a <code>-2</code> with no other <code>-2</code> or
+  <code>=2</code>. It is usually a mistake, but nothing is changed, and it can be saved. <code>0</code> and
+  <code>00</code> are different indexes here too, and the letters <code>o</code>, <code>oo</code> of IPCHG
+  (<code>IP-MAT-o</code> with <code>IPX-MAT=o</code>) are marked in the same way.</li>
   <li>A new index is the next after the tree's largest of the 1, 2, 3 series. Trees in YCOE and HeliPaD also have a
   second series, <code>0</code>, <code>00</code>, <code>000</code> (<code>IP-MAT-0</code> with <code>IPX-MAT=0</code>),
   for another kind of link; <code>0</code> and <code>00</code> are different indexes. Linking a node to one of those

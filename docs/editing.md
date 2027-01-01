@@ -77,6 +77,11 @@ the node it was linked to, if no other node has that index: without its
 `*T*-1`, `WNP-1` becomes `WNP`, and a message says so. A trace that is left
 alone keeps its index, since it still needs an antecedent.
 
+An index that nothing else in the tree has is shown in red: a `-2` with no
+other `-2` or `=2`. It is usually a mistake, but nothing is changed, and it can
+be saved. `0` and `00` are different indexes here too, and the letters `o`,
+`oo` of IPCHG (`IP-MAT-o` with `IPX-MAT=o`) are marked in the same way.
+
 A new index is the next after the tree's largest of the 1, 2, 3 series. Trees
 in YCOE and HeliPaD also have a second series, 0, 00, 000 (`IP-0` with
 `IPX=0`); linking a node to one of those gives it the same index, and a new

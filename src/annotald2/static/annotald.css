@@ -335,6 +335,19 @@ label.toggle:not(.paneltitle) {
     padding-right: 4px;
 }
 
+/* an index that nothing else in the tree has */
+.loneindex {
+    color: #d40000;
+    font-weight: bold;
+}
+
+/* red text is hard to read on the backgrounds of these */
+.ipnode > .label > .loneindex,
+.snodesel > .label > .loneindex {
+    color: #fff;
+    background: #d40000;
+}
+
 .wnode {
     margin-left: 20px;
     padding: 0 4px;

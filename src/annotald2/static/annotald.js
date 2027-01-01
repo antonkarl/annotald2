@@ -53,6 +53,7 @@ const A2 = {
     file: "",
     useIds: false,
     sources: [], // query mode: where each result tree comes from
+    loneIndices: new Map(), // the tree being drawn: nodes whose index nothing else in it has
     matchSet: new Set(), // query mode: the nodes the query found
     matchPos: -1,
     contexts: new Map(), // query mode: result -> its context on display, {before, after} elements
@@ -217,7 +218,9 @@ function renderNode(n, isRoot) {
 
     const lab = document.createElement("span");
     lab.className = "label";
-    lab.textContent = n.label;
+    const lone = A2.loneIndices.get(n);
+    if (lone && lone.label) markIndex(lab, n.label);
+    else lab.textContent = n.label;
     el.appendChild(lab);
     if (A2.matchSet.has(n)) el.classList.add("querymatch");
     const flags = A2.flags.get(n);
@@ -248,12 +251,24 @@ function renderNode(n, isRoot) {
     return el;
 }
 
+// Show a label or a trace with its index in red: nothing else in the tree has it.
+function markIndex(el, text) {
+    const at = Math.max(text.lastIndexOf("-"), text.lastIndexOf("="));
+    const ix = document.createElement("span");
+    ix.className = "loneindex";
+    ix.textContent = text.slice(at);
+    ix.title = "nothing else in this tree has the index " + text.slice(at + 1);
+    el.append(text.slice(0, at), ix);
+}
+
 function renderWord(n) {
     const w = document.createElement("span");
     w.className = "wnode";
     if (Model.isEmptyLeaf(n)) {
         w.classList.add("empty");
-        w.textContent = n.text;
+        const lone = A2.loneIndices.get(n);
+        if (lone && lone.text) markIndex(w, n.text);
+        else w.textContent = n.text;
         return w;
     }
     const lem = Model.splitLemma(n.text);
@@ -290,6 +305,8 @@ function renderToken(t) {
     const el = document.createElement("div");
     el.className = "token";
     let hasId = false;
+    const indices = Model.indexProblems(t);
+    A2.loneIndices = indices.lone; // for the nodes drawn below
     if (t.group !== undefined) {
         // query mode: where this tree is
         const src = A2.sources[t.group];
@@ -318,7 +335,7 @@ function renderToken(t) {
             el.appendChild(renderNode(c, true));
         }
     }
-    const bad = Model.malformedIndices(t);
+    const bad = indices.malformed;
     if (bad.length) {
         // shown, not changed: saving writes them as they are
         const note = document.createElement("div");

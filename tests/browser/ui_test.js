@@ -293,6 +293,45 @@
         ok(doc() === original, "the tree as it was");
     });
 
+    step("an index nothing else in the tree has is red", () => {
+        const red = (n) => [...el(n).querySelectorAll(":scope > .label > .loneindex, :scope > .wnode > .loneindex")].map((e) => e.textContent).join(" ");
+        const reds = () => document.querySelectorAll("#sn0 .loneindex").length;
+        const lab = (n) => el(n).querySelector(":scope > .label").textContent;
+        key(32);
+        ok(reds() === 0, "WNP-1 and *T*-1: a pair, not red");
+        const set = (n, label) => { select(n); editNode(); const i = document.querySelector(".edit-label") || document.querySelector(".labeledit"); i.value = label; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); };
+        const man = () => all().find((n) => n.label.startsWith("NP-OB1") && Model.words(n).includes("man"));
+        const trace = () => all().find((n) => n.text && n.text.startsWith("*T*"));
+        set(man(), "NP-OB1-2");
+        ok(red(man()) === "-2" && lab(man()) === "NP-OB1-2" && reds() === 1, "a lone -2 is red, the label reads the same: " + lab(man()));
+        select(find("NP-SBJ", "I")); selectNode(man()); key(67);
+        ok(find("NP-SBJ-2", "I") && reds() === 0, "linked with c: not red");
+        key(67);
+        ok(man().label === "NP-OB1=2" && reds() === 0, "-2 and =2 are a pair");
+        key(90); key(90); key(90);
+        ok(doc() === original && reds() === 0, "undo");
+        set(find("WNP-1"), "WNP");
+        ok(red(trace()) === "-1" && reds() === 1, "a trace without its antecedent: red on its text");
+        key(90);
+        const draw = (a, b) => { // for the test only: two labels set, and the tree drawn
+            const x = find("VBD", "saw"), y = man(); const [p, q] = [x.label, y.label];
+            x.label = a; y.label = b; refresh([Model.tokenOf(y)]);
+            const r = red(x) + "|" + red(y); x.label = p; y.label = q; refresh([Model.tokenOf(y)]);
+            return r;
+        };
+        ok(draw("IP-0", "IPX=0") === "|" && draw("IP-0", "IPX=00") === "-0|=00", "0 and 00: a pair only with the same");
+        ok(draw("IP-o", "IPX=o") === "|" && draw("IP-oo", "IPX=o") === "-oo|=o", "the letters o, oo of IPCHG as well");
+        ok(draw("IP-MAT-foo", "IPX") === "|", "a dash tag that ends in o is not an index");
+        ok(draw("IP-001", "IPX") === "|" && Model.indexProblems(Model.token([Model.node("IP-001", [Model.node("N", [], "x")])])).malformed.join() === "001",
+           "001 is malformed, not lone");
+        const both = Model.token([Model.node("IP", [Model.node("NP-2", [], "*T*-1"), Model.node("WNP-1", [], "0")])]);
+        const l = Model.indexProblems(both).lone;
+        ok(l.size === 1 && l.get(both.children[0].children[0]).label && !l.get(both.children[0].children[0]).text,
+           "(NP-2 *T*-1): only the one without a partner");
+        key(32);
+        ok(doc() === original && reds() === 0, "the tree as it was");
+    });
+
     step("coindexing", () => {
         key(32);
         const a = find("NP-SBJ", "I");

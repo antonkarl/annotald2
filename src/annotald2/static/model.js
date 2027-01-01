@@ -142,6 +142,7 @@ const Model = (() => {
     // labels: BASE(-DASH)*([-=]INDEX)?
 
     const LABEL_INDEX = /^(.*[^-=])([-=])(\d+)$/;
+    const LETTER_INDEX = /[^-=][-=](o+)$/;
     const TEXT_INDEX = /^(\*[^-]*\*?|\*)-(\d+)$/;
 
     // An index has a text (as in the file) and a value (for comparing), as in
@@ -276,15 +277,39 @@ const Model = (() => {
         return max;
     }
 
-    // Indexes under n that are malformed ("001"), as written.
-    function malformedIndices(n) {
-        const out = [];
-        walk(n, (k) => {
+    // What to mark in the tree t when it is drawn, found in one walk:
+    // malformed: the malformed indexes ("001"), as written;
+    // lone: the nodes with an index that is nowhere else in the tree, and
+    // where they have it: a Map from node to { label, text }. Besides 1, 2, 3
+    // and 0, 00, 000, IPCHG's letters o, oo, ooo count here (IP-MAT-o with
+    // IPX-MAT=o); everywhere else they are a part of the label.
+    function indexProblems(t) {
+        const malformed = [];
+        const seen = new Map(); // index as written -> its only place, or null
+        const note = (index, node, where) => {
+            if (index[0] !== "o" && isMalformed(indexValue(index))) malformed.push(index);
+            else seen.set(index, seen.has(index) ? null : { node, where });
+        };
+        walk(t, (k) => {
             if (isIdNode(k)) return;
-            const i = getIndex(k);
-            if (i && isMalformed(i.index)) out.push(i.index);
+            const last = k.label[k.label.length - 1];
+            if (last >= "0" && last <= "9") {
+                const m = LABEL_INDEX.exec(k.label);
+                if (m) note(m[3], k, "label");
+            } else if (last === "o") {
+                const m = LETTER_INDEX.exec(k.label);
+                if (m) note(m[1], k, "label");
+            }
+            if (isLeaf(k) && k.text[0] === "*") {
+                const m = TEXT_INDEX.exec(k.text);
+                if (m) note(m[2], k, "text");
+            }
         });
-        return out;
+        const lone = new Map();
+        for (const place of seen.values()) {
+            if (place) lone.set(place.node, Object.assign(lone.get(place.node) || {}, { [place.where]: true }));
+        }
+        return { malformed, lone };
     }
 
     // Move the indices under n (a node being merged into the tree `into`)
@@ -392,7 +417,7 @@ const Model = (() => {
         isLeaf, isIdNode, isEmptyLeaf, isTextLeaf, tokenOf, contentChildren,
         isAncestor, walk, leaves, words, splitLemma, joinLemma, setLemmaSep,
         splitIndex, coreLabel, baseCat, dashTags, withIndex,
-        getIndex, removeIndex, setIndex, dropLoneIndices, maxIndex, maxZeros, shiftIndices, malformedIndices,
+        getIndex, removeIndex, setIndex, dropLoneIndices, maxIndex, maxZeros, shiftIndices, indexProblems,
         indexValue, indexText,
         precedes, detach, insertAt, insertBefore, insertAfter, appendChild,
         wrap, unwrap, toBrackets,
