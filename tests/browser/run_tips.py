@@ -13,7 +13,7 @@ def main():
     psd = tmp / "sample.psd"
     shutil.copy(HERE.parent / "fixtures" / "sample.psd", psd)
     fake = f"{sys.executable} {HERE.parent / 'fixtures' / 'fake_tbs.py'} {ROOT / 'src'}"
-    port = "8471"
+    port = "8473"
     srv = subprocess.Popen([sys.executable, str(ROOT / "annotald2"), "--no-browser", "-p", port,
                             "-s", str(HERE.parent / "fixtures" / "settings.js"), "--tbs", fake,
                             "--checks", str(HERE.parent / "fixtures" / "checks"), "--lemmas",

@@ -341,9 +341,22 @@ label.toggle:not(.paneltitle) {
     font-weight: bold;
 }
 
+/* punctuation that could be attached higher */
+.lowpunct > .label,
+.lowpunct > .wnode {
+    color: #d40000;
+    font-weight: bold;
+}
+
+/* a comma is small: its box is red too */
+.lowpunct > .wnode {
+    border: 2px solid #d40000;
+}
+
 /* red text is hard to read on the backgrounds of these */
 .ipnode > .label > .loneindex,
-.snodesel > .label > .loneindex {
+.snodesel > .label > .loneindex,
+.lowpunct.snodesel > .label {
     color: #fff;
     background: #d40000;
 }

@@ -54,6 +54,8 @@ const A2 = {
     useIds: false,
     sources: [], // query mode: where each result tree comes from
     loneIndices: new Map(), // the tree being drawn: nodes whose index nothing else in it has
+    lowPunctuation: new Set(), // the tree being drawn: punctuation that could be attached higher
+    formatChecks: new Set(), // what is marked red in the trees: "indexes", "punctuation"
     matchSet: new Set(), // query mode: the nodes the query found
     matchPos: -1,
     contexts: new Map(), // query mode: result -> its context on display, {before, after} elements
@@ -222,6 +224,10 @@ function renderNode(n, isRoot) {
     if (lone && lone.label) markIndex(lab, n.label);
     else lab.textContent = n.label;
     el.appendChild(lab);
+    if (A2.lowPunctuation.has(n)) {
+        el.classList.add("lowpunct");
+        el.title = "this punctuation can be attached higher in the tree";
+    }
     if (A2.matchSet.has(n)) el.classList.add("querymatch");
     const flags = A2.flags.get(n);
     if (flags) {
@@ -306,7 +312,9 @@ function renderToken(t) {
     el.className = "token";
     let hasId = false;
     const indices = Model.indexProblems(t);
-    A2.loneIndices = indices.lone; // for the nodes drawn below
+    // for the nodes drawn below
+    A2.loneIndices = A2.formatChecks.has("indexes") ? indices.lone : new Map();
+    A2.lowPunctuation = A2.formatChecks.has("punctuation") ? Model.lowPunctuation(t) : new Set();
     if (t.group !== undefined) {
         // query mode: where this tree is
         const src = A2.sources[t.group];
@@ -1044,6 +1052,22 @@ function moveNodes(target) {
         return true;
     });
     if (err) refuse(err);
+    clearSelection();
+}
+
+// Push high: the selected node, or the sisters from one selected node to the
+// other, as high as they go within their tree. Made for punctuation, but for
+// any node. Nothing passes anything else, so the order of the leaves stays.
+function pushHigh() {
+    if (!A2.start) return;
+    const s = A2.end ? orderedSisters() : [A2.start, A2.start];
+    if (!s) return refuse("To move several nodes, select the first and last of a row of sisters.");
+    let err = null;
+    change([s[0]], () => {
+        err = Model.pushHigh(s[0], s[1]);
+        return err === null;
+    });
+    if (err) return refuse(err);
     clearSelection();
 }
 
@@ -2685,6 +2709,8 @@ function annotaldInit(data) {
     window.removeEventListener("error", settingsError);
     A2.file = data.file;
     Model.setLemmaSep(data.lemmaSep);
+    Model.setPunctuation(data.punctuation || []);
+    A2.formatChecks = new Set(data.formatChecks);
     // IcePaHC-style settings give extensions with a leading dash
     extensions = (extensions || []).map((x) => String(x).replace(/^-/, ""));
     if (clause_extensions) clause_extensions = clause_extensions.map((x) => String(x).replace(/^-/, ""));
@@ -2700,6 +2726,9 @@ function annotaldInit(data) {
             }
         }
     }
+
+    // p pushes high, unless the settings use p already
+    if (!A2.commands.has(keyId(80, false, false, false))) addCommand({ keycode: 80 }, pushHigh);
 
     const pane = document.getElementById("editpane");
     pane.addEventListener("mousedown", onMouseDown);

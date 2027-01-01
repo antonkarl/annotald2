@@ -216,6 +216,15 @@ page. Undo works within the page you are on, and so do the checks and search.</p
   can move out;</li>
   <li>with two sisters selected, they move together, with everything between them.</li>
 </ul>
+<p><kbd>p</kbd> <strong>pushes the selection high</strong>: to the highest attachment possible within its tree, without
+passing any other node. It is most useful for punctuation, hence the letter, but works for any first or last daughter,
+also an empty category or <code>CODE</code>, and for two sisters with everything between them. It never splits a tree;
+the mouse does that (<a href="#trees">4.8</a>).</p>
+<p><strong>Punctuation that could be attached higher is shown in red</strong>: at the start or end of a phrase below the
+top one, as the comma in <code>(NP (N boat) (, ,))</code>. The annotation guidelines of the Penn corpora attach punctuation
+as high as possible. Nothing is changed, and it can be saved. It is not marked if anything stands between it and the
+edge of the phrase, even an empty category or <code>CODE</code>, nor in a <code>META</code> phrase, where it may belong
+to a speaker's name. <code>format_checks</code> turns this off (<a href="#annotald-toml">10.2</a>).</p>
 <p>A move that would reorder the words is refused. An only daughter cannot be moved alone (move its mother), and
 an empty category moves only inside a phrase: wrap it in an <code>XP</code> first.</p>
 
@@ -271,7 +280,7 @@ an empty category moves only inside a phrase: wrap it in an <code>XP</code> firs
   <li>An index that nothing else in the tree has is shown in red: a <code>-2</code> with no other <code>-2</code> or
   <code>=2</code>. It is usually a mistake, but nothing is changed, and it can be saved. <code>0</code> and
   <code>00</code> are different indexes here too, and the letters <code>o</code>, <code>oo</code> of IPCHG
-  (<code>IP-MAT-o</code> with <code>IPX-MAT=o</code>) are marked in the same way.</li>
+  (<code>IP-MAT-o</code> with <code>IPX-MAT=o</code>) are marked in the same way. <code>format_checks</code> turns this off (<a href="#annotald-toml">10.2</a>).</li>
   <li>A new index is the next after the tree's largest of the 1, 2, 3 series. Trees in YCOE and HeliPaD also have a
   second series, <code>0</code>, <code>00</code>, <code>000</code> (<code>IP-MAT-0</code> with <code>IPX-MAT=0</code>),
   for another kind of link; <code>0</code> and <code>00</code> are different indexes. Linking a node to one of those
@@ -378,6 +387,7 @@ built-in settings to start from.</p>
 <tr><td><kbd>@</kbd></td><td>Split a word (<kbd>Shift</kbd>-<kbd>2</kbd>); with the two parts of a split word selected, join them (<a href="#words">4.9</a>)</td></tr>
 <tr><td><kbd>d</kbd></td><td>Delete a node: a phrase (its daughters stay), an empty category or a comment; a tree's top node splits the tree</td></tr>
 <tr><td><kbd>l</kbd></td><td>Edit a label, and a word's lemma or an empty category's text; a comment gets its own box</td></tr>
+<tr><td><kbd>p</kbd></td><td>Push high: move the selection as high as it goes within its tree, for punctuation above all (<a href="#move">4.2</a>). Also works if the settings do not mention it, unless they use <kbd>p</kbd></td></tr>
 <tr><td><kbd>z</kbd> / <kbd>y</kbd></td><td>Undo / redo</td></tr>
 <tr><td><kbd>space</kbd></td><td>Clear the selection</td></tr>
 <tr><td><kbd>`</kbd></td><td>Show or hide lemmas</td></tr>
@@ -722,7 +732,8 @@ checks = "checks"
 manifest = "treebankstudio.toml"   # how Treebank Studio reads the files
 lemmas = true                      # show the Lemmas checkbox
 lemma_separator = "="              # words are written word=lemma
-split_word_marker = "$"            # a word you split is written mál$ $inu</code></pre>
+split_word_marker = "$"            # a word you split is written mál$ $inu
+format_checks = ["indexes"]        # what is marked red in the trees</code></pre>
 <table>
 <tr><th>Key</th><th>What it sets</th></tr>
 <tr><td><code>settings</code></td><td>a settings file, or a list of them, read in order: later ones override earlier ones (<a href="#settings-files">10.4</a>)</td></tr>
@@ -732,6 +743,7 @@ split_word_marker = "$"            # a word you split is written mál$ $inu</cod
 <tr><td><code>lemmas</code></td><td><code>true</code>: show the Lemmas checkbox</td></tr>
 <tr><td><code>lemma_separator</code></td><td>how lemmas are written: <code>"-"</code>, <code>"="</code>, or <code>""</code> for none (<a href="#lemmas">7.1</a>)</td></tr>
 <tr><td><code>split_word_marker</code></td><td>the mark on the parts of a word you split: <code>"@"</code> or <code>"$"</code> (<a href="#split">7.2</a>)</td></tr>
+<tr><td><code>format_checks</code></td><td>what is marked red in the trees as you edit: <code>"indexes"</code>, an index that nothing else in the tree has (<a href="#leaves">4.5</a>), and <code>"punctuation"</code>, punctuation that could be attached higher (<a href="#move">4.2</a>). Both by default; <code>false</code> for neither</td></tr>
 </table>
 <p>A key that Annotald does not know, such as <code>setings</code>, is reported when it starts, with the key it may have
 been meant to be. If the <code>checks</code> folder a config file names is not there, Annotald says that checks are off and opens
@@ -803,6 +815,7 @@ are shared, check its keys on each layout used.</p>
 <tr><td><code>leafAfter</code>, <code>leafBefore</code></td><td>insert a leaf or a trace (<a href="#leaves">4.5</a>)</td></tr>
 <tr><td><code>coIndex</code></td><td>coindex, gapping, no index</td></tr>
 <tr><td><code>pruneNode</code></td><td>delete a node</td></tr>
+<tr><td><code>pushHigh</code></td><td>move the selection as high as it goes within its tree (<a href="#move">4.2</a>)</td></tr>
 <tr><td><code>editNode</code></td><td>edit a label, lemma or comment (also called <code>displayRename</code>)</td></tr>
 <tr><td><code>splitWord</code></td><td>split a word, or join its parts</td></tr>
 <tr><td><code>toggleCollapsed</code></td><td>collapse or open a phrase</td></tr>

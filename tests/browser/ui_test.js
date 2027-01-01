@@ -332,6 +332,104 @@
         ok(doc() === original && reds() === 0, "the tree as it was");
     });
 
+    // a tree for the test only, drawn after the others, and taken away again
+    const withTree = (brackets, f) => {
+        const at = brackets.match(/[()]|[^\s()]+/g);
+        let i = 0;
+        const read = () => { // at[i] is "("
+            i++;
+            const label = at[i] === "(" ? "" : at[i++];
+            if (at[i] !== "(") { const n = Model.node(label, [], at[i++]); i++; return n; }
+            const kids = [];
+            while (at[i] === "(") kids.push(read());
+            i++;
+            return Model.node(label, kids);
+        };
+        const t = read();
+        t.isToken = true;
+        key(32);
+        A2.tokens.push(t);
+        refresh([t]);
+        try { f(t, () => Model.toBrackets(t)); } finally {
+            A2.tokens = A2.tokens.filter((x) => x !== t);
+            key(32);
+            refresh([]);
+        }
+    };
+    const leaf = (t, text) => Model.leaves(t).find((n) => n.text === text);
+
+    step("punctuation that could be attached higher is red", () => {
+        const red = (brackets) => {
+            let out;
+            withTree(brackets, (t) => {
+                out = [...A2.elOfToken.get(t).querySelectorAll(".lowpunct > .wnode")].map((e) => e.textContent).join(" ");
+            });
+            return out;
+        };
+        ok(document.querySelectorAll("#sn0 .lowpunct").length === 0, "none in the file");
+        const cases = [
+            ["( (IP (NP (N a)) (VB b) (. .)))", "", "a daughter of the top phrase"],
+            ["( (IP (NP (N a) (, ,)) (VB b)))", ",", "last in an NP"],
+            ["( (IP (VB b) (NP (\" \") (N a))))", "\"", "first in an NP"],
+            ["( (IP (VB b) (NP (N a) (. !) (\" \"))))", "! \"", "two in a row"],
+            ["( (IP (VB b) (NP (N a) (, ;) (N c))))", "", "between two words"],
+            ["( (IP (VB b) (IP (VB c) (. .) (NP *T*-1)) (WNP-1 (D d))))", "", "an empty category after it"],
+            ["( (IP (VB b) (NP (N a) (. .) (CODE <P_1>))))", "", "CODE after it"],
+            ["( (IP (META (N a) (. .)) (VB b)))", "", "in META"],
+            ["( (IP (VB b) (QP (. .) (. .))))", "", "a phrase of punctuation only"],
+            ["( (IP (VB b) (NP (N a) (LB |))))", "", "a line break"],
+            ["( (IP (VB b) (NP (N a) (PUNC .))) (ID X,1))", ".", "PUNC"],
+            ["( (NP (N a) (. .)))", "", "the top phrase is an NP"],
+        ];
+        for (const [tree, want, name] of cases) { const got = red(tree); ok(got === want, name + ": " + (got || "not red")); }
+        ok(red("( (IP (VB b) (NP (N a) (PON .))))") === "", "PON is a word");
+        Model.setPunctuation(["PON", "LB"]);
+        ok(red("( (IP (VB b) (NP (N a) (PON .))))") === ".", "unless the corpus's settings say punctuation");
+        ok(red("( (IP (VB b) (NP (N a) (LB |))))") === "", "a line break still is not");
+        Model.setPunctuation([]);
+        A2.formatChecks = new Set(["indexes"]);
+        ok(red("( (IP (VB b) (NP (N a) (. .))))") === "", "turned off");
+        A2.formatChecks = new Set(["indexes", "punctuation"]);
+        ok(doc() === original, "the file as it was");
+    });
+
+    step("p pushes a node as high as it goes in its tree", () => {
+        const push = (tree, want, name, ...texts) => withTree(tree, (t, now) => {
+            for (const x of texts) selectNode(typeof x === "string" ? leaf(t, x) : x(t));
+            const undos = A2.undoStack.length;
+            key(80);
+            ok(now() === want, name + (now() === want ? "" : ": " + now()));
+            if (want === tree) {
+                ok(A2.undoStack.length === undos, "  refused, nothing to undo");
+            } else {
+                ok(!A2.start && document.querySelectorAll("#sn0 .lowpunct").length === 0, "  nothing selected or red");
+                key(90);
+                ok(now() === tree && A2.undoStack.length === undos, "  one undo takes it back");
+            }
+        });
+        push("( (IP (VB a) (CP (C b) (IP (VB c) (. .)))) (ID X,1))", "( (IP (VB a) (CP (C b) (IP (VB c))) (. .)) (ID X,1))",
+             "a full stop, up two phrases", ".");
+        push("( (IP (VB a) (CP (IP (VB c) (, ,)) (ADV d))))", "( (IP (VB a) (CP (IP (VB c)) (, ,) (ADV d))))",
+             "only as far as it is at the edge", ",");
+        push("( (IP (NP (QP (\" \") (Q a)) (N b)) (VB c)))", "( (IP (\" \") (NP (QP (Q a)) (N b)) (VB c)))", "to the left", "\"");
+        push("( (IP (VB a) (CP (C b) (IP (VB c) (. .) (\" \")))))", "( (IP (VB a) (CP (C b) (IP (VB c))) (. .) (\" \")))",
+             "two sisters, in order", "\"", ".");
+        push("( (IP (CP (IP (\" \") (, -) (N x) (VB c)) (ADV b)) (VB a)))", "( (IP (\" \") (, -) (N x) (CP (IP (VB c)) (ADV b)) (VB a)))",
+             "a span of three to the left", "\"", "x");
+        push("( (IP (VB a) (NP (N b) (PP (P c) (NP (N d))))))", "( (IP (VB a) (NP (N b)) (PP (P c) (NP (N d)))))",
+             "a phrase", (t) => leaf(t, "c").parent);
+        push("( (IP (VB a) (NP (N b) (CODE <P_1>))))", "( (IP (VB a) (NP (N b)) (CODE <P_1>)))", "CODE", "<P_1>");
+        for (const [tree, name, ...texts] of [
+            ["( (IP (VB a) (. .)))", "high already", "."],
+            ["( (IP (VB a) (NP (N b) (, ,) (N c))))", "between two words", ","],
+            ["( (IP (VB a) (NP (N b))))", "an only daughter", "b"],
+            ["( (IP (VB a) (NP (N b) (, ,))))", "all the daughters", "b", ","],
+            ["( (IP (VB a) (NP (N b) (, ,))))", "not sisters", "a", ","],
+        ]) push(tree, tree, name, ...texts);
+        push("( (IP (VB a) (VB b)))", "( (IP (VB a) (VB b)))", "the top node: the tree is not split", (t) => t.children[0]);
+        ok(doc() === original, "the file as it was");
+    });
+
     step("coindexing", () => {
         key(32);
         const a = find("NP-SBJ", "I");

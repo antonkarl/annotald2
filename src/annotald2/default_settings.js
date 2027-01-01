@@ -52,6 +52,7 @@ function customCommands() {
     addCommand({ keycode: 81 }, setLabel, ["CONJP", "ALSO", "FP"]); // q
     addCommand({ keycode: 87 }, setLabel, ["NP-SBJ", "NP-OB1", "NP-OB2", "NP-PRD"]); // w
     addCommand({ keycode: 68 }, pruneNode); // d
+    addCommand({ keycode: 80 }, pushHigh); // p: as high as it goes in the tree (punctuation)
     addCommand({ keycode: 90 }, undo); // z
     addCommand({ keycode: 89 }, redo); // y
     addCommand({ keycode: 76 }, editNode); // l

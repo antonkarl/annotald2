@@ -45,11 +45,17 @@ manifest = "treebankstudio.toml"   # how Treebank Studio reads the files
 lemmas = true                   # show the Lemmas checkbox
 lemma_separator = "="           # words are written word=lemma
 split_word_marker = "$"         # a word you split is written mál$ $inu
+format_checks = ["indexes"]     # what is marked red in the trees
 ```
 
 `lemma_separator` and `split_word_marker` are rarely needed: without them,
 Annotald goes by the words of the file, and for lemmas first by the manifest
 (see [file format](file-format.md)).
+
+`format_checks` says which [format checks](editing.md#format-checks-what-is-red-in-a-tree)
+mark the trees: `"indexes"` (an index that nothing else in the tree has) and
+`"punctuation"` (punctuation that could be attached higher). Both are on by
+default; `false` turns them off.
 
 **Your own `~/.config/annotald2/config.toml`** (on Windows
 `%USERPROFILE%\.config\annotald2\config.toml`), with a `[[project]]`

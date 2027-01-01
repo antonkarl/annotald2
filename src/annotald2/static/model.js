@@ -312,6 +312,70 @@ const Model = (() => {
         return { malformed, lone };
     }
 
+    // Is a node with this label punctuation? The labels that the corpus's
+    // reading settings name (setPunctuation), PUNC, and labels without a
+    // letter or digit, such as "." and ",". LB is a line break.
+    let punctuationLabels = new Set();
+    const setPunctuation = (labels) => (punctuationLabels = new Set(labels));
+    const isPunctuation = (n) => isLeaf(n) && n.label !== "LB" &&
+        (n.label === "PUNC" || punctuationLabels.has(n.label) || !/[\p{L}\p{N}]/u.test(n.label));
+
+    // The punctuation in the tree t that is attached lower than it could be:
+    // at the edge of a phrase (several marks in a row count together) that is
+    // not the top one. With anything between it and the edge, even an empty
+    // category, it is not. Left alone: META, where the mark may belong to a
+    // speaker's name, and phrases with nothing but punctuation.
+    function lowPunctuation(t) {
+        const low = new Set();
+        const look = (n, top) => {
+            const kids = n.children;
+            if (!top && baseCat(n.label) !== "META") {
+                let i = 0;
+                while (i < kids.length && isPunctuation(kids[i])) i++;
+                if (i < kids.length) {
+                    let j = kids.length - 1;
+                    while (isPunctuation(kids[j])) j--;
+                    for (let k = 0; k < i; k++) low.add(kids[k]);
+                    for (let k = j + 1; k < kids.length; k++) low.add(kids[k]);
+                }
+            }
+            for (const c of kids) if (!isLeaf(c)) look(c, false);
+        };
+        for (const c of t.children) if (!isLeaf(c)) look(c, true);
+        return low;
+    }
+
+    // Move the sisters a..b (in order) as high as they go in their tree
+    // without passing a word or any other node: out of each phrase they are
+    // at the edge of, but never out of the top one. Returns why not, or null
+    // after moving.
+    function pushHigh(a, b) {
+        const inTree = (p) => !p.isToken && !p.parent.isToken;
+        let p = a.parent;
+        if (!inTree(p)) return "This is as high as it goes in this tree.";
+        const first = p.children[0] === a;
+        const last = p.children[p.children.length - 1] === b;
+        if (first && last) {
+            return a === b ? "Cannot move an only daughter; move its mother instead."
+                : "Cannot move all the daughters; move their mother instead.";
+        }
+        if (!first && !last) return "Only a first or last daughter can be moved out.";
+        const span = p.children.slice(p.children.indexOf(a), p.children.indexOf(b) + 1);
+        // the highest phrase that they are at the edge of
+        let out = p;
+        while (inTree(out.parent)) {
+            const sisters = out.parent.children;
+            if (sisters[first ? 0 : sisters.length - 1] !== out) break;
+            out = out.parent;
+        }
+        span.forEach(detach);
+        for (const n of first ? span : span.reverse()) {
+            if (first) insertBefore(out, n);
+            else insertAfter(out, n);
+        }
+        return null;
+    }
+
     // Move the indices under n (a node being merged into the tree `into`)
     // clear of those of `into`, each series on its own: 1, 2, 3 go up by
     // into's largest; 0, 00, 000 get as many more zeros as into's longest
@@ -418,6 +482,7 @@ const Model = (() => {
         isAncestor, walk, leaves, words, splitLemma, joinLemma, setLemmaSep,
         splitIndex, coreLabel, baseCat, dashTags, withIndex,
         getIndex, removeIndex, setIndex, dropLoneIndices, maxIndex, maxZeros, shiftIndices, indexProblems,
+        setPunctuation, lowPunctuation, pushHigh,
         indexValue, indexText,
         precedes, detach, insertAt, insertBefore, insertAfter, appendChild,
         wrap, unwrap, toBrackets,

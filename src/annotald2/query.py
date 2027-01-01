@@ -24,6 +24,7 @@ from pathlib import Path
 
 from . import ids
 from .checks import TbsError, TbsWorker
+from .config import DEFAULT_FORMAT_CHECKS
 from .errors import reason
 from .files import file_order
 from .psd import PsdError, Tree, canon, format_tree, word_count
@@ -210,6 +211,8 @@ class QuerySession:
         self.inject_js = ""
         self.checker = None
         self.tipper = None  # tips.Tipper, set by the command line
+        self.format_checks: list[str] = list(DEFAULT_FORMAT_CHECKS)  # what is marked red in the trees
+        self.punctuation: list[str] = []  # labels the reading settings say are punctuation
         self.show_lemmas = show_lemmas
         self.lemma_given = lemma_given
         self.marker_given = marker_given
@@ -343,6 +346,8 @@ class QuerySession:
             "unsaved": self.staged,
             "lemmaToggle": self.show_lemmas,
             "lemmaSep": self.lemma_sep,
+            "formatChecks": self.format_checks,
+            "punctuation": self.punctuation,
             "wordNote": self.word_note,
             "unread": self.unread,
             "notes": self.notes,

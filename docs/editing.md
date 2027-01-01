@@ -16,6 +16,13 @@ The download's manual, `annotald-manual.html`
 - **Ctrl-click** wraps a node in an `XP`; with one node selected, ctrl-click
   a sister of it, and the new `XP` spans both and everything between them.
 
+- **`p`** pushes the selected node high: to the highest attachment possible
+  within its tree, without passing any other node. It is most useful for
+  punctuation, hence the letter, but works for any first or last daughter,
+  also an empty category or CODE. With two sisters selected, they move
+  together, with everything between them. It never splits a tree; the mouse
+  does that (below).
+
 ## The text is never changed
 
 A move that would reorder the words is refused, with a message at the side.
@@ -87,6 +94,23 @@ in YCOE and HeliPaD also have a second series, 0, 00, 000 (`IP-0` with
 `IPX=0`); linking a node to one of those gives it the same index, and a new
 one of that series is typed into the label with `l` ([file
 format](file-format.md), Coindices).
+
+## Format checks: what is red in a tree
+
+Two things are marked in red as you edit. Nothing is changed, and both can be
+saved.
+
+- **An index that nothing else in the tree has** (above).
+- **Punctuation that could be attached higher**: at the start or end of a
+  phrase below the top one, as the comma in `(NP (N boat) (, ,))`. The
+  annotation guidelines of the Penn corpora attach punctuation as high as
+  possible. `p` moves it there. It is not marked if anything stands between it
+  and the edge of the phrase, even an empty category or CODE, nor in a `META`
+  phrase, where it may belong to a speaker's name.
+
+`format_checks` in a [config file](configuration.md#config-files) turns one
+or both off. Punctuation labels are `PUNC`, labels without a letter or digit,
+such as `.` and `,`, and those that the corpus's Treebank Studio settings name.
 
 ## Label keys
 

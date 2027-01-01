@@ -20,6 +20,7 @@ from .psd import MARKERS, PsdError
 from . import config, errors
 from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manifest_problem, tbs_command,
                      tbs_env)
+from .config import DEFAULT_FORMAT_CHECKS, FORMAT_CHECKS
 from .errors import InputError, read_input, reason, similar
 from .files import expand
 from .query import QueryError, QuerySession, has_trees, own_files, word_format
@@ -204,6 +205,29 @@ def marker_option(given: str | None) -> str | None:
     return given
 
 
+def format_checks_option(given) -> list[str]:
+    """What to mark in the trees, as configured (``format_checks``): a list
+    of names, or true for all or false for none."""
+    if given is None:
+        return list(DEFAULT_FORMAT_CHECKS)
+    if given is True:
+        return list(FORMAT_CHECKS)
+    names = [] if given is False else [given] if isinstance(given, str) else given
+    if not isinstance(names, list) or any(n not in FORMAT_CHECKS for n in names):
+        raise InputError(f"format_checks is {given!r}: give true, false, or a list of names from "
+                         + ", ".join(f'"{n}"' for n in FORMAT_CHECKS))
+    return names
+
+
+def punctuation_labels(reading: dict | None, manifest: str | None) -> list[str]:
+    """The labels that the corpus's reading settings say are punctuation."""
+    fmt = reading["settings"] if reading else None
+    if manifest and manifest_problem(manifest) is None:
+        fmt = tomllib.loads(Path(manifest).read_text(encoding="utf-8-sig")).get("format")
+    labels = fmt.get("punctuation_labels") if isinstance(fmt, dict) else None
+    return [x for x in labels if isinstance(x, str)] if isinstance(labels, list) else []
+
+
 def port_number(text: str) -> int:
     try:
         n = int(text)
@@ -277,6 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-tips", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--inject-js", help=argparse.SUPPRESS)  # for the browser tests
     ap.add_argument("--version", action=_Version, nargs=0, help="show the versions of Annotald and Treebank Studio")
+    ap.set_defaults(format_checks=None)  # only in config files
     return ap
 
 
@@ -332,6 +357,7 @@ def run(argv: list[str] | None = None) -> int:
         raise InputError(f"--checks: {problem}")
     lemma_given = lemma_option(args.lemma_separator, args.manifest)
     marker_given = marker_option(args.split_word_marker)
+    format_checks = format_checks_option(args.format_checks)
     worker = TbsWorker(tbs_command(args.tbs), args.manifest)
     # what the command line or a config file says goes over what Treebank
     # Studio finds in the files
@@ -384,6 +410,8 @@ def run(argv: list[str] | None = None) -> int:
         doc.lemma_given = lemma_given
         doc.marker_given = marker_given
         worker.word_format = word_format(doc)
+    doc.format_checks = format_checks
+    doc.punctuation = punctuation_labels(reading, args.manifest)
     if args.inject_js:
         doc.inject_js = Path(args.inject_js).read_text(encoding="utf-8")
     httpd = serve(doc, "127.0.0.1", args.port)

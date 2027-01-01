@@ -21,6 +21,7 @@ from pathlib import Path
 from . import __version__
 from . import errors, ids
 from .align import match_trees, place_comments
+from .config import DEFAULT_FORMAT_CHECKS
 from .errors import InputError
 from .psd import (Layout, PsdError, Tree, canon, format_tree, id_on_last_line, lemma_separator, parse,
                   renumber_indices, split_marker, word_count)
@@ -126,6 +127,8 @@ class Document:
         self.inject_js = ""
         self.checker = None  # checks.Checker, set by the command line
         self.tipper = None  # tips.Tipper, set by the command line
+        self.format_checks: list[str] = list(DEFAULT_FORMAT_CHECKS)  # what is marked red in the trees
+        self.punctuation: list[str] = []  # labels the reading settings say are punctuation
         self.show_lemmas = False  # the Lemmas checkbox (config: lemmas = true)
         self.settings_path = settings_path
         self.lemma_given: str | None = None  # the separator as configured; None: as found in the file
@@ -361,6 +364,8 @@ class Document:
             "unsaved": self.staged,
             "lemmaToggle": self.show_lemmas,
             "lemmaSep": self.lemma_sep,
+            "formatChecks": self.format_checks,
+            "punctuation": self.punctuation,
             "splitMarker": self.marker_given or self.marker or "@",
             "wordNote": self.word_note,
             "checks": self.checker is not None and self.checker.status is None,

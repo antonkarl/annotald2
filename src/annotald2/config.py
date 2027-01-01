@@ -19,7 +19,9 @@ written word-lemma); without it the checkbox is not shown.
 ``lemma_separator = "="``: words are written word=lemma ("" for no lemmas);
 without it, the manifest says, or the words of the file show it.
 ``split_word_marker = "$"``: a word you split becomes mál$ $inu ("@": zu@ @m);
-without it, as in the file's other split words. ``tips = ["icepahc-v2024.03"]``: the
+without it, as in the file's other split words.
+``format_checks = ["indexes", "punctuation"]``: what is marked red in the trees
+as you edit (the default; ``false`` for nothing). ``tips = ["icepahc-v2024.03"]``: the
 Treebank Studio corpora that corpus tips come from (tips.py; by default
 the corpus the file belongs to; ``tips = []`` turns them off). Example
 user config::
@@ -43,7 +45,10 @@ from pathlib import Path
 
 from .errors import InputError, read_input
 
-KEYS = ("settings", "checks", "tbs", "manifest", "lemmas", "lemma_separator", "split_word_marker", "tips")
+KEYS = ("settings", "checks", "tbs", "manifest", "lemmas", "lemma_separator", "split_word_marker", "format_checks", "tips")
+
+FORMAT_CHECKS = ("indexes", "punctuation")  # the live format checks
+DEFAULT_FORMAT_CHECKS = FORMAT_CHECKS  # those that are on unless format_checks says otherwise
 
 
 def user_config_path() -> Path:
@@ -66,6 +71,8 @@ def _pick(table: dict, base: Path, source: str, out: dict, origin: dict) -> None
                 out[k] = bool(v)  # the Lemmas checkbox
             elif k in ("lemma_separator", "split_word_marker"):
                 out[k] = str(v)
+            elif k == "format_checks":
+                out[k] = v  # names, or true or false (cli.format_checks_option)
             elif k == "tips":
                 # Treebank Studio corpus ids, not paths
                 out[k] = [str(x) for x in v] if isinstance(v, list) else [str(v)]

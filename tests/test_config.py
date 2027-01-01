@@ -2,7 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from annotald2 import config
+from annotald2 import cli, config
+from annotald2.errors import InputError
 
 
 class ConfigTest(unittest.TestCase):
@@ -54,6 +55,24 @@ checks = "checks"
         psd = self.write("corpus/a.psd", "")
         cfg, _ = config.load(psd, self.root / "none.toml")
         self.assertEqual(cfg["split_word_marker"], "$")
+
+    def test_format_checks(self):
+        for written, want in (("false", []), ("true", ["indexes", "punctuation"]), ('["indexes"]', ["indexes"]),
+                              ('"punctuation"', ["punctuation"]), ("[]", [])):
+            self.write("corpus/annotald.toml", f"format_checks = {written}\n")
+            cfg, _ = config.load(self.write("corpus/a.psd", ""), self.root / "none.toml")
+            self.assertEqual(cli.format_checks_option(cfg["format_checks"]), want)
+        self.assertEqual(cli.format_checks_option(None), list(config.DEFAULT_FORMAT_CHECKS))
+        for bad in (["index"], 1, {"indexes": True}):
+            with self.assertRaisesRegex(InputError, 'format_checks is .*"punctuation"'):
+                cli.format_checks_option(bad)
+
+    def test_punctuation_labels(self):
+        m = str(self.write("m.toml", '[format]\npunctuation_labels = ["PON", "PONFP"]\n'))
+        self.assertEqual(cli.punctuation_labels(None, m), ["PON", "PONFP"])
+        self.assertEqual(cli.punctuation_labels({"settings": {"punctuation_labels": ["PUNC"]}}, None), ["PUNC"])
+        self.assertEqual(cli.punctuation_labels({"settings": {}}, None), [])
+        self.assertEqual(cli.punctuation_labels(None, str(self.root / "no.toml")), [])
 
     def test_nothing(self):
         cfg, _ = config.load(self.psd, self.root / "none.toml")
