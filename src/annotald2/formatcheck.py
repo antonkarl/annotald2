@@ -122,6 +122,10 @@ _BARE_TRACE = re.compile(r"\*(T|ICH|CL)\*$")
 _INDEXES = re.compile(r"\*[^-]*((?:-\d+){2,})$")  # *T*-1-2
 
 
+def bare_trace(text: str) -> bool:
+    return bool(_BARE_TRACE.match(text))
+
+
 def is_punctuation(t: Tree, labels: set[str]) -> bool:
     """As model.js has it: a label the corpus's settings name, PUNC, or one
     without a letter or digit, but not $, the possessive of the Penn corpora;
@@ -206,7 +210,7 @@ def index_problems(t: Tree):
             yield found[0][0], "lone-index", f"nothing else has the index {index} of {found[0][1]}"
 
 
-def _split_parts(trees: list[tuple[int, Tree]], mark: str) -> list[tuple[int, Tree, bool, bool]]:
+def split_parts(trees: list[tuple[int, Tree]], mark: str) -> list[tuple[int, Tree, bool, bool]]:
     """The words: (tree number, leaf, is it a first part as mál$, is it a
     second part as $inu)."""
     ends = re.compile(re.escape(mark) + r"(?:[-=^].*)?$")  # zu@, zu@-zu, zu@=zu, and u@^and with a gloss
@@ -222,7 +226,7 @@ def split_word_problems(trees: list[tuple[int, Tree]], mark: str, around: tuple[
     in the next tree (a dash written together with a word may end a tree).
     `around`: is the word before these trees a first part, the one after them
     a second part?"""
-    words = _split_parts(trees, mark)
+    words = split_parts(trees, mark)
     out = collections.defaultdict(list)
     for i, (num, w, first, second) in enumerate(words):
         if second and not (words[i - 1][2] if i else around[0]):
@@ -301,7 +305,7 @@ def facts(trees: list[tuple[int, Tree]], labels: set[str], marker: str | None = 
             first.setdefault(leaf.text, num)
     around = {}
     if mark:
-        words = _split_parts(trees, mark)
+        words = split_parts(trees, mark)
         k = 0
         for num, _ in trees:
             before = k > 0 and words[k - 1][2]

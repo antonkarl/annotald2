@@ -64,6 +64,8 @@ const A2 = {
     checksShown: true, // the user wants to see them (the checkbox)
     flags: new Map(), // node -> [check names], from the last check run
     flagText: new Map(), // format check: node -> what is wrong with it
+    fixMenu: null, // the open menu of a Fix button: {onKey}
+    linking: null, // a node waiting for a click on the one to link it to: {n, node, onText}
     fixes: new Map(), // format check: node -> [{fix, node}], what its Fix button does
     formatMode: false, // the trees with format problems, flagged by the server (formatsession.py)
     checkInfo: new Map(), // check name -> description
@@ -250,7 +252,8 @@ function renderNode(n, isRoot) {
             const b = document.createElement("button");
             b.type = "button";
             b.className = "fixbutton";
-            b.textContent = "Fix";
+            // … : it asks first
+            b.textContent = ["choose", "link", "lemma"].includes(fixes[0].fix.do) || fixes[0].fix.ask ? "Fix…" : "Fix";
             b.title = "Fix: " + fixes[0].fix.say + " (Shift-F for the current problem)";
             b.addEventListener("click", () => fixProblem(n));
             el.appendChild(b);
@@ -2177,24 +2180,159 @@ function nextValidationError() {
     nextFlag();
 }
 
-// Format check: correct a problem that has one answer, as an ordinary edit.
+// Format check: correct a problem, as an ordinary edit. Where there is more
+// than one answer, a menu asks which.
 function fixProblem(n) {
     if (A2.editing || A2.dialogOpen) return;
     const found = n && nodeAlive(n) && A2.fixes.get(n);
     if (!found) {
-        return refuse(n && A2.flags.has(n) ? "There is more than one way to correct this: use the ordinary keys."
+        return refuse(n && A2.flags.has(n) ? "Annotald has no correction for this: use the ordinary keys."
             : "No problem is being reviewed: use Next problem.");
     }
     const { fix, node } = found[0];
     setCurrentProblem(n);
     A2.cursor = n;
+    if (fix.do === "choose") openFixMenu(n, fix.choices, node);
+    else startFix(n, fix, node);
+}
+
+function startFix(n, fix, node) {
     if (fix.ask) askForId(fix.id, (id) => applyFix(n, { do: "id", id }, node));
+    else if (fix.do === "link") startLinking(n, node, fix.onText);
+    else if (fix.do === "lemma") askForLemma(fix, (text) => applyFix(n, { do: "lemma", text, was: fix.was }, node));
     else applyFix(n, fix, node);
+}
+
+// The choices, numbered: a click, the number, or the arrows and Enter.
+function openFixMenu(n, choices, node) {
+    closeFixMenu();
+    hideContextMenu();
+    const menu = document.createElement("div");
+    menu.id = "fixmenu";
+    const items = choices.map((c, i) => {
+        const e = document.createElement("div");
+        e.className = "fixchoice";
+        const key = document.createElement("span");
+        key.className = "fixkey";
+        key.textContent = i + 1;
+        const say = document.createElement("span");
+        say.dir = "auto";
+        say.textContent = c.say;
+        e.append(key, say);
+        e.addEventListener("click", () => pick(i));
+        e.addEventListener("mouseenter", () => mark(i));
+        menu.appendChild(e);
+        return e;
+    });
+    let at = 0;
+    const mark = (i) => {
+        at = (i + items.length) % items.length;
+        items.forEach((e, k) => e.classList.toggle("current", k === at));
+    };
+    const pick = (i) => {
+        closeFixMenu();
+        if (nodeAlive(n)) startFix(n, choices[i], node);
+    };
+    mark(0);
+    document.body.appendChild(menu);
+    const el = A2.elOfUid.get(n.uid);
+    const r = (el.querySelector(":scope > .fixbutton") || el).getBoundingClientRect();
+    menu.style.left = Math.max(0, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + window.scrollX + "px";
+    const below = r.bottom + 2 + menu.offsetHeight <= window.innerHeight;
+    menu.style.top = (below ? r.bottom + 2 : Math.max(0, r.top - menu.offsetHeight - 2)) + window.scrollY + "px";
+    A2.fixMenu = { onKey: (e) => {
+        if (e.key === "ArrowDown") mark(at + 1);
+        else if (e.key === "ArrowUp") mark(at - 1);
+        else if (e.key === "Enter") pick(at);
+        else if (/^[1-9]$/.test(e.key) && choices[e.key - 1]) pick(e.key - 1);
+        else if (e.key === "Escape") closeFixMenu();
+        else return false;
+        return true;
+    } };
+}
+
+function closeFixMenu() {
+    const m = document.getElementById("fixmenu");
+    if (m) m.remove();
+    A2.fixMenu = null;
+}
+
+// The next click on a node links n to it; Esc gives up.
+function startLinking(n, node, onText) {
+    clearSelection();
+    const bar = document.createElement("div");
+    bar.id = "linkbar";
+    bar.textContent = "Click the node to link " + (onText ? n.label + " " + node.text : n.label) + " to (Esc to cancel)";
+    document.body.appendChild(bar);
+    document.getElementById("editpane").classList.add("linking");
+    A2.linking = { n, node, onText };
+}
+
+function stopLinking() {
+    const bar = document.getElementById("linkbar");
+    if (bar) bar.remove();
+    document.getElementById("editpane").classList.remove("linking");
+    A2.linking = null;
+}
+
+function linkClicked(target) {
+    const { n, node, onText } = A2.linking;
+    if (!nodeAlive(n) || !nodeAlive(node)) return stopLinking();
+    if (!target) return;
+    if (target === node) return refuse("That is the node itself: click the one to link it to.");
+    if (Model.tokenOf(target) !== Model.tokenOf(n)) return refuse("Linked nodes must be in the same tree.");
+    stopLinking();
+    applyFix(n, { do: "link", target, onText }, node);
+}
+
+// The word may lose or move its separators, or have them as <dash/>, but no
+// letter of it may change.
+function askForLemma(fix, then) {
+    const bare = (x) => x.split("<dash/>").join("").split(fix.sep).join("");
+    const parts = fix.was.split(fix.sep);
+    const words = new Set(parts.map((_, i) => bare(parts.slice(0, i + 1).join(""))));
+    const count = (x) => x.split(fix.sep).length;
+    const body = document.createElement("div");
+    const p = document.createElement("p");
+    p.textContent = "In the file: " + fix.was;
+    body.append(p);
+    const [word, lemma] = [["Word: ", fix.word], ["Lemma: ", fix.lemma]].map(([name, value]) => {
+        const label = document.createElement("label");
+        label.className = "lemmafield";
+        const i = document.createElement("input");
+        i.type = "text";
+        i.value = value;
+        i.size = Math.max(20, value.length + 4);
+        i.dir = "auto";
+        label.append(name, i);
+        body.append(label);
+        return i;
+    });
+    dialog("Word and lemma", body, [
+        ["Use these", () => {
+            const [w, l] = [word, lemma].map((i) => i.value.trim());
+            const why = !w || !l ? "Give both the word and its lemma."
+                : /[\s()]/.test(w + l) ? "No spaces or brackets, please."
+                : !words.has(bare(w)) ? "That would change the word: only " + fix.sep + " may be added or taken away."
+                : count(w) !== count(l) ? "The word and the lemma need the same number of " + fix.sep +
+                    ", or it is not clear where the lemma starts." : null;
+            if (why) {
+                refuse(why);
+                return false;
+            }
+            then(w + fix.sep + l);
+        }],
+        ["Cancel", () => {}],
+    ]);
+    const first = fix.lemma ? word : lemma;
+    first.focus();
+    first.select();
 }
 
 function applyFix(n, fix, node) {
     const t = Model.tokenOf(n);
     A2.fixes.delete(n); // until the next check
+    const mark = splitMarker(t);
     change([t], () => {
         if (fix.do === "push") {
             Model.raisePunctuation(node);
@@ -2204,6 +2342,22 @@ function applyFix(n, fix, node) {
             Model.detach(node);
             t.children.push(node);
             node.parent = t;
+        } else if (fix.do === "link") {
+            Model.linkTo(node, fix.target, fix.onText);
+        } else if (fix.do === "lemma") {
+            if (node.text !== fix.was) return refuse("The word has changed meanwhile: try again.");
+            node.text = fix.text;
+        } else if (fix.do === "edits") {
+            for (const e of fix.edits) {
+                let k = t;
+                for (const i of e.path) k = k && k.children[i];
+                if (!k || k[e.what] !== e.was) return refuse("The tree has changed meanwhile: try again.");
+                // a word may only get or lose the mark of a split word
+                if (e.what === "text" && Model.isTextLeaf(k) && e.was.split(mark).join("") !== e.new.split(mark).join("")) {
+                    return refuse("Not done: that would change the text.");
+                }
+                k[e.what] = e.new;
+            }
         } else if (fix.do === "id") {
             const own = t.children.find(Model.isIdNode);
             if (own) {
@@ -2215,7 +2369,7 @@ function applyFix(n, fix, node) {
             }
         }
         return true;
-    });
+    }, { checkText: !["edits", "lemma"].includes(fix.do) }); // those two look at the words themselves
     clearSelection();
     clearTimeout(A2.checkTimer);
     runChecks();
@@ -2534,6 +2688,11 @@ function onMouseDown(e) {
     editorGone();
     if (A2.editing || A2.dialogOpen) return;
     if (e.target.closest("#conMenu")) return;
+    closeFixMenu();
+    if (A2.linking && !e.target.closest(".treecontext, .contexttoggle")) {
+        e.preventDefault();
+        return e.button === 0 ? linkClicked(nodeFromEvent(e)) : stopLinking();
+    }
     // the context is for reading: a click there changes neither the
     // selection nor the trees (its text can be selected and copied)
     if (e.target.closest(".treecontext, .contexttoggle, .fixbutton")) return hideContextMenu();
@@ -2601,6 +2760,16 @@ function onKeyDown(e) {
         return;
     }
     if (A2.editing || A2.dialogOpen) return;
+    if (A2.fixMenu) {
+        // the menu is done with at any other key, which does what it always does
+        if (A2.fixMenu.onKey(e)) return e.preventDefault();
+        if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) closeFixMenu();
+    }
+    if (A2.linking) {
+        if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+        stopLinking();
+        if (e.key === "Escape") return e.preventDefault();
+    }
     const t = e.target;
     const tag = t.tagName;
     // keys typed into a text field are the field's
@@ -2884,6 +3053,8 @@ function annotaldInit(data) {
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("mousedown", (e) => {
         if (!e.target.closest("#conMenu, #editpane")) hideContextMenu();
+        if (!e.target.closest("#fixmenu, .fixbutton")) closeFixMenu();
+        if (A2.linking && !e.target.closest("#editpane")) stopLinking();
     });
     window.addEventListener("beforeunload", (e) => {
         if (A2.dirty) {
@@ -2985,6 +3156,8 @@ function annotaldInit(data) {
 // Show a page of trees (the first, or one fetched from the server).
 function loadPage(data) {
     hideContextMenu();
+    closeFixMenu();
+    stopLinking();
     clearSearch();
     A2.tokens = Model.tokensFromJSON(data.trees);
     A2.splitMarker = data.splitMarker;

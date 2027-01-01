@@ -29,7 +29,7 @@ back into its own file, and nothing is written before that.
 
 ### The Fix button
 
-Where a problem has one answer, there is a **Fix** button next to its flag.
+Where Annotald knows how to correct a problem, there is a **Fix** button next to its flag.
 Shift-F does the same for the current problem (the one that `n` went to). A fix is
 an ordinary edit: undo takes it back, and nothing is written before you save.
 
@@ -51,7 +51,23 @@ IDs depend on the file:
 - If no number is free between the trees around it, there is no button, and the
   panel says so.
 
-The other problems need a decision, and are corrected with the ordinary keys.
+**Fix…** asks first. Where there is more than one answer, it opens a menu: click a
+choice, press its number, or use the arrows and Enter; Esc closes it.
+
+| flag | choices |
+|---|---|
+| `lone-index`, `malformed-index` | remove the index, or link to another node |
+| `lone-index` on a trace, `no-index` | link to another node |
+| `malformed-index` on a trace with two (`*T*-2-3`) | keep one or the other |
+| `lone-split-word` | mark the word next to it (`haf $ið` becomes `haf$ $ið`), or remove the mark |
+| `malformed-lemma`, `no-lemma` | a box with the word and the lemma |
+
+- **To link,** click the other node in the same tree. If it has an index already, the
+  flagged one gets the same, so other links stay as they are.
+- **Words** keep their letters: a split word can only get or lose its mark, and in the
+  lemma box only separators can be added to the word or taken away.
+
+The other problems are corrected with the ordinary keys.
 
 ## The list
 

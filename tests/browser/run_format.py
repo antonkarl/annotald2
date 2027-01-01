@@ -27,6 +27,11 @@ RUNS = [
         "b.psd": "".join("( (IP (N a%d))\n  (ID B,x%d.%d))\n\n" % (i, i * 7, i) for i in (1, 2, 3))
                  + "( (IP (N a4)))\n\n" + "( (IP (N a5))\n  (ID B,x35.5))\n\n"}),
 ]
+RUNS.append(("format_menu_test.js", "8477", "50000", {
+    "a.psd": "( (IP (NP-1 (N a-a)) (NP (N b-b)) (NP-2 (N c-c)) (NP *T*-2))\n  (ID A,.1))\n\n"
+             "( (IP (NP (N haf-haf) (D $ið-hinn)) (RP til$-til) (, ,-,))\n  (ID A,.2))\n\n"
+             "( (IP (NP-3 (N d-d)) (NP-4 (N e-e)) (NP *T*-3-4) (NP *T*))\n  (ID A,.3))\n\n"
+             "( (IP (NP (N mynda--mynd)))\n  (ID A,.4))\n\n" + "( (IP (N f$-f) (N $g-g) (N h-h))\n  (ID A,.5))\n\n" * 9}))
 
 
 def run(script, port, nodes, files):
@@ -57,8 +62,8 @@ def run(script, port, nodes, files):
 
 def main():
     with ThreadPoolExecutor() as pool:
-        (lines, saved), (more, fixed) = pool.map(lambda r: run(*r), RUNS)
-    lines += more
+        (lines, saved), (more, fixed), (menu, chosen) = pool.map(lambda r: run(*r), RUNS)
+    lines += more + menu
     check = lambda c, n: lines.append(("PASS " if c else "FAIL ") + n)
     a, b = RUNS[0][3]["a.psd"], RUNS[0][3]["b.psd"]
     check(saved["a.psd"] == a.replace("(N dog) (, ,))\n", "(N dog))\n\t  (, ,)\n"), "a.psd: only the comma moved")
@@ -70,6 +75,8 @@ def main():
     check(fixed["a.psd"] == want, "a.psd: each tree corrected, the others as they were" + ("" if fixed["a.psd"] == want else ": " + fixed["a.psd"]))
     want = RUNS[1][3]["b.psd"].replace("( (IP (N a4)))", "( (IP (N a4))\n  (ID B,x28.4))")
     check(fixed["b.psd"] == want, "b.psd: the tree has the ID that was typed" + ("" if fixed["b.psd"] == want else ": " + fixed["b.psd"]))
+    for part in ("(NP (N b-b))", "(N haf$-haf)", "(RP til-til)", "(NP *T*-1)\n      (NP *T*-2)", "(N mynda-mynd)"):
+        check(part in chosen["a.psd"], f"saved: {part}")
     print("\n".join(lines))
     fails = sum(l.startswith("FAIL") for l in lines)
     print(f"\n{len(lines) - fails} passed, {fails} failed")

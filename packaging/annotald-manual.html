@@ -502,10 +502,13 @@ each edit, and nothing is written before you save.</p>
 <ul>
   <li>A file with a bracket error cannot be opened. The terminal and the panel name it, with the line and what is
   wrong: correct it in a text editor and start again. The other files are opened.</li>
-  <li><strong>Fix:</strong> where a problem has one answer, there is a button next to its flag.
+  <li><strong>Fix:</strong> where Annotald knows how to correct a problem, there is a button next to its flag.
   <kbd>Shift</kbd>-<kbd>F</kbd> does the same for the current problem. It moves low punctuation up, writes a missing
   outer bracket, makes an ID inside a tree the tree's own, and gives an ID to a tree without one or with a repeated one.
   It is an ordinary edit, and can be undone.</li>
+  <li><strong>Fix…</strong> asks first. For indexes and split words, it opens a menu with numbered choices, such as
+  removing the index or linking to another node, which you then click; <kbd>Esc</kbd> gives up. For lemmas, it opens a
+  box with the word and its lemma. The letters of a word cannot be changed.</li>
   <li>If Annotald numbers the file's IDs, the new ID is the one that saving gives. Otherwise it goes on from the tree
   before, and you can correct it first if the IDs around it differ in more than the number. If no number is free, there
   is no button, and the panel says so.</li>

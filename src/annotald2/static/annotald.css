@@ -456,6 +456,49 @@ label.toggle:not(.paneltitle) {
 
 .fixbutton:hover { background: #125a25; }
 
+#fixmenu {
+    position: absolute;
+    z-index: 999;
+    background: var(--surface);
+    border: 1px solid #1b7a34;
+    border-radius: var(--radius);
+    box-shadow: 0 4px 14px rgba(11, 11, 11, 0.2);
+    font-size: 13px;
+    padding: 4px 0;
+}
+
+.fixchoice {
+    padding: 4px 12px 4px 8px;
+    cursor: pointer;
+}
+
+.fixchoice.current { background: #dcefe0; }
+
+.fixkey {
+    display: inline-block;
+    width: 1.6em;
+    color: #1b7a34;
+    font-weight: 700;
+}
+
+/* choosing the node to link to */
+#linkbar {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 999;
+    color: #fff;
+    background: #1b7a34;
+    padding: 6px 16px;
+    border-radius: 0 0 8px 8px;
+    font-size: 14px;
+}
+
+#editpane.linking, #editpane.linking .snode { cursor: crosshair; }
+
+.lemmafield { display: block; margin: 6px 0; }
+
 /* the problem being reviewed (Next problem, the list, or a click): its
    note dark red and bold, with a pointer, and no more than that */
 .currentproblem > .flagnote {

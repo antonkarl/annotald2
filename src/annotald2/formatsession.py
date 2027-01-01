@@ -17,6 +17,7 @@ from pathlib import Path
 from . import ids
 from .errors import InputError, reason
 from .formatcheck import KINDS, WARNINGS, Facts, Report, facts, own_id, tree_problems
+from .formatfix import index_choices, lemma_choices, split_choices
 from .psd import PsdError, Tree, canon, walk
 from .results import Group, ResultSession
 from .server import page_number
@@ -131,6 +132,14 @@ class FormatSession(ResultSession):
                     hit["fix"] = {"do": "push", "say": "move it up"}
                 elif kind == "misplaced-id" and not own_id(t) and not bare:
                     hit["fix"] = {"do": "lift", "say": "move the ID to the top of the tree"}
+                elif kind in ("lone-index", "no-index", "malformed-index"):
+                    on_text = node.is_leaf and f"({node.label} {node.text})" in text
+                    self._offer(hit, index_choices(kind, node, hit["path"], on_text))
+                elif kind == "lone-split-word":
+                    top = numbered[num - first][1]
+                    self._offer(hit, split_choices(top, node, known, path))
+                elif kind in ("malformed-lemma", "no-lemma"):
+                    self._offer(hit, lemma_choices(node, known.sep))
                 elif kind in ("no-id", "repeated-id") and not bare and not any(
                         x.is_leaf and x.label == "ID" and x is not own_id(t) for x in walk(t)):
                     if id(g.doc) not in id_state:
@@ -145,6 +154,13 @@ class FormatSession(ResultSession):
                 hits.append(hit)
             n += len(ts)
         return hits
+
+    @staticmethod
+    def _offer(hit: dict, choices: list[dict]) -> None:
+        if len(choices) == 1:
+            hit["fix"] = choices[0]
+        elif choices:
+            hit["fix"] = {"do": "choose", "say": "choose what to do", "choices": choices}
 
     # --- IDs
 

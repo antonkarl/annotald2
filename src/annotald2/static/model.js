@@ -223,6 +223,23 @@ const Model = (() => {
         }
     }
 
+    // Give n, whose index stands alone, is malformed or is missing, the index
+    // of `other`; if that has none, n's own, or a new one for both. So other
+    // links stay as they are. `onText`: on the trace's text, not the label.
+    function linkTo(n, other, onText) {
+        const usable = (i) => (i && !isMalformed(i.index) ? i.index : null);
+        const m = onText ? /^(\*[^-]*)(?:-(\d+))?$/.exec(n.text) : null;
+        const s = onText ? null : splitIndex(n.label);
+        const own = usable({ index: onText ? (m && m[2] ? indexValue(m[2]) : null) : s.index });
+        let index = usable(getIndex(other));
+        if (index === null) {
+            index = own === null ? maxIndex(tokenOf(n)) + 1 : own;
+            setIndex(other, index, "-");
+        }
+        if (onText) n.text = (m ? m[1] : n.text) + "-" + indexText(index);
+        else n.label = s.core + (s.sep || "-") + indexText(index);
+    }
+
     // The indexes a node has: on its label, and on the text of a trace.
     // (NP-2 *T*-1) has both.
     function indicesOf(n) {
@@ -504,7 +521,7 @@ const Model = (() => {
         isLeaf, isIdNode, isEmptyLeaf, isTextLeaf, tokenOf, contentChildren,
         isAncestor, walk, leaves, words, splitLemma, joinLemma, setLemmaSep,
         splitIndex, coreLabel, baseCat, dashTags, withIndex,
-        getIndex, removeIndex, setIndex, dropLoneIndices, maxIndex, maxZeros, shiftIndices, indexProblems,
+        getIndex, removeIndex, setIndex, linkTo, dropLoneIndices, maxIndex, maxZeros, shiftIndices, indexProblems,
         setPunctuation, lowPunctuation, pushHigh, raisePunctuation,
         indexValue, indexText,
         precedes, detach, insertAt, insertBefore, insertAfter, appendChild,

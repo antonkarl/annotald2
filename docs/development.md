@@ -25,6 +25,8 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
 - `src/annotald2/formatcheck.py`: `--format-check`. Its rules for indexes and
   punctuation are also in `model.js`; `tests/fixtures/format_cases.json` tests both
 - `src/annotald2/formatsession.py`: editing the trees with format problems
+- `src/annotald2/formatfix.py`: what the Fix button offers for indexes, split
+  words and lemmas
 - `src/annotald2/query.py`: editing the trees a query finds
 - `src/annotald2/results.py`: what those two share: trees from several files,
   their pages, and saving each into its own file

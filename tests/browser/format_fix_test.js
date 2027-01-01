@@ -13,9 +13,9 @@
         const start = all();
         ok([0, 1, 2, 3, 4].map(flags).join(" / ") === "low-punctuation|low-punctuation|lone-index / no-id / no-id|misplaced-id / no-wrapper / no-id",
            "the flags: " + [0, 1, 2, 3, 4].map(flags).join(" / "));
-        ok(document.querySelectorAll(".fixbutton").length === 6, "a button for each problem with one answer: " + document.querySelectorAll(".fixbutton").length);
+        ok(document.querySelectorAll(".fixbutton").length === 7, "a button for each problem that can be corrected here: " + document.querySelectorAll(".fixbutton").length);
         const lone = [...document.querySelectorAll(".formatnote")].find((e) => e.textContent === "lone-index");
-        ok(!lone.nextElementSibling.classList.contains("fixbutton"), "none for the lone index");
+        ok(lone.nextElementSibling.textContent === "Fix…", "the lone trace asks for the node to link it to");
 
         button(0).click();
         ok(await until(() => flags(0) === "lone-index"), "both marks go up together: " + flags(0));
@@ -53,10 +53,11 @@
         setCurrentProblem(A2.tokens[0].children[0].children.find((n) => n.text === "*T*-7"));
         const was = all();
         fixProblem(A2.currentProblem);
-        ok(all() === was, "nothing is done where there is no one answer");
+        ok(all() === was && A2.linking, "linking waits for a click, and changes nothing yet");
+        stopLinking();
         await save();
         ok(!A2.dirty, "saved");
-        ok(await until(() => flags(3) === "") && document.querySelectorAll(".fixbutton").length === 0, "nothing left to fix");
+        ok(await until(() => flags(3) === "") && document.querySelectorAll(".fixbutton").length === 1, "only the lone trace is left");
     } catch (e) {
         ok(false, "error: " + e.stack);
     }
