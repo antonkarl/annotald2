@@ -12,6 +12,7 @@ from __future__ import annotations
 import collections
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import ids
@@ -39,6 +40,17 @@ def _paths(t: Tree) -> dict[int, list[int]]:
             out[id(c)] = [*out[id(n)], i]
             stack.append(c)
     return out
+
+
+@dataclass
+class FileIds:
+    """The IDs of a file with the edits so far, a place for each tree."""
+    have: list[str | None]
+    wants: list[bool]  # whether it gets one
+    starts: dict[int, int]  # by id(group): its first tree
+    choices: dict[int, ids.Choice]  # what was chosen for trees without an ID of their own
+    new: list[str | None]  # `have`, with these choices made
+    done: set[int]  # the choices that could be
 
 
 class FormatSession(ResultSession):
@@ -91,21 +103,27 @@ class FormatSession(ResultSession):
         for g in self.groups:
             self.by_file[id(g.doc)].append(g)
         self.schemes: dict[int, tuple] = {}  # see _file_ids
+        # a sentence that became two trees is 72a and 72b in some corpora: then
+        # that is offered in all the files
+        self.letters = any(ids.uses_letters(list(f.first)) for f in report.facts.values())
+        self.files_with: dict[str, set[Path]] | None = None  # see _elsewhere
         self._find_words()
         self._open()
         self.ntrees = len(self.groups)
 
     # ------------------------------------------------------------------
 
-    def _hits(self, trees: dict[int, list[Tree]], wrapped: set[int]) -> list[dict]:
+    def _hits(self, trees: dict[int, list[Tree]], wrapped: set[int],
+              choices: dict[int, list] | None = None, id_state: dict[int, FileIds] | None = None) -> list[dict]:
         """What is wrong in the trees of some results, as the page has them:
         {"tree": which of them, "path": the node, "check": kind, "text"}, and
         "fix": what the button does, if there is one answer, or "note": why
         there is none. `wrapped`: the
-        results that are to get the outer bracket."""
+        results that are to get the outer bracket; `choices`: what was chosen
+        for the IDs of their trees. `id_state` is filled with the files looked at."""
         hits = []
         n = 0
-        id_state: dict[int, tuple] = {}  # of the files on the page, if needed
+        id_state = {} if id_state is None else id_state
         for gi, ts in trees.items():
             g = self.groups[gi]
             known = self.facts[id(g.doc)]
@@ -143,7 +161,7 @@ class FormatSession(ResultSession):
                 elif kind in ("no-id", "repeated-id") and not bare and not any(
                         x.is_leaf and x.label == "ID" and x is not own_id(t) for x in walk(t)):
                     if id(g.doc) not in id_state:
-                        id_state[id(g.doc)] = self._ids_now(g.doc, trees)
+                        id_state[id(g.doc)] = self._ids_now(g.doc, trees, choices or {})
                     fix, note = self._id_fix(g, num - first, t, id_state[id(g.doc)])
                     if fix is None and not note:
                         continue  # the ID that saving gives it
@@ -164,15 +182,17 @@ class FormatSession(ResultSession):
 
     # --- IDs
 
-    def _ids_now(self, doc: SearchedFile, page: dict[int, list[Tree]]) -> tuple[list, list, dict]:
-        """The ID of each tree of a file with the edits so far, whether it
-        gets one, and where each result starts. `page`: the trees of the page,
-        which may be newer than the pending ones."""
+    def _ids_now(self, doc: SearchedFile, page: dict[int, list[Tree]], chosen: dict[int, list]) -> FileIds:
+        """`page`: the trees of the page, which may be newer than the pending
+        ones, and `chosen` what was chosen for their IDs."""
         now = {id(self.groups[gi]): ts for gi, ts in page.items()}
+        made = {id(self.groups[gi]): chosen.get(gi, []) for gi in page}
         have, wants, starts = [], [], {}
+        choices: dict[int, ids.Choice] = {}
         disk, k = doc.document.trees, 0
         for g in sorted(self.by_file[id(doc)], key=lambda g: g.start):
             starts[id(g)] = len(have) + g.start - k
+            choices |= {starts[id(g)] + i: c for i, c in enumerate(made.get(id(g), g.choices)) if c}
             for t in [*disk[k:g.start], *now.get(id(g), g.pending)]:
                 have.append(ids.id_text(t))
                 wants.append(ids.wants_id(t))
@@ -180,7 +200,24 @@ class FormatSession(ResultSession):
         for t in disk[k:]:
             have.append(ids.id_text(t))
             wants.append(ids.wants_id(t))
-        return have, wants, starts
+        new, done = have, set()
+        if choices:
+            how = self._file_ids(doc)[1]
+            new, done = ids.choose(have, wants, how, choices) if how else (have, set())
+        return FileIds(have, wants, starts, choices, new, done)
+
+    def _elsewhere(self, doc: SearchedFile, new: list[str | None], old: list[str | None]) -> Path | None:
+        """Another of the files that has one of the new IDs already: a text
+        may be divided into several files and numbered through."""
+        if self.files_with is None:
+            self.files_with = collections.defaultdict(set)
+            for path, known in self.report.facts.items():
+                for x in known.first:
+                    self.files_with[x].add(path)
+        for x in set(new) - set(old) - {None}:
+            if others := self.files_with.get(x, set()) - {doc.path}:
+                return min(others)
+        return None
 
     def _file_ids(self, doc: SearchedFile) -> tuple:
         """(pages, scheme) of the file as last saved."""
@@ -190,11 +227,11 @@ class FormatSession(ResultSession):
                                      ([], ids.scheme([ids.id_text(t) for t in d.trees])))
         return self.schemes[id(doc)]
 
-    def _id_fix(self, g: Group, k: int, t: Tree, state: tuple) -> tuple[dict | None, str]:
+    def _id_fix(self, g: Group, k: int, t: Tree, state: FileIds) -> tuple[dict | None, str]:
         """What to do about the ID of the k-th tree of a result, or why
         nothing; (None, "") if it is as saving will have it."""
-        have, wants, starts = state
-        at = starts[id(g)] + k
+        have, wants = state.have, state.wants
+        at = state.starts[id(g)] + k
         page_of, how = self._file_ids(g.doc)
         d = g.doc.document
         if d.id_mode == "positional":
@@ -207,10 +244,72 @@ class FormatSession(ResultSession):
                 {"do": "id", "id": new, "say": f"give the tree the ID it gets when saved, {new}"}, "")
         if how is None:
             return None, "the IDs of this file follow no order that Annotald can go on with"
-        new, guess = ids.suggest([*have[:at], None, *have[at + 1:]], [*wants[:at], True, *wants[at + 1:]], at, how)
-        if new is None:
-            return None, "no number is free for it"
-        return {"do": "id", "id": new, "ask": guess, "say": f"give the tree the ID {new}"}, ""
+        if at in state.done and state.new.count(state.new[at]) == 1:
+            return None, ""
+        now = [*state.new[:at], None, *state.new[at + 1:]]
+        wants = [*wants[:at], True, *wants[at + 1:]]
+        out = []
+        new, guess = ids.suggest(now, wants, at, how)
+        taken = new and self._elsewhere(g.doc, [new], have)
+        if new and not taken:
+            out.append({"do": "id", "id": new, "ask": guess, "say": f"give the tree the ID {new}"})
+
+        def planned(choice: ids.Choice) -> tuple[list, list[int]] | None:
+            """The IDs, and which other trees get a new one."""
+            nonlocal taken
+            rest = {i: c for i, c in state.choices.items() if i != at}
+            new, done = ids.choose([*have[:at], None, *have[at + 1:]], wants, how, {**rest, at: choice})
+            if at not in done or state.done - {at} - done:
+                return None
+            if other := self._elsewhere(g.doc, new, have):
+                taken = other
+                return None
+            return new, [i for i, (a, b) in enumerate(zip(now, new)) if i != at and a and a != b]
+
+        short = lambda x: ids.short(x, how)
+        for kind in ("before", "after") if self.letters else ():
+            if found := planned(ids.Choice(kind)):
+                new, others = found
+                shown = [f"{short(now[i])} → {short(new[i])}, " for i in others]
+                if len(shown) > 3:
+                    shown[3:] = [f"{len(others) - 3} more, "]
+                out.append({"do": "ids", "kind": kind,
+                            "say": f"Same sentence as the tree {kind}: {''.join(shown)}this tree {short(new[at])}"})
+        if not any(x["do"] == "id" for x in out) and (found := planned(ids.Choice("file"))):
+            new, others = found
+            near = min(others, key=lambda i: (abs(i - at), i < at), default=None)
+            if near is not None:
+                around = lambda x: ids.around(x, how)
+                out.append({"do": "ids", "kind": "file", "ask": any(
+                    x and around(x) != around(new[at]) for x in new[max(0, at - 5):at + 6]), "id": new[at],
+                    "file": g.doc.path.name, "changes": len(others), "example": [now[near], new[near]],
+                    "say": f"Reid the whole file: {len(others):,} other ID{'s' * (len(others) != 1)}, "
+                           f"this tree {short(new[at])} …"})
+        if not out:
+            return None, (f"its new ID would be that of a tree in {taken.name}" if taken else "no number is free for it")
+        if len(out) == 1:
+            return out[0], ""
+        if out[0]["do"] == "id":
+            out[0]["say"] = f"A sentence of its own: this tree {short(out[0]['id'])}" + (" …" if guess else "")
+        return {"do": "choose", "say": "choose its ID", "choices": out}, ""
+
+    def _with_ids(self, doc: SearchedFile, trees: list[Tree], mine: list[Group]) -> list[Tree]:
+        if not any(any(g.choices) for g in mine):
+            return trees
+        state = self._ids_now(doc, {}, {})
+        if set(state.choices) - state.done:
+            raise PsdError(f"{doc.path.name} is not saved: an ID chosen in it is not possible any more, because of "
+                           "other changes. Undo it, or choose again.")
+        if other := self._elsewhere(doc, state.new, state.have):
+            raise PsdError(f"{doc.path.name} is not saved: one of its new IDs is that of a tree in {other.name}.")
+        out = [Tree(t.label, list(t.children), t.text, t.span) for t in trees]
+        for t, x in zip(out, state.new):
+            leaf = ids.id_leaf(t)
+            if x and leaf and leaf.text != x:
+                t.children[t.children.index(leaf)] = Tree("ID", text=x)
+            elif x and not leaf:
+                t.children.append(Tree("ID", text=x))
+        return out
 
     # ------------------------------------------------------------------
 
@@ -224,20 +323,63 @@ class FormatSession(ResultSession):
             raise PsdError("the page did not say which trees get a bracket")
         return set(given) & self.no_wrapper
 
+    def _choices(self, form: dict | None, trees: dict[int, list[Tree]]) -> dict[int, list]:
+        """What was chosen for the ID of each tree of the page."""
+        n = sum(len(ts) for ts in trees.values())
+        try:
+            given = json.loads((form or {}).get("newids", ["null"])[0]) or [None] * n
+            flat = [x and ids.Choice(x["kind"], x.get("like")) for x in given]
+        except (ValueError, TypeError, KeyError, AttributeError):
+            flat = None
+        if flat is None or len(flat) != n or not all(
+                c is None or c.kind in ("before", "after", "file") and isinstance(c.like, (str, type(None))) for c in flat):
+            raise PsdError("the page did not say which trees get new IDs")
+        each = iter(flat)
+        return {gi: [next(each) for _ in ts] for gi, ts in trees.items()}
+
+    def _checked(self, trees: dict[int, list[Tree]], wrapped: set[int], choices: dict[int, list]) -> dict:
+        """What the page is told: the problems, and the trees whose ID will be another one."""
+        state: dict[int, FileIds] = {}
+        result = self._result(self._hits(trees, wrapped, choices, state))
+        new_ids, n = {}, 0
+        for gi, ts in trees.items():
+            g = self.groups[gi]
+            if g.doc.id_mode == "kept" and (id(g.doc) in state or any(choices.get(gi, [])) or any(
+                    any(x.choices) for x in self.by_file[id(g.doc)]) or any(
+                    any(choices.get(j, [])) for j in trees if self.groups[j].doc is g.doc)):
+                if id(g.doc) not in state:
+                    state[id(g.doc)] = self._ids_now(g.doc, trees, choices)
+                s = state[id(g.doc)]
+                at = s.starts[id(g)]
+                new_ids |= {str(n + k): s.new[at + k] for k in range(len(ts)) if s.new[at + k] != s.have[at + k]}
+            n += len(ts)
+        return {**result, "newIds": new_ids}
+
     def check_trees(self, payload: str, form: dict | None = None) -> dict:
         """The problems of a page after an edit, in the form of Checker.run."""
         try:
             with self.lock:
-                return self._result(self._hits(self._from_page(payload, form), self._wrapped(form)))
+                trees = self._from_page(payload, form)
+                return self._checked(trees, self._wrapped(form), self._choices(form, trees))
         except (PsdError, InputError) as e:
             return {"error": str(e)}
 
     def stage(self, payload: str, form: dict | None = None) -> dict:
         wrapped = self._wrapped(form)
+        choices = self._choices(form, self._from_page(payload, form))
         result = super().stage(payload, form)
         for gi in range(*self._range(page_number(form))):
             self.groups[gi].rewrite = gi in wrapped
+            self.groups[gi].choices = choices[gi] if any(choices[gi]) else []
         return result
+
+    def _page_choices(self, k: int) -> list[dict | None]:
+        return [c and {"kind": c.kind, "like": c.like} for gi in range(*self._range(k))
+                for c in (self.groups[gi].choices or [None] * len(self.groups[gi].pending))]
+
+    def save(self, payload: str, form: dict | None = None) -> dict:
+        # what is still chosen: that of files that could not be saved
+        return {**super().save(payload, form), "newids": self._page_choices(page_number(form))}
 
     def _result(self, hits: list[dict]) -> dict:
         return {"checks": [{"name": k, "description": v} for k, v in KINDS.items() if k in self.kinds], "hits": hits}
@@ -253,8 +395,10 @@ class FormatSession(ResultSession):
             "notes": self.warnings(),
             "checks": True,
             "wrapped": [gi for gi in range(lo, hi) if self.groups[gi].rewrite],
-            "found": self._result(self._hits({gi: self.groups[gi].pending for gi in range(lo, hi)},
-                                             {gi for gi in range(lo, hi) if self.groups[gi].rewrite})),
+            "newids": self._page_choices(k),
+            "found": self._checked({gi: self.groups[gi].pending for gi in range(lo, hi)},
+                                   {gi for gi in range(lo, hi) if self.groups[gi].rewrite},
+                                   {gi: self.groups[gi].choices for gi in range(lo, hi)}),
         }
 
     def warnings(self) -> list[str]:
@@ -278,6 +422,8 @@ class FormatSession(ResultSession):
         trees = [t.children[0] if d.bare and len(t.children) == 1 and t.children[0].label else t for t in d.trees]
         self.facts[id(doc)] = facts(list(enumerate(trees, 1)), self.labels, self.marker_given, self.lemma_given,
                                     self.escape_dash)
+        self.report.facts[doc.path] = self.facts[id(doc)]
+        self.files_with = None
         for gi, g in enumerate(self.groups):
             if g.doc is doc and gi in self.no_wrapper and (
                     not g.count or d.bare or _WRAPPED.match(d.disk[g.start][2])):

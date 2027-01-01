@@ -60,6 +60,7 @@ const Model = (() => {
         if (n.isToken) c.isToken = true;
         if (n.group !== undefined) c.group = n.group;
         if (n.wrapped) c.wrapped = true;
+        if (n.newId) c.newId = n.newId;
         c.children.forEach((k) => (k.parent = c));
         return c;
     }
@@ -71,6 +72,7 @@ const Model = (() => {
         t.text = c.text;
         t.collapsed = c.collapsed;
         t.wrapped = !!c.wrapped; // format check: gets the outer bracket when saved
+        t.newId = c.newId || null; // format check: what was chosen for its ID, {kind, like}
         t.children = c.children;
         t.children.forEach((k) => (k.parent = t));
     }

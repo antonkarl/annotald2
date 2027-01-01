@@ -42,12 +42,64 @@ class SuggestTest(unittest.TestCase):
 
     def test_letters(self):
         have = ["T,70", "T,71", "T,72a", "T,72b"]
-        self.assertEqual(suggest(*have, "?", "T,73", "T,74"), ("T,72c", True))
-        self.assertEqual(suggest(*have, "?", "T,74", "T,75"), ("T,73", True))
+        self.assertEqual(suggest(*have, "?", "T,73", "T,74"), (None, False))
+        self.assertEqual(suggest(*have, "?", "T,74", "T,75"), ("T,73", False))
         self.assertEqual(suggest("T,70", "T,71", "?", "T,72a", "T,72b"), (None, False))
 
     def test_no_order(self):
         self.assertIsNone(suggest("T,8", "T,3", "?", "T,11", "T,1"))
+
+
+class ChooseTest(unittest.TestCase):
+    """'?' chooses, in order; '-' has no ID and does not choose; '.' gets none."""
+
+    def choose(self, src, *kinds, by_tree=False):
+        src = src.split()
+        have = [None if x in "?-." else "T.," + x for x in src]
+        at = [i for i, x in enumerate(src) if x == "?"]
+        new, done = ids.choose(have, [x != "." for x in src], ids.Scheme(-1, by_tree),
+                               {i: ids.Choice(*k) if isinstance(k, tuple) else ids.Choice(k) for i, k in zip(at, kinds)})
+        return " ".join((x or "-").removeprefix("T.,") for x in new) if len(done) == len(at) else None
+
+    def test_same_sentence(self):
+        self.assertEqual(self.choose("71 72 ? 73", "before"), "71 72a 72b 73")
+        self.assertEqual(self.choose("71 72 ? 73", "after"), "71 72 73a 73b")
+        self.assertEqual(self.choose("72a 72b ? 73a 73b", "before"), "72a 72b 72c 73a 73b")
+        self.assertEqual(self.choose("72a 72b ? 73a 73b", "after"), "72a 72b 73a 73b 73c")
+        self.assertEqual(self.choose("72a ? 72b 73", "before"), "72a 72b 72c 73")
+        self.assertIsNone(self.choose("72a ? 72b 73", "after"))
+        self.assertEqual(self.choose("1 ? ? 2", "before", "before"), "1a 1b 1c 2")
+
+    def test_letters_out_of_order_stay(self):
+        self.assertEqual(self.choose("34a 34b 34b ? 35", "before"), "34a 34b 34b 34c 35")
+        self.assertEqual(self.choose("31 31b ? 32", "before"), "31 31b 31c 32")
+        self.assertEqual(self.choose("71 ? 72b 73", "after"), "71 72a 72b 73")
+
+    def test_not_past_another_tree_without_an_id(self):
+        self.assertIsNone(self.choose("1 - ? 2", "before"))
+        self.assertEqual(self.choose("1 . ? 2", "before"), "1a - 1b 2")
+
+    def test_whole_file(self):
+        self.assertEqual(self.choose("71 72 ? 73 74", "file"), "71 72 73 74 75")
+        self.assertEqual(self.choose("72a 72b ? 73a 73b 74", "file"), "72a 72b 73 74a 74b 75")
+        self.assertEqual(self.choose("5 9 ? 10 20", "file"), "5 6 7 8 9")
+        self.assertEqual(self.choose("? 1 2", "file"), "1 2 3")
+        self.assertIsNone(self.choose("72a ? 72b", "file"))
+
+    def test_a_number_is_left_for_the_other_trees(self):
+        self.assertEqual(self.choose("1 2 ? - 3", "file"), "1 2 3 - 5")
+        self.assertEqual(self.choose("1 2 . ? 3", "file"), "1 2 - 3 4")
+        self.assertEqual(self.choose("1 2 . ? 4", "file", by_tree=True), "1 2 - 4 5")
+
+    def test_what_is_around_the_number(self):
+        have = ["B,0973_0978.148", None, "B,0990_0993.149"]
+        new, _ = ids.choose(have, [True] * 3, ids.Scheme(-1, False), {1: ids.Choice("file", "B,0980_0985.7")})
+        self.assertEqual(new, ["B,0973_0978.148", "B,0980_0985.149", "B,0990_0993.150"])
+
+    def test_numbers_that_start_again(self):
+        have = ["A,1", "A,2", None, "A,3", "B,1", "B,2"]
+        new, _ = ids.choose(have, [True] * 6, ids.Scheme(-1, False), {2: ids.Choice("file")})
+        self.assertEqual(new, ["A,1", "A,2", "A,3", "A,4", "B,1", "B,2"])
 
 
 if __name__ == "__main__":

@@ -72,6 +72,7 @@ const A2 = {
     checkSeq: 0,
     checkTimer: null,
     reportedCheckErrors: new Set(),
+    newIds: new Map(), // format check: token -> the ID it gets when saved
     idProblems: new Map(), // token -> problem with its ID, from the server
     tipsOn: false, // the server has a tips corpus (tips.py)
     tipsShown: true, // the user wants them (the checkbox)
@@ -253,7 +254,7 @@ function renderNode(n, isRoot) {
             b.type = "button";
             b.className = "fixbutton";
             // … : it asks first
-            b.textContent = ["choose", "link", "lemma"].includes(fixes[0].fix.do) || fixes[0].fix.ask ? "Fix…" : "Fix";
+            b.textContent = ["choose", "link", "lemma", "ids"].includes(fixes[0].fix.do) || fixes[0].fix.ask ? "Fix…" : "Fix";
             b.title = "Fix: " + fixes[0].fix.say + " (Shift-F for the current problem)";
             b.addEventListener("click", () => fixProblem(n));
             el.appendChild(b);
@@ -362,7 +363,10 @@ function renderToken(t) {
             id.className = "tokid";
             id.textContent = c.text;
             const problem = A2.idProblems.get(t);
-            if (problem) {
+            if (A2.newIds.has(t)) {
+                id.classList.add("idpending");
+                id.textContent += " → " + A2.newIds.get(t) + " when saved";
+            } else if (problem) {
                 id.classList.add("idproblem");
                 id.textContent += " — " + problem;
             }
@@ -383,7 +387,9 @@ function renderToken(t) {
     if (!hasId && wantsId(t)) {
         const id = document.createElement("div");
         id.className = "tokid idpending";
-        id.textContent = idMode(t) === "positional" && A2.formatMode
+        id.textContent = A2.newIds.has(t)
+            ? "gets the ID " + A2.newIds.get(t) + " when saved"
+            : idMode(t) === "positional" && A2.formatMode
             ? "no ID: the tree gets one when an edit to this file is saved"
             : idMode(t) === "positional"
             ? "new tree: gets an ID when saved"
@@ -2063,6 +2069,11 @@ function showCheckResult(res) {
         if (h.fix) fixes.set(n, (fixes.get(n) || []).concat({ fix: h.fix, node: at }));
     }
     const touched = new Set();
+    if (A2.formatMode) {
+        const ids = new Map(Object.entries(res.newIds || {}).map(([i, id]) => [A2.tokens[i], id]));
+        for (const t of A2.tokens) if (ids.get(t) !== A2.newIds.get(t)) touched.add(t);
+        A2.newIds = ids;
+    }
     for (const n of new Set([...A2.flags.keys(), ...flags.keys()])) {
         const a = (A2.flags.get(n) || []).join();
         const b = (flags.get(n) || []).join();
@@ -2197,7 +2208,8 @@ function fixProblem(n) {
 }
 
 function startFix(n, fix, node) {
-    if (fix.ask) askForId(fix.id, (id) => applyFix(n, { do: "id", id }, node));
+    if (fix.do === "ids" && fix.kind === "file") askForReid(fix, (id) => applyFix(n, { do: "ids", kind: "file", id }, node));
+    else if (fix.ask) askForId(fix.id, (id) => applyFix(n, { do: "id", id }, node));
     else if (fix.do === "link") startLinking(n, node, fix.onText);
     else if (fix.do === "lemma") askForLemma(fix, (text) => applyFix(n, { do: "lemma", text, was: fix.was }, node));
     else applyFix(n, fix, node);
@@ -2338,6 +2350,8 @@ function applyFix(n, fix, node) {
             Model.raisePunctuation(node);
         } else if (fix.do === "wrap") {
             t.wrapped = true;
+        } else if (fix.do === "ids") {
+            t.newId = { kind: fix.kind, like: fix.id || null };
         } else if (fix.do === "lift") {
             Model.detach(node);
             t.children.push(node);
@@ -2400,6 +2414,52 @@ function askForId(id, then) {
     ]);
     input.focus();
     input.select();
+}
+
+// The whole file gets new numbers: say how many, and what that may break.
+function askForReid(fix, then) {
+    const body = document.createElement("div");
+    const say = (text, cls) => {
+        const p = document.createElement("p");
+        p.textContent = text;
+        if (cls) p.className = cls;
+        body.append(p);
+    };
+    say("No number is free for this tree. " + fix.changes.toLocaleString("en") + (fix.changes === 1 ? " other ID" : " other IDs") +
+        " in " + fix.file + " will change when you save, such as:");
+    say(fix.example[0] + " → " + fix.example[1], "reidexample");
+    say("Papers, notes and saved results may refer to the old IDs. Files outside this format check were not looked at.");
+    const label = document.createElement("p");
+    label.textContent = "ID of this tree: ";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = fix.id;
+    input.id = "newid";
+    input.size = Math.max(30, fix.id.length + 4);
+    if (fix.ask) {
+        label.append(input);
+        body.append(label);
+        say("The IDs around it differ in more than the number: correct that part if needed. The number is given when you save.");
+    } else {
+        label.append(fix.id);
+        body.append(label);
+    }
+    dialog("Reid the whole file", body, [
+        ["Reid the file", () => {
+            const v = input.value.trim();
+            const parts = (x) => x.split(/\d+/).length;
+            if (!v || /[\s()]/.test(v) || parts(v) !== parts(fix.id)) {
+                message("The ID needs the same numbers as the others, and no spaces or brackets.", "warn");
+                return false;
+            }
+            then(v);
+        }],
+        ["Cancel", () => {}],
+    ]);
+    if (fix.ask) {
+        input.focus();
+        input.select();
+    }
 }
 
 // Format check: the first problem on a later page (after the last page, the first).
@@ -2599,6 +2659,7 @@ async function save() {
         return message(msg, "error");
     }
     const result = await resp.json();
+    if (A2.formatMode) idsSaved(result.newids, result.ids);
     updateIds(result.ids, result.idProblems);
     const notSaved = result.notSaved || []; // query mode: files that could not be saved
     // what the server has now is this page: only the files are behind
@@ -2611,6 +2672,28 @@ async function save() {
     if (notSaved.length) {
         alert(result.message + ".\n\nNOT SAVED:\n\n" + notSaved.join("\n\n"));
     }
+}
+
+// The IDs that were chosen are in the files now, except in one that could
+// not be saved. Undo and redo bring back trees, not these choices.
+function idsSaved(left, ids) {
+    A2.newIds.clear();
+    A2.tokens.forEach((t, i) => {
+        if (!t.newId || (left && left[i])) return;
+        t.newId = null;
+        for (const step of A2.undoStack.concat(A2.redoStack)) {
+            for (const state of [step.before, step.after]) {
+                const snap = state.snaps.get(t);
+                if (!snap || !snap.newId) continue;
+                snap.newId = null;
+                if (ids && ids[i] && !snap.children.some(Model.isIdNode)) {
+                    const id = Model.node("ID", [], ids[i]);
+                    snap.children.push(id);
+                    id.parent = snap;
+                }
+            }
+        }
+    });
 }
 
 // Take over the IDs the server assigned (positional, like reid).  This is
@@ -2808,6 +2891,7 @@ function initQuery(data) {
     A2.tokens.forEach((t, i) => {
         t.group = data.groups[i];
         t.wrapped = !!data.wrapped && data.wrapped.includes(t.group);
+        t.newId = (data.newids && data.newids[i]) || null;
         for (const path of data.matches[i] || []) {
             let n = t;
             for (const k of path) n = n && n.children[k];
@@ -3162,6 +3246,7 @@ function loadPage(data) {
     A2.tokens = Model.tokensFromJSON(data.trees);
     A2.splitMarker = data.splitMarker;
     A2.useIds = data.ids; // "positional", "kept" or null
+    A2.newIds.clear();
     A2.idProblems.clear();
     A2.matchSet.clear();
     A2.contexts = new Map();
@@ -3215,7 +3300,10 @@ function pageForm(extra) {
     const text = A2.tokens.map(Model.toBrackets).join("\n\n");
     const form = { trees: text, page: String(A2.page.index) };
     if (A2.queryMode) form.groups = JSON.stringify(A2.tokens.map((t) => t.group));
-    if (A2.formatMode) form.wrapped = JSON.stringify(A2.tokens.filter((t) => t.wrapped).map((t) => t.group));
+    if (A2.formatMode) {
+        form.wrapped = JSON.stringify(A2.tokens.filter((t) => t.wrapped).map((t) => t.group));
+        form.newids = JSON.stringify(A2.tokens.map((t) => t.newId || null));
+    }
     return new URLSearchParams(Object.assign(form, extra || {}));
 }
 

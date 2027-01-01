@@ -33,6 +33,12 @@ RUNS.append(("format_menu_test.js", "8477", "50000", {
              "( (IP (NP-3 (N d-d)) (NP-4 (N e-e)) (NP *T*-3-4) (NP *T*))\n  (ID A,.3))\n\n"
              "( (IP (NP (N mynda--mynd)))\n  (ID A,.4))\n\n" + "( (IP (N f$-f) (N $g-g) (N h-h))\n  (ID A,.5))\n\n" * 9}))
 
+ID_A, ID_B = "( (IP (N w))\n  (ID A.,%s))\n\n", "( (IP (N w))\n  (ID B,x%d.%d))\n\n"
+RUNS.append(("format_reid_test.js", "8479", "50000", {
+    "a.psd": "".join(ID_A % x for x in ("1", "2a", "2b", "3")) + "( (IP (N w)))\n\n" + "".join(ID_A % x for x in "456"),
+    "b.psd": "".join(ID_B % (7 * i, i) for i in (1, 2, 3)) + "( (IP (N w)))\n\n" + ID_B % (28, 4)
+             + ID_B.replace("(N w)", "(NP-1 (N w))") % (35, 5) + ID_B % (42, 6)}))
+
 
 def run(script, port, nodes, files):
     """(the lines of the page's test, the files afterwards)"""
@@ -62,8 +68,8 @@ def run(script, port, nodes, files):
 
 def main():
     with ThreadPoolExecutor() as pool:
-        (lines, saved), (more, fixed), (menu, chosen) = pool.map(lambda r: run(*r), RUNS)
-    lines += more + menu
+        (lines, saved), (more, fixed), (menu, chosen), (reid, numbered) = pool.map(lambda r: run(*r), RUNS)
+    lines += more + menu + reid
     check = lambda c, n: lines.append(("PASS " if c else "FAIL ") + n)
     a, b = RUNS[0][3]["a.psd"], RUNS[0][3]["b.psd"]
     check(saved["a.psd"] == a.replace("(N dog) (, ,))\n", "(N dog))\n\t  (, ,)\n"), "a.psd: only the comma moved")
@@ -75,6 +81,8 @@ def main():
     check(fixed["a.psd"] == want, "a.psd: each tree corrected, the others as they were" + ("" if fixed["a.psd"] == want else ": " + fixed["a.psd"]))
     want = RUNS[1][3]["b.psd"].replace("( (IP (N a4)))", "( (IP (N a4))\n  (ID B,x28.4))")
     check(fixed["b.psd"] == want, "b.psd: the tree has the ID that was typed" + ("" if fixed["b.psd"] == want else ": " + fixed["b.psd"]))
+    got = [re.findall(r"\(ID [^ ]*?[.,]*(\w+)\)", numbered[f]) for f in ("a.psd", "b.psd")]
+    check(got == [["1", "2a", "2b", "3a", "3b", "4", "5", "6"], list("1234567")], f"the IDs in the files: {got}")
     for part in ("(NP (N b-b))", "(N haf$-haf)", "(RP til-til)", "(NP *T*-1)\n      (NP *T*-2)", "(N mynda-mynd)"):
         check(part in chosen["a.psd"], f"saved: {part}")
     print("\n".join(lines))

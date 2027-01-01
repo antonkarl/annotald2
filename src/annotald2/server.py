@@ -280,14 +280,16 @@ class Document:
     def _disk_sig(self):
         return disk_sig(self.path)
 
-    def write_trees(self, trees: list[Tree], rewrite: frozenset[int] = frozenset()) -> int:
+    def write_trees(self, trees: list[Tree], rewrite: frozenset[int] = frozenset(),
+                    had: list[str | None] | None = None) -> int:
         """Write `trees` as the file's new content (renumbering IDs if the
         file's scheme is reid's); unchanged trees keep their text. Returns how
         many trees were reformatted. Refuses (PsdError) if the file changed
         on disk since it was read, e.g. by a git pull: nothing is
         overwritten. Does not touch the file if nothing changed. If the file
-        cannot be written, the trees keep the IDs they had."""
-        had = [ids.id_text(t) for t in trees]
+        cannot be written, the trees keep the IDs they had. ``had``: those, if
+        the trees have been given others."""
+        had = had if had is not None else [ids.id_text(t) for t in trees]
         if self.id_mode == "positional":
             ids.reid(trees, self.id_name)
         try:

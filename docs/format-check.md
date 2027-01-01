@@ -48,8 +48,16 @@ IDs depend on the file:
   before, in the form that the file has (`TEXT.,148`, `TEXT,24.3.148`, or `72c` after
   `72b`). If the IDs around it differ in more than the number, such as a page, you can
   correct the new ID first.
-- If no number is free between the trees around it, there is no button, and the
-  panel says so.
+- If no number is free between the trees around it, Fix offers to **reid the whole
+  file**. Before you accept, it says how many IDs change. Only the numbers change,
+  not a page or time next to them. They start from the file's first number, and gaps are
+  closed. Papers and saved results may refer to the old IDs.
+- Some corpora have **letters** for a sentence that is more than one tree: `72a`, `72b`. If
+  one of the files does, Fix also offers to make the tree a part of the sentence before
+  or after it: `72` and the new one become `72a` and `72b`. A reid keeps the letters.
+- New IDs are written when you save. Until then, the trees say what they will get, and undo
+  takes it back. An ID that another of the files has already is refused; files that you did
+  not open are not looked at.
 
 **Fix…** asks first. Where there is more than one answer, it opens a menu: click a
 choice, press its number, or use the arrows and Enter; Esc closes it.

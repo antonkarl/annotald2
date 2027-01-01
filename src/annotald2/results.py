@@ -35,13 +35,14 @@ class Group:
     first_position: int = 0  # the tree's position in the file when found (1-based)
     pending: list[Tree] = field(default_factory=list)  # as edited in the browser, not yet saved
     rewrite: bool = False  # to be written anew, though nothing in it has changed
+    choices: list[ids.Choice | None] = field(default_factory=list)  # what each pending tree's ID is to be
 
     def saved(self) -> list[Tree]:
         return self.doc.saved(self.start, self.count)
 
     @property
     def changed(self) -> bool:
-        return self.rewrite or [canon(t) for t in self.pending] != [canon(t) for t in self.saved()]
+        return self.rewrite or any(self.choices) or [canon(t) for t in self.pending] != [canon(t) for t in self.saved()]
 
 
 class ResultSession:
@@ -209,6 +210,11 @@ class ResultSession:
             last = gi
         return new
 
+    def _with_ids(self, doc: SearchedFile, trees: list[Tree], mine: list[Group]) -> list[Tree]:
+        """The trees of a file to be saved, with new IDs where some were
+        chosen. `mine`: its results."""
+        return trees
+
     def _written(self, doc: SearchedFile) -> None:
         """A file was saved."""
 
@@ -227,7 +233,8 @@ class ResultSession:
                     file_trees[g.start:g.start + g.count] = g.pending
                 rewrite = frozenset(i for g in mine if g.rewrite for i in range(g.start, g.start + g.count))
                 try:
-                    changed_trees += d.document.write_trees(file_trees, rewrite)
+                    had = [ids.id_text(t) for t in file_trees]
+                    changed_trees += d.document.write_trees(self._with_ids(d, file_trees, mine), rewrite, had)
                 except PsdError as e:
                     failed.append(str(e))
                     continue
@@ -243,7 +250,7 @@ class ResultSession:
                     shift += len(g.pending) - g.count
                     g.count = len(g.pending)
                 for g in mine:
-                    g.pending, g.rewrite = list(g.saved()), False
+                    g.pending, g.rewrite, g.choices = list(g.saved()), False, []
                 self._written(d)
         if failed and not written:
             raise PsdError("\n\n".join(failed))

@@ -143,14 +143,98 @@ class SessionTest(unittest.TestCase):
         self.put("a.psd", "".join(tree % f"Text.,{i}" if i else no_id for i in (7, 8, 0, 10, 11, 0, 12, 13, 0)))
         s = self.open()
         hits = s.page_data(0)["found"]["hits"]
-        self.assertEqual([h.get("fix", {}).get("id") for h in hits], ["Text.,9", None, "Text.,14"])
-        self.assertEqual(hits[1]["note"], "no number is free for it")
+        self.assertEqual([h.get("fix", {}).get("id") for h in hits], ["Text.,9", "Text.,12", "Text.,14"])
+        self.assertEqual([h["fix"]["do"] for h in hits], ["id", "ids", "id"])  # no number is free for the second
         self.assertFalse(hits[0]["fix"]["ask"])
         payload, form = self.page(s, lambda x: x.replace("( (IP (N a)))", "( (IP (N a)) (ID Text.,9))", 1))
         self.assertEqual(self.kinds(s.check_trees(payload, form)), [(1, "no-id"), (2, "no-id")])
         before = self.text("a.psd")
         s.save(payload, form)
         self.assertEqual(self.text("a.psd"), before.replace(no_id, tree % "Text.,9", 1))
+
+    def numbered(self, name, src):
+        """A file of small trees with these IDs; '?': none."""
+        self.put(name, "\n\n".join(f"( (IP (N w{i}))" + ("" if x == "?" else f"\n  (ID T.,{x})") + ")"
+                                   for i, x in enumerate(src.split())) + "\n")
+
+    def ids_in(self, name):
+        return " ".join("?" if "(ID" not in t else t.split("T.,")[1].split(")")[0]
+                        for t in self.text(name).strip().split("\n\n"))
+
+    def choice(self, s, *kinds):
+        """The form with these choices, and the problems then."""
+        payload, form = self.page(s)
+        form["newids"] = [json.dumps([k and {"kind": k} for k in kinds])]
+        return payload, form, s.check_trees(payload, form)
+
+    def test_reid_the_whole_file(self):
+        self.numbered("a.psd", "7 8 ? 9 10 11")
+        was = self.text("a.psd")
+        s = self.open()
+        hit = s.page_data(0)["found"]["hits"][0]
+        self.assertEqual({k: hit["fix"][k] for k in ("do", "kind", "id", "changes", "example")},
+                         {"do": "ids", "kind": "file", "id": "T.,9", "changes": 3, "example": ["T.,9", "T.,10"]})
+        payload, form, now = self.choice(s, "file")
+        self.assertEqual((now["hits"], now["newIds"]), ([], {"0": "T.,9"}))
+        self.assertEqual(self.text("a.psd"), was)
+        result = s.save(payload, form)
+        self.assertEqual((result["ids"], result["newids"]), (["T.,9"], [None]))
+        self.assertEqual(self.ids_in("a.psd"), "7 8 9 10 11 12")
+        self.assertFalse(s.staged)
+
+    def test_letters(self):
+        self.numbered("a.psd", "1 2a 2b 3 ? 4 5")
+        s = self.open()
+        fix = s.page_data(0)["found"]["hits"][0]["fix"]
+        self.assertEqual([x["say"] for x in fix["choices"]], [
+            "Same sentence as the tree before: 3 → 3a, this tree 3b",
+            "Same sentence as the tree after: 4 → 4b, this tree 4a",
+            "Reid the whole file: 2 other IDs, this tree 4 …"])
+        payload, form, _ = self.choice(s, "before")
+        s.save(payload, form)
+        self.assertEqual(self.ids_in("a.psd"), "1 2a 2b 3a 3b 4 5")
+
+    def test_a_repeated_id(self):
+        self.numbered("a.psd", "1a 1b 2 2 3 4 5 6 7 8 9 10 11")
+        s = self.open()
+        payload, form, now = self.choice(s, "before")
+        self.assertEqual((now["hits"], now["newIds"]), ([], {"0": "T.,2b"}))
+        s.save(payload, form)
+        self.assertEqual(self.ids_in("a.psd"), "1a 1b 2a 2b 3 4 5 6 7 8 9 10 11")
+
+    def test_only_the_ids_change(self):
+        odd = "( (IP   (N a)\n(N b))\n (ID T.,%d))"  # not as Annotald would write it
+        self.put("a.psd", "\n\n".join([odd % 1, "( (IP (N c)))", odd % 2, odd % 3]) + "\n")
+        s = self.open()
+        payload, form, _ = self.choice(s, "file")
+        s.save(payload, form)
+        self.assertEqual(self.text("a.psd").split("\n\n")[2:], [odd % 3, odd % 4 + "\n"])
+
+    def test_a_choice_on_another_page_holds(self):
+        self.numbered("a.psd", "1 2 ? 3 ? 4")
+        s = self.open()
+        payload, form, now = self.choice(s, "file", None)
+        # a number is free for the other tree now
+        self.assertEqual([h["fix"]["id"] for h in now["hits"]], ["T.,5"])
+        s.stage(payload, form)
+        self.assertTrue(s.staged)
+        self.assertEqual(s.page_data(0)["newids"], [{"kind": "file", "like": None}, None])
+
+    def test_ids_in_another_file(self):
+        self.numbered("a.psd", "1 2 ? 3")
+        self.numbered("b.psd", "4 5 6")
+        hit = self.open().page_data(0)["found"]["hits"][0]
+        self.assertNotIn("fix", hit)
+        self.assertIn("b.psd", hit["note"])
+
+    def test_bad_choices(self):
+        self.numbered("a.psd", "1 2 ? 3")
+        s = self.open()
+        for bad in ('[1]', '[{"kind": "x"}]', "[]", "{", '[{"kind": "file", "like": 3}]'):
+            payload, form = self.page(s)
+            form["newids"] = [bad]
+            if bad != "[]":
+                self.assertIn("error", s.check_trees(payload, form), bad)
 
     def test_bare_file_with_ids_inside(self):
         bare = "(IP-MAT (NP (N a) %s)\n\t(VB b)\n\t(ID T,.%d))\n\n"

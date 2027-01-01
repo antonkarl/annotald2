@@ -222,16 +222,8 @@ def suggest(have: list[str | None], wants: list[bool], at: int, how: Scheme) -> 
     if before is not None:
         like, number = before, value(before) + steps(before, at)
         m = _number(have[before], how.which)
-        letter = have[before][m.end():]
-        if not _LETTER.fullmatch(letter):
-            letter = ""
         if after is not None and number >= value(after) >= value(before):
-            # after 72b comes 72c, if 73 is taken
-            new = have[before][:-1] + chr(ord(letter) + 1) if letter and letter < "z" else None
-            return (new, True) if new and new not in have else (None, False)
-        if letter:
-            new = have[before][:m.start()] + str(number)
-            return (new, True) if new not in have else (None, False)
+            return None, False
         other = after if after is not None else near(range(before - 1, -1, -1))
     elif after is not None:
         like, number = after, value(after) - steps(at, after)
@@ -241,11 +233,194 @@ def suggest(have: list[str | None], wants: list[bool], at: int, how: Scheme) -> 
     else:
         return None, False
     m = _number(have[like], how.which)
-    first, last = _around(have[like], how.which)
-    new = f"{first}{number:0{len(m.group()) if m.group()[0] == '0' else 1}d}{last}"
+    around = lambda i: _without_letter(_around(have[i], how.which))
+    new = _with_number(have[like], m, number, around(like)[1])
     if new in have:
         return None, False
-    return new, other is not None and _around(have[other], how.which) != (first, last)
+    return new, other is not None and around(other) != around(like)
+
+
+def _without_letter(around: tuple[str, str]) -> tuple[str, str]:
+    return (around[0], "") if _LETTER.fullmatch(around[1]) else around
+
+
+def _with_number(like: str, m: re.Match, number: int, last: str | None = None) -> str:
+    width = len(m.group()) if m.group()[0] == "0" else 1
+    return f"{like[:m.start()]}{number:0{width}d}{like[m.end():] if last is None else last}"
+
+
+def short(text: str, how: Scheme) -> str:
+    """The number of an ID, with its letter: 72b."""
+    m = _number(text, how.which)
+    return text if m is None else m.group() + (text[m.end():] if _LETTER.fullmatch(text[m.end():]) else "")
+
+
+def around(text: str, how: Scheme) -> tuple[str, str] | None:
+    """What is before and after the number (not its letter)."""
+    return _without_letter(_around(text, how.which)) if _number(text, how.which) else None
+
+
+# --------------------------------------------------------------------------
+# new IDs for more than one tree of such a file
+
+@dataclass(frozen=True)
+class Choice:
+    """What a tree without an ID of its own gets: "before", "after": a letter,
+    as a part of the same sentence as the tree before or after it (72 and this
+    become 72a and 72b); "file": a number, and the whole file is numbered
+    through. `like`: for "file", an ID with what goes around the number."""
+    kind: str
+    like: str | None = None
+
+
+def uses_letters(have: list[str | None]) -> bool:
+    """Is there a sentence of several trees in it, 72a and 72b?"""
+    known = [x for x in have if x]
+    return any(x[-1:] == "a" and y[-1:] == "b" and x[:-1] == y[:-1] and x[-2:-1].isdigit()
+               for x, y in zip(known, known[1:]))
+
+
+@dataclass
+class _Place:
+    """A tree whose ID has the number."""
+    tree: int
+    number: int
+    first: str
+    last: str
+
+    def same_sentence(self, other: "_Place") -> bool:
+        """For two that follow each other."""
+        letters = [bool(_LETTER.fullmatch(x.last)) for x in (self, other)]
+        return (self.number == other.number and self.first == other.first and any(letters)
+                and all(letter or not x.last for letter, x in zip(letters, (self, other))))
+
+
+def _places(have: list[str | None], which: int) -> list[_Place]:
+    return [_Place(i, int(m.group()), x[:m.start()], x[m.end():])
+            for i, x in enumerate(have) if x and (m := _number(x, which))]
+
+
+def _sentences(places: list[_Place]) -> list[list[_Place]]:
+    out: list[list[_Place]] = []
+    for p in places:
+        if out and out[-1][-1].same_sentence(p):
+            out[-1].append(p)
+        else:
+            out.append([p])
+    return out
+
+
+def _same_sentence(have: list[str | None], wants: list[bool], at: int, how: Scheme, kind: str) -> dict[int, str]:
+    """{tree: new ID} if the tree `at` is a part of the sentence before or
+    after it; {} if that cannot be."""
+    groups = _sentences(_places(have, how.which))
+    inside = next((g for g in groups if g[0].tree < at < g[-1].tree), None)
+    if inside:
+        group = inside if kind == "before" else None
+    elif kind == "before":
+        group = next((g for g in reversed(groups) if g[-1].tree < at), None)
+    else:
+        group = next((g for g in groups if g[0].tree > at), None)
+    if not group:
+        return {}
+    near = max((p.tree for p in group if p.tree < at), default=group[0].tree)
+    if any(wants[i] and not have[i] for i in range(min(near, at) + 1, max(near, at))):
+        return {}  # another tree without an ID is between them
+    letters = [p.last for p in group]
+    alphabet = "abcdefghijklmnopqrstuvwxyz"
+    stem = lambda p: _with_number(have[p.tree], _number(have[p.tree], how.which), p.number, "")
+    if letters == [""] or letters == list(alphabet[:len(letters)]):
+        if len(group) == len(alphabet):
+            return {}
+        trees = sorted([*(p.tree for p in group), at])
+        stems = {p.tree: stem(p) for p in group}
+        new = {i: stems.get(i, stem(group[0])) + letter for i, letter in zip(trees, alphabet)}
+    elif kind == "after" and re.fullmatch("[b-z]", letters[0]):  # 72b, whose 72a is this tree
+        new = {at: stem(group[0]) + chr(ord(letters[0]) - 1)}
+    elif kind == "before" and all(x == "" or _LETTER.fullmatch(x) for x in letters):
+        # 34a 34b 34b, or 31 31b: the others stay as they are
+        last = next(p.last for p in group if p.tree == near)
+        then = next((p.last for p in group if p.tree > at), "{")  # comes after z
+        free = [x for x in alphabet if last < x < then and x not in letters]
+        new = {at: stem(group[0]) + free[0]} if free else {}
+    else:
+        return {}
+    rest = {x for i, x in enumerate(have) if x and i not in new}
+    return {} if rest & set(new.values()) else {i: x for i, x in new.items() if x != have[i]}
+
+
+def _whole_file(have: list[str | None], wants: list[bool], how: Scheme, given: dict[int, str | None]) -> list[str | None] | None:
+    """Every number new, one up from sentence to sentence, from the file's
+    own first number. `given`: trees that get an ID now, and what is around the
+    number in it. A number is left free for the others without one. Where the numbers of the file
+    start again (at another text in it), they still do."""
+    groups = _sentences(_places(have, how.which))
+    if not groups:
+        return None
+    inside = {i for g in groups for i in range(g[0].tree + 1, g[-1].tree)}
+    if inside & set(given):
+        return None
+    of_tree = {p.tree: (g, k) for k, g in enumerate(groups) for p in g}
+
+    def starts_again(k: int) -> bool:
+        if not 0 < k < len(groups) - 1:
+            return False
+        before, this, after = groups[k - 1][-1], groups[k][0], groups[k + 1][0]
+        return this.number < before.number and after.number == this.number + 1 and this.first != before.first
+
+    # the place of each in the count
+    slot, count, slots = {}, -1, {}
+    for i in range(len(have)):
+        if i in of_tree:
+            g, _ = of_tree[i]
+            if g[0].tree == i or how.by_tree:
+                count += 1
+                slot[id(g)] = count
+            slots[i] = slot[id(g)]
+        elif how.by_tree or i in given or (wants[i] and not have[i] and i not in inside):
+            count += 1
+            slots[i] = count
+    first = groups[0][0]
+    base = max(first.number - slots[first.tree], min(first.number, 1))
+    out = list(have)
+    like = None
+    for i in range(len(have)):
+        if i in of_tree:
+            g, k = of_tree[i]
+            if g[0].tree == i and starts_again(k):
+                base = g[0].number - slots[i]
+            out[i] = _with_number(have[i], _number(have[i], how.which), base + slots[i])
+            like = have[i]
+        elif i in given:
+            x = given[i] or like or have[first.tree]
+            m = _number(x, how.which)
+            if not m:
+                return None
+            last = x[m.end():]
+            out[i] = _with_number(x, m, base + slots[i], "" if _LETTER.fullmatch(last) else last)
+    twice = lambda xs: len([x for x in xs if x]) - len({x for x in xs if x})
+    return out if twice(out) <= twice(have) else None
+
+
+def choose(have: list[str | None], wants: list[bool], how: Scheme,
+           choices: dict[int, Choice]) -> tuple[list[str | None], set[int]]:
+    """The ID of every tree with these choices made, and which of them could
+    be. `have`: the IDs as they are; those of the trees that choose do not count."""
+    out = [None if i in choices else x for i, x in enumerate(have)]
+    wants = [x or i in choices for i, x in enumerate(wants)]
+    made = set()
+    for at in sorted(choices):
+        if choices[at].kind != "file" and (new := _same_sentence(out, wants, at, how, choices[at].kind)):
+            for i, x in new.items():
+                out[i] = x
+            made.add(at)
+    given = {i: c.like for i, c in choices.items() if c.kind == "file"}
+    if given and (new := _whole_file(out, wants, how, given)):
+        out = new
+        made |= set(given)
+    for i in set(choices) - made:
+        out[i] = have[i]
+    return out, made
 
 
 def pages(trees: list[Tree]) -> list[str]:

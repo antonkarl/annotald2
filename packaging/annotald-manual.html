@@ -510,8 +510,10 @@ each edit, and nothing is written before you save.</p>
   removing the index or linking to another node, which you then click; <kbd>Esc</kbd> gives up. For lemmas, it opens a
   box with the word and its lemma. The letters of a word cannot be changed.</li>
   <li>If Annotald numbers the file's IDs, the new ID is the one that saving gives. Otherwise it goes on from the tree
-  before, and you can correct it first if the IDs around it differ in more than the number. If no number is free, there
-  is no button, and the panel says so.</li>
+  before, and you can correct it first if the IDs around it differ in more than the number. If no number is free,
+  <strong>Fix…</strong> offers to reid the whole file: it says how many IDs change, and only their numbers do. In corpora
+  where a sentence of two trees has <code>72a</code> and <code>72b</code>, it also offers to make the tree a part of the sentence before or after it.
+  New IDs are written when you save.</li>
   <li>Indentation, warnings, and a file where no tree has an ID are only listed.</li>
 </ul>
 <p><strong>The list</strong></p>
