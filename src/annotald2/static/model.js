@@ -277,8 +277,11 @@ const Model = (() => {
         return max;
     }
 
+    const SEVERAL_INDEXES = /^\*[^-]*-(\d+(?:-\d+)+)$/;
+
     // What to mark in the tree t when it is drawn, found in one walk:
-    // malformed: the malformed indexes ("001"), as written;
+    // malformed: the malformed indexes ("001"), as written, and "2-3" for a
+    // trace with two, *T*-2-3 (what it is linked to is not lone);
     // lone: the nodes with an index that is nowhere else in the tree, and
     // where they have it: a Map from node to { label, text }. Besides 1, 2, 3
     // and 0, 00, 000, IPCHG's letters o, oo, ooo count here (IP-MAT-o with
@@ -303,6 +306,11 @@ const Model = (() => {
             if (isLeaf(k) && k.text[0] === "*") {
                 const m = TEXT_INDEX.exec(k.text);
                 if (m) note(m[2], k, "text");
+                const several = SEVERAL_INDEXES.exec(k.text);
+                if (several) {
+                    malformed.push(several[1]);
+                    several[1].split("-").forEach((i) => seen.set(i, null));
+                }
             }
         });
         const lone = new Map();

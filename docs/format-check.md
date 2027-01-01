@@ -2,12 +2,35 @@
 
 `--format-check` looks for problems with how files are written, not with the
 analysis: brackets, IDs, indexes, punctuation, layout. It works on any number
-of files and folders, changes nothing, and needs no Treebank Studio. For now it
-lists the problems in the terminal:
+of files and folders and needs no Treebank Studio:
 
 ```bash
-annotald2 --format-check --list texts/
+annotald2 --format-check texts/          # edit the trees with problems
+annotald2 --format-check --list texts/   # only list the problems in the terminal
 ```
+
+## Editing the trees with problems
+
+Without `--list`, the trees with problems open in the browser, from all the
+files, as with [`--query`](checks-and-queries.md). Each problem has a pale flag
+with its kind. The panel on the left lists them, and `n` (or the button "Next
+problem") goes to the next one, also on the next page. Correct them with the
+ordinary keys: the flags are updated after each edit. Saving writes each tree
+back into its own file, and nothing is written before that.
+
+- **A file with a bracket error** cannot be opened. The terminal and the panel
+  name it, with the line and what is wrong: correct it in a text editor and start
+  again. The other files are opened.
+- **Trees without an ID**, or with a repeated one: if the file's IDs are numbered
+  by Annotald, they are put right when an edit to that file is saved. IDs of
+  another kind are kept as they are.
+- **A missing outer bracket** is written when an edit to that tree is saved. In a
+  file where most trees are without it, it is not flagged.
+- **Only listed, not opened:** indentation, warnings, and a file where no tree
+  has an ID.
+- The corpus's own checks do not run here.
+
+## The list
 
 Each line has the file and the line in it, the tree's ID and what is wrong.
 The counts of each kind come last. With more than 200 problems, only the first
@@ -15,7 +38,7 @@ The counts of each kind come last. With more than 200 problems, only the first
 
 | option | what it does |
 |---|---|
-| `--list` | list the problems, at most 10 of a kind if there are many |
+| `--list` | only list the problems, at most 10 of a kind if there are many |
 | `--all` | list every problem |
 | `-o FILE`, `--output FILE` | write every problem to `FILE`, and show only the counts |
 | `--only KINDS` | only these kinds, such as `--only low-punctuation,no-id` |
@@ -27,7 +50,7 @@ Everything is listed, too, when the output goes to another program
 between the columns (file, line, tree, id, kind, description), which Excel
 opens. It may replace an earlier list, but no other file.
 
-The exit status is 1 if there are problems, and 0 if there are none or only
+The exit status of a list is 1 if there are problems, and 0 if there are none or only
 warnings.
 
 ## The kinds of problems

@@ -1,0 +1,161 @@
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from annotald2 import cli, formatcheck
+from annotald2.formatsession import FormatSession
+from annotald2.psd import canon
+
+GOOD = "( (IP-MAT (NP-SBJ (D the) (N cat))\n\t  (VBD sat)\n\t  (. .))\n  (ID T,.%d))\n\n"
+LOW = "( (IP-MAT (NP-SBJ (D the) (N cat) (, ,))\n\t  (VBD sat))\n  (ID T,.%d))\n\n"
+
+
+class SessionTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+
+    def put(self, name, text):
+        (self.dir / name).write_text(text, encoding="utf-8")
+
+    def text(self, name):
+        return (self.dir / name).read_text(encoding="utf-8")
+
+    def open(self, only=None, **kw):
+        files = sorted(self.dir.glob("*.psd"))
+        report = formatcheck.check_files(files, only=only, **kw)
+        return FormatSession("x", report, None, set(), only, **kw)
+
+    def page(self, s, edit=lambda text: text):
+        """(payload, form) as the browser sends them."""
+        trees = [canon(t) for g in s.groups for t in g.pending]
+        groups = [i for i, g in enumerate(s.groups) for _ in g.pending]
+        return edit("\n\n".join(trees)), {"page": ["0"], "groups": [json.dumps(groups)]}
+
+    def kinds(self, result):
+        return [(h["tree"], h["check"]) for h in result["hits"]]
+
+    def test_only_the_trees_with_problems(self):
+        self.put("a.psd", GOOD % 1 + LOW % 2 + GOOD % 3)
+        self.put("b.psd", GOOD % 1)
+        s = self.open()
+        self.assertEqual([(g.doc.path.name, g.first_position) for g in s.groups], [("a.psd", 2)])
+        data = s.page_data(0)
+        self.assertEqual(data["mode"], "format")
+        self.assertEqual(data["found"]["hits"], [{"tree": 0, "path": [0, 0, 2], "check": "low-punctuation",
+                                                  "text": ", at the end of NP-SBJ"}])
+        self.assertIn("1 tree with problems in 1 of 2 files", data["summary"])
+
+    def test_the_same_problems_as_the_list(self):
+        self.put("a.psd", LOW % 1 + LOW % 1 + "( (IP (NP-1 (N a)) (NP *T*))\n  (ID T,x))\n\n( (IP (NP ) ( (N b))))\n\n"
+                 "( (IP (N c$)) (ID T,7))\n\n( (IP (N d) (ID T,8)) (ID T,9) (ID T,10))\n\n(IP (N e) (ID T,11))\n\n"
+                 "( (IP (N $f)) (ID T,12))\n")
+        s = self.open()
+        listed = sorted((p.tree, p.kind, p.text) for p in s.report.problems if p.tree)
+        shown = sorted((s.groups[h["tree"]].first_position, h["check"], h["text"])
+                       for h in s.page_data(0)["found"]["hits"])
+        self.assertEqual(shown, listed)
+        self.assertEqual({k for _, k, _ in shown}, {
+            "low-punctuation", "repeated-id", "lone-index", "no-index", "no-id", "empty-node", "no-label",
+            "misplaced-id", "no-wrapper"})
+        self.assertEqual(self.kinds(s.check_trees(*self.page(s))), [(h["tree"], h["check"])
+                                                                   for h in s.page_data(0)["found"]["hits"]])
+
+    def test_an_edit_and_saving(self):
+        other = "( (IP-MAT (NP-SBJ (D the)   (N cat)) (VBD odd))\n(ID T,.1))\n\n"
+        self.put("a.psd", other + LOW % 2)
+        self.put("b.psd", LOW % 1)
+        s = self.open()
+        before = self.text("b.psd")
+        up = lambda text: text.replace("(, ,))", ") (, ,)", 1)
+        self.assertEqual(self.kinds(s.check_trees(*self.page(s))), [(0, "low-punctuation"), (1, "low-punctuation")])
+        self.assertEqual(self.kinds(s.check_trees(*self.page(s, up))), [(1, "low-punctuation")])
+        self.assertEqual(self.text("a.psd"), other + LOW % 2)  # checking keeps nothing
+        self.assertFalse(s.staged)
+        s.save(*self.page(s, up))
+        self.assertTrue(self.text("a.psd").startswith(other))
+        self.assertIn("(N cat))\n\t  (, ,)\n", self.text("a.psd"))
+        self.assertEqual(self.text("b.psd"), before)
+        self.assertEqual(self.kinds(s.page_data(0)["found"]), [(1, "low-punctuation")])
+
+    def test_wrapper(self):
+        bare = "(IP-MAT (NP (N a) (, ,))\n\t(VB b)\n\t(ID T,.%d))\n\n"
+        self.put("a.psd", GOOD % 1 + GOOD % 2 + bare % 3)
+        s = self.open()
+        hits = s.page_data(0)["found"]["hits"]
+        self.assertEqual([(h["check"], h["path"]) for h in hits], [("no-wrapper", [0]), ("low-punctuation", [0, 0, 1])])
+        s.save(*self.page(s, lambda x: x.replace("(, ,))", ") (, ,)")))
+        self.assertIn("( (IP-MAT (NP (N a))", self.text("a.psd"))
+        self.assertNotIn("no-wrapper", [k for _, k in self.kinds(s.page_data(0)["found"])])
+        # where most trees are so, it is the file's way of writing them
+        self.put("a.psd", bare % 1 + bare.replace(" (, ,)", "") % 2)
+        self.assertEqual([g.first_position for g in self.open().groups], [1])
+
+    def test_split_word_in_the_next_tree(self):
+        self.put("a.psd", "( (IP (N zu@) (N c) (N b@))\n  (ID T,1))\n\n( (IP (N @m) (P x@) (D @y))\n  (ID T,2))\n")
+        self.assertEqual(self.kinds(self.open().page_data(0)["found"]), [(0, "lone-split-word")])
+
+    def test_split_tree(self):
+        self.put("a.psd", GOOD % 1 + "( (IP (NP (N a)) (NP-1 (N b)))\n  (ID T,9))\n\n" + GOOD % 3)
+        s = self.open()
+        payload = "( (NP (N a)))\n\n( (IP (NP-1 (N b))) (ID T,9))"
+        form = {"page": ["0"], "groups": ["[0, 0]"]}
+        self.assertEqual(self.kinds(s.check_trees(payload, form)), [(0, "no-id"), (1, "lone-index")])
+
+    def test_broken_file(self):
+        self.put("a.psd", LOW % 1 + "( (IP (N a)\n  (ID T,2))\n")
+        self.put("b.psd", LOW % 1)
+        s = self.open()
+        self.assertEqual([g.doc.path.name for g in s.groups], ["b.psd"])
+        note, = s.page_data(0)["notes"]
+        self.assertRegex(note, r"a\.psd is not opened.*line 5: .*text editor")
+
+    def test_only_and_empty_trees(self):
+        self.put("a.psd", LOW % 1 + "( )\n\n( (IP-1 (N a) (NP ))\n  (ID T,3))\n")
+        s = self.open()
+        self.assertEqual([g.first_position for g in s.groups], [1, 3])
+        s.save(*self.page(s, lambda x: x.replace("(N a)", "(N b)")))
+        self.assertIn("( )", self.text("a.psd"))
+        self.assertIn("(N b)", self.text("a.psd"))
+        s = self.open({"lone-index"})
+        self.assertEqual(self.kinds(s.page_data(0)["found"]), [(0, "lone-index")])
+        self.assertEqual(s.format_checks, ["indexes"])
+
+
+class CommandTest(unittest.TestCase):
+    setUp, put = SessionTest.setUp, SessionTest.put
+
+    def run_it(self, *args):
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", XDG_CONFIG_HOME=str(self.dir / "cfg")), \
+                mock.patch.object(cli, "run_server", side_effect=lambda httpd, _: httpd.server_close()) as server, \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.run(["--format-check", "--no-browser", "-p", "0", *map(str, args), str(self.dir)])
+        return code, server.called, out.getvalue()
+
+    def test_opens(self):
+        self.put("a.psd", LOW % 1)
+        self.put("b.psd", LOW % 1 + "( (IP (N a)\n")
+        code, opened, text = self.run_it()
+        self.assertEqual((code, opened), (0, True))
+        self.assertIn("Warning: b.psd is not opened", text)
+        self.assertIn("Editing the 1 tree with problems", text)
+        self.assertFalse(self.run_it("--list")[1])
+
+    def test_nothing_to_open(self):
+        self.put("a.psd", GOOD % 1)
+        self.assertEqual(self.run_it(), (0, False, "No problems in 1 file (1 tree).\n"))
+        self.put("a.psd", LOW % 1 + "( (IP (N a)\n")
+        code, opened, text = self.run_it()
+        self.assertEqual((code, opened), (1, False))
+        self.assertIn("no trees to open", text)
+        self.assertIn("a.psd:5", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

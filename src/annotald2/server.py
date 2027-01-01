@@ -457,7 +457,7 @@ PAGE = """<!DOCTYPE html>
 </div>
 <label class="toggle" id="lemmatoggle" style="display:none"><input type="checkbox" id="chklemmas" checked> Lemmas</label>
 <div id="querypane" style="display:none">
-<div class="paneltitle">Query results</div>
+<div class="paneltitle" id="querytitle">Query results</div>
 <div id="querysummary"></div>
 <div id="querynotes"></div>
 <input class="menubutton" type="button" value="Next match" id="butnextmatch">
@@ -468,7 +468,7 @@ PAGE = """<!DOCTYPE html>
 <div class="pagebuttons"><input class="menubutton" type="button" value="◀ Previous" id="butprevpage"><input class="menubutton" type="button" value="Next ▶" id="butnextpage"></div>
 </div>
 <div id="checkpane" style="display:none">
-<label class="paneltitle toggle"><input type="checkbox" id="chkchecks" checked> Checks: <span id="problemcount">checking…</span></label>
+<label class="paneltitle toggle"><input type="checkbox" id="chkchecks" checked> <span id="checkstitle">Checks:</span> <span id="problemcount">checking…</span></label>
 <div id="checkbody">
 <div id="problembuttons"><input class="menubutton" type="button" value="Current" id="butcurproblem" title="Back to the problem being reviewed"><input class="menubutton" type="button" value="Next problem" id="butnextproblem"></div>
 <div id="problemlist"></div>
@@ -617,7 +617,9 @@ def make_handler(doc: Document):
                 return self._send(200, json.dumps(result, ensure_ascii=False).encode("utf-8"),
                                   "application/json; charset=utf-8")
             if path == "/check":
-                if doc.checker is None or doc.checker.status:
+                if hasattr(doc, "check_trees"):  # --format-check
+                    result = doc.check_trees(payload, form)
+                elif doc.checker is None or doc.checker.status:
                     result = {"disabled": doc.checker.status if doc.checker else "no checks"}
                 else:
                     result = doc.checker.run(payload)

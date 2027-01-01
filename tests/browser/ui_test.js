@@ -376,6 +376,9 @@
                 ok(low.join() === c.low.join() && lone.join() === c.lone.join(), c.name + ": " + low + " | " + lone);
             });
         }
+        withTree("( (IP (NP-2 (D a)) (NP-3 (D b)) (NP *T*-2-3)))", (t) => {
+            ok(/malformed index 2-3/.test(A2.elOfToken.get(t).textContent), "a trace with two indexes is said to be malformed");
+        });
         withTree("( (IP (VB b) (NP (N a) (. *T*-3))))", (t) => {
             const f = [...A2.elOfToken.get(t).querySelectorAll(".formatnote")];
             ok(f.length === 1 && f[0].textContent === "lone-index, low-punctuation" && f[0].title.split("\n").length === 2, "one flag for both");

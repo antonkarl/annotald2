@@ -23,7 +23,10 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
   Studio's `check-server`
 - `src/annotald2/formatcheck.py`: `--format-check`. Its rules for indexes and
   punctuation are also in `model.js`; `tests/fixtures/format_cases.json` tests both
-- `src/annotald2/query.py`: editing the trees a query finds, across files
+- `src/annotald2/formatsession.py`: editing the trees with format problems
+- `src/annotald2/query.py`: editing the trees a query finds
+- `src/annotald2/results.py`: what those two share: trees from several files,
+  their pages, and saving each into its own file
 - `src/annotald2/textfile.py`: how query mode reads files: as text, with only
   the trees found as objects. A file that is in any way unusual is read in
   full, and a file that is saved always is, so `psd.py` alone decides what is
@@ -49,7 +52,7 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests
-python3 tests/browser/run.py      # also run_query.py, run_paging.py, run_toggles.py, run_tips.py, run_settings.py, run_lemmas.py
+python3 tests/browser/run.py      # also run_query.py, run_format.py, run_paging.py, run_toggles.py, run_tips.py, run_settings.py, run_lemmas.py
 ```
 
 The browser tests need Chrome, Chromium or Edge. They drive the editor with

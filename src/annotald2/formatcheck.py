@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import collections
 import csv
+import itertools
 import re
 import sys
 import unicodedata
@@ -205,20 +206,28 @@ def index_problems(t: Tree):
             yield found[0][0], "lone-index", f"nothing else has the index {index} of {found[0][1]}"
 
 
-def split_word_problems(trees: list[tuple[int, Tree]], mark: str):
+def _split_parts(trees: list[tuple[int, Tree]], mark: str) -> list[tuple[int, Tree, bool, bool]]:
+    """The words: (tree number, leaf, is it a first part as mál$, is it a
+    second part as $inu)."""
+    ends = re.compile(re.escape(mark) + r"(?:[-=^].*)?$")  # zu@, zu@-zu, zu@=zu, and u@^and with a gloss
+    return [(num, n, mark in n.text and len(n.text) > 1 and bool(ends.search(n.text)),
+             len(n.text) > 1 and n.text.startswith(mark))
+            for num, t in trees for n in walk(t) if n.is_leaf and n.label not in ("ID", "LB")
+            and not n.label.startswith("CODE") and not _is_empty(n) and not n.text.startswith("{")]
+
+
+def split_word_problems(trees: list[tuple[int, Tree]], mark: str, around: tuple[bool, bool] = (False, False)):
     """{tree number: [(leaf, description)]} for the words marked as a part of
     a split word, mál$ or $inu, that have no other part next to them, also not
-    in the next tree (a dash written together with a word may end a tree)."""
-    words = [(num, n) for num, t in trees for n in walk(t) if n.is_leaf and n.label not in ("ID", "LB")
-             and not n.label.startswith("CODE") and not _is_empty(n) and not n.text.startswith("{")]
-    ends = re.compile(re.escape(mark) + r"(?:[-=^].*)?$")  # zu@, zu@-zu, zu@=zu, and u@^and with a gloss
-    opens = [mark in w.text and len(w.text) > 1 and bool(ends.search(w.text)) for _, w in words]
-    closes = [len(w.text) > 1 and w.text.startswith(mark) for _, w in words]
+    in the next tree (a dash written together with a word may end a tree).
+    `around`: is the word before these trees a first part, the one after them
+    a second part?"""
+    words = _split_parts(trees, mark)
     out = collections.defaultdict(list)
-    for i, (num, w) in enumerate(words):
-        if closes[i] and not (i and opens[i - 1]):
+    for i, (num, w, first, second) in enumerate(words):
+        if second and not (words[i - 1][2] if i else around[0]):
             out[num].append((w, f"{w.text}: the word before it does not end in {mark}"))
-        elif opens[i] and not (i + 1 < len(words) and closes[i + 1]):
+        elif first and not (words[i + 1][3] if i + 1 < len(words) else around[1]):
             out[num].append((w, f"{w.text}: the word after it does not start with {mark}"))
     return out
 
@@ -236,21 +245,23 @@ def even_halves(text: str, sep: str) -> tuple[str, str] | None:
 NEARLY_ALL = 0.95  # of a file's words with a lemma: one without is a mistake
 
 
-def lemma_problems(trees: list[tuple[int, Tree]], sep: str, escape_dash: bool):
+def nearly_all_lemmas(trees: list[Tree], sep: str) -> bool:
+    """Is a word without a lemma a mistake in these trees?"""
+    words = [n.text for t in trees for n in walk(t) if n.is_leaf and n.text[0] != "{" and is_word_leaf(n)]
+    return sum(sep not in w for w in words) <= len(words) * (1 - NEARLY_ALL)
+
+
+def lemma_problems(trees: list[tuple[int, Tree]], sep: str, escape_dash: bool, every_word: bool):
     """{tree number: [(leaf, kind, description)]} for how words and lemmas are
-    written, word-lemma or word=lemma."""
+    written, word-lemma or word=lemma. `every_word`: each should have one."""
     out = collections.defaultdict(list)
-    without = []
-    words = 0
     for num, t in trees:
         for n in walk(t):
             if not n.is_leaf or n.label == "ID" or n.label.startswith("CODE") or _is_empty(n) or n.text[0] == "{":
                 continue
-            word = is_word_leaf(n)
-            words += word
             if sep not in n.text:
-                if word:
-                    without.append((num, n))
+                if every_word and is_word_leaf(n):
+                    out[num].append((n, "no-lemma", f"({n.label} {n.text})"))
             elif n.text != sep and even_halves(n.text, sep) is None:
                 count = n.text.count(sep)
                 out[num].append((n, "malformed-lemma", f"({n.label} {n.text}) " + (
@@ -258,10 +269,85 @@ def lemma_problems(trees: list[tuple[int, Tree]], sep: str, escape_dash: bool):
                     f"has no {'word before' if n.text.startswith(sep) else 'lemma after'} the {sep}")))
             elif escape_dash and sep == "-" and (n.text == "-" or n.text.count("-") > 1):
                 out[num].append((n, "unescaped-dash", f"({n.label} {n.text})"))
-    if len(without) <= words * (1 - NEARLY_ALL):
-        for num, n in without:
-            out[num].append((n, "no-lemma", f"({n.label} {n.text})"))
     return out
+
+
+@dataclass
+class Facts:
+    """What the check of a tree must know about its file."""
+    labels: set[str]  # of punctuation
+    mark: str  # of split words; "": none
+    sep: str  # between word and lemma; "": none
+    escape_dash: bool
+    with_ids: bool
+    every_word: bool  # nearly all words have lemmas
+    first: dict[str, int]  # ID: the first tree that has it
+    around: dict[int, tuple[bool, bool]]  # tree: see split_word_problems
+
+
+def own_id(t: Tree) -> Tree | None:
+    return next((c for c in t.children if c.is_leaf and c.label == "ID"), None)
+
+
+def facts(trees: list[tuple[int, Tree]], labels: set[str], marker: str | None = None, lemmas: str | None = None,
+          escape_dash: bool = False) -> Facts:
+    """`marker` and `lemmas` (the separator, "" for none) as configured; None: as the trees show."""
+    plain = [t for _, t in trees]
+    mark = marker or split_marker(plain)
+    sep = lemma_separator(plain) if lemmas is None else lemmas
+    first: dict[str, int] = {}
+    for num, t in trees:
+        if leaf := own_id(t):
+            first.setdefault(leaf.text, num)
+    around = {}
+    if mark:
+        words = _split_parts(trees, mark)
+        k = 0
+        for num, _ in trees:
+            before = k > 0 and words[k - 1][2]
+            while k < len(words) and words[k][0] == num:
+                k += 1
+            around[num] = (before, k < len(words) and words[k][3])
+    return Facts(labels, mark, sep, escape_dash, ids.uses_ids(plain),
+                 bool(sep) and nearly_all_lemmas(plain, sep), first, around)
+
+
+def tree_problems(trees: list[tuple[int, Tree]], known: Facts, around: tuple[bool, bool] = (False, False)):
+    """(tree number, node, kind, description) for the problems in some trees
+    of a file that follow each other."""
+    split = split_word_problems(trees, known.mark, around) if known.mark else {}
+    lemma = lemma_problems(trees, known.sep, known.escape_dash, known.every_word) if known.sep else {}
+    numbers = {num for num, _ in trees}
+    here: dict[str, int] = {}  # ID: the first of these trees that has it
+    for num, t in trees:
+        found: list[tuple[Tree, str, str]] = []
+        if t.label:
+            found.append((t, "no-wrapper", f"({t.label} ...)"))
+        own = own_id(t)
+        for n in walk(t):
+            if n is not t and not n.label:
+                found.append((n, "no-label", "a bracket without a label (is a ')' missing before it?)"))
+            if not n.is_leaf and not n.children:
+                found.append((n, "empty-node", f"({n.label} )"))
+            if n.is_leaf and n.label == "ID" and n is not t and n is not own:
+                found.append((n, "misplaced-id", f"(ID {n.text}) " + (
+                    "is a second ID" if any(n is c for c in t.children) else "is inside the tree")))
+        if known.with_ids and not own and _wants_id(t):
+            found.append((t, "no-id", "no ID"))
+        if own:
+            first = here.setdefault(own.text, num)
+            if first == num and known.first.get(own.text, num) not in numbers:
+                first = known.first[own.text]
+            if first != num:
+                found.append((own, "repeated-id", f"tree {first} has the same ID"))
+        found += index_problems(t)
+        for leaf, phrase, side, certain in low_punctuation(t, known.labels):
+            found.append((leaf, "low-punctuation" if certain else "possible-low-punctuation",
+                          f"{leaf.text} at the {side} of {phrase.label or '( )'}"))
+        found += [(w, "lone-split-word", why) for w, why in split.get(num, ())]
+        found += lemma.get(num, ())
+        for n, kind, text in found:
+            yield num, n, kind, text
 
 
 # --------------------------------------------------------------------------
@@ -326,54 +412,25 @@ def _layout_name(trees: list[tuple[int, Tree]], layout: Layout) -> str | None:
 
 def check_text(src: str, path: Path, labels: set[str], marker: str | None = None, lemmas: str | None = None,
                escape_dash: bool = False):
-    """(problems, number of trees, how many of them cannot be read, layout)
-    for the text of a file. `lemmas` is the separator, "" for a corpus
+    """(problems, number of trees, how many of them cannot be read, layout,
+    Facts) for the text of a file. `lemmas` is the separator, "" for a corpus
     without lemmas; None: as the file shows."""
     src = src.replace("\r\n", "\n")
     trees, bad, total = read(src)
     out = [Problem("brackets", path, line, n, "", why) for line, n, why in bad]
-    plain = [t for _, t in trees]
-    with_ids = ids.uses_ids(plain)
-    mark = marker or split_marker(plain)
-    split = split_word_problems(trees, mark) if mark else {}
-    sep = lemma_separator(plain) if lemmas is None else lemmas
-    lemma = lemma_problems(trees, sep, escape_dash) if sep else {}
-    seen: dict[str, int] = {}
-    if not with_ids and any(_wants_id(t) for t in plain):
+    known = facts(trees, labels, marker, lemmas, escape_dash)
+    if not known.with_ids and any(_wants_id(t) for _, t in trees):
         out.append(Problem("no-id", path, 1, 0, "", "no tree in this file has an ID"))
-    for num, t in trees:
-        found: list[tuple[Tree, str, str]] = []
-        if t.label:
-            found.append((t, "no-wrapper", f"({t.label} ...)"))
-        own = [c for c in t.children if c.is_leaf and c.label == "ID"]
-        for n in walk(t):
-            if n is not t and not n.label:
-                found.append((n, "no-label", "a bracket without a label (is a ')' missing before it?)"))
-            if not n.is_leaf and not n.children:
-                found.append((n, "empty-node", f"({n.label} )"))
-            if n.is_leaf and n.label == "ID" and n is not t and (not own or n is not own[0]):
-                found.append((n, "misplaced-id", f"(ID {n.text}) " + (
-                    "is a second ID" if any(n is c for c in own) else "is inside the tree")))
-        tree_id = own[0].text if own else ""
-        if with_ids and not own and _wants_id(t):
-            found.append((t, "no-id", "no ID"))
-        if tree_id:
-            if tree_id in seen:
-                found.append((own[0], "repeated-id", f"tree {seen[tree_id]} has the same ID"))
-            seen.setdefault(tree_id, num)
-        found += index_problems(t)
-        for leaf, phrase, side, certain in low_punctuation(t, labels):
-            found.append((leaf, "low-punctuation" if certain else "possible-low-punctuation",
-                          f"{leaf.text} at the {side} of {phrase.label or '( )'}"))
-        found += [(w, "lone-split-word", why) for w, why in split.get(num, ())]
-        found += lemma.get(num, ())
-        if found:
-            lines = _lines(src, t)
-            out += [Problem(kind, path, lines[id(n)], num, tree_id, text) for n, kind, text in found]
+    by_number = dict(trees)
+    found = itertools.groupby(tree_problems(trees, known), key=lambda x: x[0])
+    for num, problems in found:
+        t = by_number[num]
+        lines, own = _lines(src, t), own_id(t)
+        out += [Problem(kind, path, lines[id(n)], num, own.text if own else "", text) for _, n, kind, text in problems]
     layout = Layout.detect(src)
     if problem := _layout_problem(src, trees, layout):
         out.append(Problem("indentation", path, problem[0], 0, "", problem[1]))
-    return out, total, sum(1 for _, n, _ in bad if n), _layout_name(trees, layout)
+    return out, total, sum(1 for _, n, _ in bad if n), _layout_name(trees, layout), known
 
 
 @dataclass
@@ -383,6 +440,8 @@ class Report:
     trees: int = 0
     broken: int = 0  # trees that cannot be read
     unread: int = 0  # files that cannot be read at all
+    facts: dict[Path, Facts] = field(default_factory=dict)
+    bare: set[Path] = field(default_factory=set)  # files whose trees mostly have no outer bracket
 
     @property
     def found(self) -> bool:
@@ -422,6 +481,15 @@ class Report:
             if len(listed) < len(found):
                 print(f"  ... and {len(found) - len(listed):,} more")
             print()
+        self.show_counts(output)
+        if kinds and cut and not output:
+            print("\nTo see them all: --output problems.tsv writes them to a file, --all lists them here.")
+            if len(kinds) > 1:
+                most = max(kinds, key=lambda k: len(k[1]))[0]
+                print(f"To see one kind: --only {most}")
+
+    def show_counts(self, output: Path | None = None) -> None:
+        kinds = self.by_kind()
         total = f"{self.files:,} file{'s' * (self.files != 1)} ({self.trees:,} tree{'s' * (self.trees != 1)})"
         if not kinds:
             print(f"No problems in {total}.")
@@ -440,11 +508,6 @@ class Report:
             print(f"{self.unread:,} file{'s' * (self.unread != 1)} cannot be read at all.")
         if output:
             print(f"\nAll of them are in {output}")
-        elif cut:
-            print("\nTo see them all: --output problems.tsv writes them to a file, --all lists them here.")
-            if len(kinds) > 1:
-                most = max(kinds, key=lambda k: len(k[1]))[0]
-                print(f"To see one kind: --only {most}")
 
 
 def shown(path: Path) -> str:
@@ -490,13 +553,16 @@ def check_files(files: list[Path], labels: list[str] = (), marker: str | None = 
         if progress:
             print(f"\rChecking file {i:,} of {len(files):,} ", end="", file=sys.stderr, flush=True)
         try:
-            found, trees, broken, layout = check_text(read_text(path), path, set(labels), marker, lemmas,
-                                                       escape_dash)
+            found, trees, broken, layout, known = check_text(read_text(path), path, set(labels), marker, lemmas,
+                                                              escape_dash)
+            report.facts[path] = known
         except (PsdError, OSError) as e:
             why = reason(e) if isinstance(e, OSError) else str(e)
             found, trees, broken, layout = [Problem("brackets", path, 1, 0, "", why)], 0, 0, None
             report.unread += 1
         report.trees += trees
+        if sum(p.kind == "no-wrapper" for p in found) * 2 > trees:
+            report.bare.add(path)
         report.broken += broken
         if layout:
             layouts.setdefault(layout, []).append(path)

@@ -124,14 +124,14 @@ class BracketsTest(unittest.TestCase):
                 + "( (IP-MAT (VB a)))\n  (ID T,.3))\n\n"                            # one too many
                 + "( (IP-MAT (N two words))\n  (ID T,.4))\n\n"
                 + "( (IP-MAT (NP (N a) (, ,))\n\t  (VB b))\n  (ID T,.5))\n")
-        problems, trees, broken, _ = formatcheck.check_text(text, Path("x.psd"), set())
+        problems, trees, broken, *_ = formatcheck.check_text(text, Path("x.psd"), set())
         self.assertEqual([(p.line, p.tree, p.kind) for p in problems],
                          [(6, 2, "brackets"), (11, 3, "brackets"), (13, 4, "brackets"), (16, 5, "low-punctuation")])
         self.assertEqual((trees, broken), (5, 3))
         self.assertIn("line 10", problems[0].text)  # where the next tree starts
 
     def test_text_before_the_trees(self):
-        problems, trees, broken, _ = formatcheck.check_text("//v2\n" + GOOD, Path("x.psd"), set())
+        problems, trees, broken, *_ = formatcheck.check_text("//v2\n" + GOOD, Path("x.psd"), set())
         self.assertEqual([(p.line, p.tree, p.kind) for p in problems], [(1, 0, "brackets")])
         self.assertEqual((trees, broken), (1, 0))
 
@@ -216,7 +216,7 @@ class CommandTest(unittest.TestCase):
         self.assertIn("1 in the expanded layout (Annotald 1.x), such as old.psd", text)
 
     def test_options_together(self):
-        for args, why in (([], "add --list"), (["--list", "--query", "a b c"], "one of them"),
+        for args, why in ((["--list", "--query", "a b c"], "one of them"),
                           (["--all", "--output", "x"], "not both")):
             with self.assertRaisesRegex(InputError, why):
                 self.run_it(*args, self.dir)

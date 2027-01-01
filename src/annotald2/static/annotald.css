@@ -447,7 +447,13 @@ label.toggle:not(.paneltitle) {
     font-weight: 700;
 }
 
-.currentproblem > .flagnote::before { content: "\25B6  "; }
+.currentproblem > .formatnote {
+    background: #f29aa8;
+    font-weight: 700;
+}
+
+.currentproblem > .flagnote::before,
+.currentproblem > .formatnote::before { content: "\25B6  "; }
 
 .problem.current {
     background: #fbe3e3;

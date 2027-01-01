@@ -63,6 +63,8 @@ const A2 = {
     checksOn: false, // the project has checks and Treebank Studio
     checksShown: true, // the user wants to see them (the checkbox)
     flags: new Map(), // node -> [check names], from the last check run
+    flagText: new Map(), // format check: node -> what is wrong with it
+    formatMode: false, // the trees with format problems, flagged by the server (formatsession.py)
     checkInfo: new Map(), // check name -> description
     checkSeq: 0,
     checkTimer: null,
@@ -238,12 +240,12 @@ function renderNode(n, isRoot) {
         el.classList.add("flagged");
         if (n === A2.currentProblem) el.classList.add("currentproblem");
         const f = document.createElement("span");
-        f.className = "flagnote";
+        f.className = A2.formatMode ? "formatnote" : "flagnote";
         f.textContent = flags.join(", ");
-        f.title = flags.map((c) => A2.checkInfo.get(c) || c).join("\n");
+        f.title = A2.flagText.get(n) || flags.map((c) => A2.checkInfo.get(c) || c).join("\n");
         el.appendChild(f);
     }
-    if (lone || low) {
+    if ((lone || low) && !A2.formatMode) {
         // the format checks' own flag, like a check's but paler
         const f = document.createElement("span");
         f.className = "formatnote";
@@ -356,7 +358,7 @@ function renderToken(t) {
         }
     }
     const bad = indices.malformed;
-    if (bad.length) {
+    if (bad.length && !A2.formatMode) {
         // shown, not changed: saving writes them as they are
         const note = document.createElement("div");
         note.className = "tokid idproblem indexproblem";
@@ -367,7 +369,9 @@ function renderToken(t) {
     if (!hasId && wantsId(t)) {
         const id = document.createElement("div");
         id.className = "tokid idpending";
-        id.textContent = idMode(t) === "positional"
+        id.textContent = idMode(t) === "positional" && A2.formatMode
+            ? "no ID: the tree gets one when an edit to this file is saved"
+            : idMode(t) === "positional"
             ? "new tree: gets an ID when saved"
             : "no ID (this file's IDs are kept as they are, not renumbered)";
         el.appendChild(id);
@@ -871,12 +875,17 @@ function toggleLemmata() {
 
 // Live checks on or off (the checkbox in front of "Checks"): off stops
 // running them and takes their marks away; remembered in this browser.
+// The checkbox is remembered apart for the format check.
+function checksKey() {
+    return A2.formatMode ? "formatflags" : "checks";
+}
+
 function setChecksShown(show) {
     A2.checksShown = show;
     const box = document.getElementById("chkchecks");
     if (box) box.checked = show;
     document.getElementById("checkbody").style.display = show ? "" : "none";
-    remember("checks", show);
+    remember(checksKey(), show);
     if (show) {
         runChecks();
     } else {
@@ -1976,7 +1985,6 @@ function scheduleChecks() {
 async function runChecks() {
     if (!A2.checksShown) return;
     const seq = ++A2.checkSeq;
-    const text = A2.tokens.map(Model.toBrackets).join("\n\n");
     const status = document.getElementById("problemcount");
     if (status) status.textContent = "checking…";
     let res;
@@ -1984,7 +1992,7 @@ async function runChecks() {
         const resp = await fetch("check", {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
-            body: new URLSearchParams({ trees: text }),
+            body: pageForm(), // the format check must know which file each tree is from
         });
         res = await resp.json();
     } catch (e) {
@@ -1992,6 +2000,11 @@ async function runChecks() {
         return;
     }
     if (seq !== A2.checkSeq) return; // the trees changed meanwhile
+    showCheckResult(res);
+}
+
+function showCheckResult(res) {
+    const status = document.getElementById("problemcount");
     if (res.disabled || res.error) {
         if (status) status.textContent = "checks off";
         message("Checks off: " + (res.disabled || res.error), "warn");
@@ -2018,22 +2031,26 @@ async function runChecks() {
         }
     }
     const flags = new Map();
+    const texts = new Map();
     for (const h of res.hits || []) {
         let n = A2.tokens[h.tree];
         for (const i of h.path) n = n && n.children[i];
-        if (!n || n.isToken) n = A2.tokens[h.tree] && Model.contentChildren(A2.tokens[h.tree])[0];
+        // a problem of the tree or its ID is shown on its top node
+        if (!n || n.isToken || (Model.isIdNode(n) && n.parent.isToken)) n = A2.tokens[h.tree] && Model.contentChildren(A2.tokens[h.tree])[0];
         if (!n) continue;
         const list = flags.get(n) || [];
         if (!list.includes(h.check)) list.push(h.check);
         flags.set(n, list);
+        if (h.text) texts.set(n, (texts.has(n) ? texts.get(n) + "\n" : "") + h.check + ": " + h.text);
     }
     const touched = new Set();
     for (const n of new Set([...A2.flags.keys(), ...flags.keys()])) {
         const a = (A2.flags.get(n) || []).join();
         const b = (flags.get(n) || []).join();
-        if (a !== b && nodeAlive(n)) touched.add(Model.tokenOf(n));
+        if ((a !== b || A2.flagText.get(n) !== texts.get(n)) && nodeAlive(n)) touched.add(Model.tokenOf(n));
     }
     A2.flags = flags;
+    A2.flagText = texts;
     if (touched.size) refresh([...touched]);
     showProblems();
 }
@@ -2052,6 +2069,7 @@ function showProblems() {
     const k = nodes.indexOf(A2.currentProblem);
     count.textContent = !nodes.length ? "no problems"
         : (k >= 0 ? (k + 1) + " of " : "") + nodes.length + (nodes.length === 1 ? " problem" : " problems");
+    if (A2.formatMode && A2.page.count > 1) count.textContent += " on this page";
     count.classList.toggle("bad", nodes.length > 0);
     list.textContent = "";
     const LIMIT = 500;
@@ -2062,7 +2080,8 @@ function showProblems() {
         const where = tok.group !== undefined
             ? A2.sources[tok.group].file.replace(/\.psd$/, "") + " " + A2.sources[tok.group].tree
             : "tree " + (A2.tokens.indexOf(tok) + 1);
-        item.textContent = where + ": " + A2.flags.get(n).map((c) => A2.checkInfo.get(c) || c).join("; ");
+        item.textContent = where + ": " +
+            (A2.flagText.get(n) || A2.flags.get(n).map((c) => A2.checkInfo.get(c) || c).join("\n")).replace(/\n/g, "; ");
         item.title = n.label;
         item.addEventListener("click", () => {
             setCurrentProblem(n);
@@ -2127,6 +2146,10 @@ function goToNode(n) {
 // what is on screen); without checks, to the next node with a -FLAG.
 function nextValidationError() {
     const nodes = problemNodes();
+    if (A2.formatMode && !nodesAfterCursor(nodes).length && A2.page.count > 1) return nextPageWithProblems();
+    if (A2.formatMode && !nodes.length) {
+        return message(A2.checksShown ? "No format problems left." : "The format problems are hidden: tick the box.");
+    }
     if (nodes.length) {
         const n = nextAfterCursor(nodes);
         setCurrentProblem(n);
@@ -2134,6 +2157,19 @@ function nextValidationError() {
         return;
     }
     nextFlag();
+}
+
+// Format check: the first problem on a later page (after the last page, the first).
+async function nextPageWithProblems() {
+    for (let i = 0; i < A2.page.count; i++) {
+        if (!await goToPage((A2.page.index + 1) % A2.page.count)) return;
+        const nodes = problemNodes();
+        if (nodes.length) {
+            setCurrentProblem(nodes[0]);
+            return goToNode(nodes[0]);
+        }
+    }
+    message("No format problems left.");
 }
 
 // The problem being reviewed: marked in the tree and in the list, counted
@@ -2328,6 +2364,7 @@ async function save() {
     message(result.message, "ok");
     for (const why of notSaved) message("Not saved: " + why, "error");
     updateContexts();
+    if (A2.formatMode) runChecks(); // IDs may have been given, brackets added
     if (notSaved.length) {
         alert(result.message + ".\n\nNOT SAVED:\n\n" + notSaved.join("\n\n"));
     }
@@ -2741,6 +2778,10 @@ function annotaldInit(data) {
 
     // p pushes high, unless the settings use p already
     if (!A2.commands.has(keyId(80, false, false, false))) addCommand({ keycode: 80 }, pushHigh);
+    // and in the format check n goes to the next problem
+    if (data.mode === "format" && !A2.commands.has(keyId(78, false, false, false))) {
+        addCommand({ keycode: 78 }, nextValidationError);
+    }
 
     const pane = document.getElementById("editpane");
     pane.addEventListener("mousedown", onMouseDown);
@@ -2784,7 +2825,8 @@ function annotaldInit(data) {
     } else {
         setLemmas(true, false);
     }
-    A2.checksShown = recall("checks", true);
+    A2.formatMode = data.mode === "format";
+    A2.checksShown = recall(checksKey(), true);
     document.getElementById("chkchecks").checked = A2.checksShown;
     document.getElementById("checkbody").style.display = A2.checksShown ? "" : "none";
     if (!A2.checksShown) document.getElementById("problemcount").textContent = "off";
@@ -2817,8 +2859,13 @@ function annotaldInit(data) {
     } else if (data.checksStatus && data.checksStatus !== "no checks folder") {
         message("Checks off: " + data.checksStatus, "warn");
     }
-    if (data.mode === "query") {
+    if (data.mode === "query" || A2.formatMode) {
         A2.queryMode = true;
+        if (A2.formatMode) {
+            document.getElementById("querytitle").textContent = "Format check";
+            document.getElementById("checkstitle").textContent = "Found:";
+            document.getElementById("butnextmatch").style.display = "none";
+        }
         document.getElementById("querypane").style.display = "";
         document.getElementById("querysummary").textContent = data.summary;
         // what the search says about the query: a pattern that may not mean
@@ -2853,11 +2900,13 @@ function loadPage(data) {
     A2.matchSet.clear();
     A2.contexts = new Map();
     A2.flags = new Map();
+    A2.flagText = new Map();
+    A2.currentProblem = null;
     A2.undoStack = [];
     A2.redoStack = [];
     A2.start = A2.end = null;
     A2.cursor = null;
-    if (data.mode === "query") initQuery(data);
+    if (A2.queryMode) initQuery(data);
     for (const [i, problem] of Object.entries(data.idProblems || {})) {
         A2.idProblems.set(A2.tokens[Number(i)], problem);
     }
@@ -2871,7 +2920,13 @@ function loadPage(data) {
     if (A2.useIds === "kept" && A2.page.index === 0) {
         message("This file's IDs follow another scheme than reid's; they are kept as they are.");
     }
-    if (A2.checksOn) runChecks();
+    if (data.found && A2.checksShown) {
+        clearTimeout(A2.checkTimer);
+        A2.checkSeq++; // the answer for another page is ignored
+        showCheckResult(data.found);
+    } else if (A2.checksOn) {
+        runChecks();
+    }
 }
 
 function showPageBar() {

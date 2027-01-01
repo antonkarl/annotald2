@@ -23,5 +23,6 @@
   {"tree": "( (IP-MAT-foo (D a)))", "low": [], "possible": [], "lone": [], "name": "a dash tag that ends in o"},
   {"tree": "( (IP-001 (D a)))", "low": [], "possible": [], "lone": [], "name": "001 is malformed, not lone"},
   {"tree": "( (IP (NP-2 *T*-1) (WNP-1 0)))", "low": [], "possible": [], "lone": ["NP-2"], "name": "only the one without a partner"},
-  {"tree": "( (IP (NP (NP-POS (NPR king) ($ 's)) (N a)) (VB b)))", "low": [], "possible": [], "lone": [], "name": "the possessive $"}
+  {"tree": "( (IP (NP (NP-POS (NPR king) ($ 's)) (N a)) (VB b)))", "low": [], "possible": [], "lone": [], "name": "the possessive $"},
+  {"tree": "( (IP (NP-2 (D a)) (NP-3 (D b)) (NP *T*-2-3)))", "low": [], "possible": [], "lone": [], "name": "a trace with two indexes"}
 ]

@@ -104,7 +104,7 @@ started.</p>
   <li><strong>Annotald never overwrites</strong> a file that another program changed after Annotald read it.</li>
 </ul>
 
-<p>There are two ways to work (and <code>--format-check</code> lists problems with the format of many files,
+<p>There are two ways to work (and <code>--format-check</code> finds problems with the format of many files,
 <a href="#format-check">section 6.6</a>):</p>
 <ul>
   <li><strong>One file:</strong> <code>annotald2 mytext.psd</code> shows all its trees.</li>
@@ -489,11 +489,25 @@ move to an identical tree elsewhere.</p>
 
 <h3 id="format-check">6.6 Checking the format of many files</h3>
 <p><code>--format-check</code> looks for problems with how files are written, not with the analysis: brackets, IDs,
-indexes, punctuation, layout. It works on any number of files and folders, changes nothing, and needs no Treebank Studio.
-For now it lists the problems in the terminal:</p>
-<pre><code>annotald2 --format-check --list texts/
+indexes, punctuation, layout. It works on any number of files and folders and needs no Treebank Studio. It opens the
+trees with problems, or lists the problems in the terminal:</p>
+<pre><code>annotald2 --format-check texts/
+annotald2 --format-check --list texts/
 annotald2 --format-check --output problems.tsv texts/
 annotald2 --format-check --list --only low-punctuation,no-id texts/*.psd</code></pre>
+<p><strong>Editing.</strong> Without <code>--list</code> or <code>--output</code>, the trees with problems from all the
+files open in the browser, as with <code>--query</code>. Each problem has a pale flag with its kind, and the panel on
+the left lists them. <kbd>n</kbd> goes to the next one. Correct them with the ordinary keys; the flags are updated after
+each edit, and nothing is written before you save.</p>
+<ul>
+  <li>A file with a bracket error cannot be opened. The terminal and the panel name it, with the line and what is
+  wrong: correct it in a text editor and start again. The other files are opened.</li>
+  <li>Trees without an ID, or with a repeated one, are put right when an edit to their file is saved, if Annotald
+  numbers the file's IDs. IDs of another kind are kept as they are.</li>
+  <li>A missing outer bracket is written when an edit to that tree is saved.</li>
+  <li>Indentation, warnings, and a file where no tree has an ID are only listed.</li>
+</ul>
+<p><strong>The list</strong></p>
 <ul>
   <li>Each line has the file and the line in it, the tree's ID and what is wrong. The counts of each kind come last.</li>
   <li>With more than 200 problems, only the first 10 of each kind are shown. <code>--all</code> shows every one.</li>
@@ -504,7 +518,7 @@ annotald2 --format-check --list --only low-punctuation,no-id texts/*.psd</code><
   passes, <code>mynda--mynd</code> does not. <code>--escape-dash</code> is stricter, for corpora that write a hyphen in a
   word as <code>&lt;dash/&gt;</code> (<code>Ytri&lt;dash/&gt;Tungu-ytri&lt;dash/&gt;tunga</code>): it reports every hyphen
   but the one before the lemma, also <code>-</code> and <code>---</code> for a dash.</li>
-  <li>The exit status is 1 if there are problems, and 0 if there are none or only warnings.</li>
+  <li>The exit status of a list is 1 if there are problems, and 0 if there are none or only warnings.</li>
   <li>Indexes and punctuation follow the rules of the red marks (<a href="#leaves">4.5</a>, <a href="#move">4.2</a>),
   also where <code>format_checks</code> turns those off. If the corpus's punctuation labels have letters, such as
   <code>PON</code>, name its <code>manifest</code> (<a href="#manifest">9.2</a>).</li>
@@ -960,7 +974,7 @@ but look through them first: they name your files and may quote your trees.</p>
 
 <pre><code>annotald2 [options] FILE
 annotald2 --query QUERY [options] FILE-OR-FOLDER ...
-annotald2 --format-check --list [options] FILE-OR-FOLDER ...</code></pre>
+annotald2 --format-check [options] FILE-OR-FOLDER ...</code></pre>
 <p>Options given here win over the config files (<a href="#where">section 10.1</a>). Without <code>--tbs</code>, Annotald
 runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else <code>tbs</code>.</p>
 <!-- options:begin -->
@@ -980,8 +994,8 @@ runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else 
 <tr><td><code>--lemma-separator SEP</code></td><td>how lemmas are written: &#x27;=&#x27; for word=lemma, &#x27;-&#x27; for word-lemma, &#x27;&#x27; for none (default: as the manifest says, or as found in the file)</td></tr>
 <tr><td><code>--split-word-marker MARK</code></td><td>what marks the parts of a word you split: &#x27;@&#x27; (zu@ @m) or &#x27;$&#x27; (default: as in the file, or &#x27;@&#x27;)</td></tr>
 <tr><td><code>--recursive</code></td><td>with --query or --format-check: search every subfolder of a folder, however deep (by default not below a folder with trees)</td></tr>
-<tr><td><code>--format-check</code></td><td>check the format of files and folders, not the analysis: brackets, IDs, indexes, low punctuation, indentation (with --list)</td></tr>
-<tr><td><code>--list</code></td><td>with --format-check: list the problems in the terminal, at most 10 of a kind if there are many, and count them</td></tr>
+<tr><td><code>--format-check</code></td><td>check the format of files and folders, not the analysis (brackets, IDs, indexes, low punctuation, lemmas), and edit the trees with problems</td></tr>
+<tr><td><code>--list</code></td><td>with --format-check: only list the problems in the terminal, at most 10 of a kind if there are many, and count them</td></tr>
 <tr><td><code>--all</code></td><td>with --format-check: list every problem</td></tr>
 <tr><td><code>-o, --output FILE</code></td><td>with --format-check: write every problem to FILE, a table with tabs between the columns; only the counts are shown</td></tr>
 <tr><td><code>--only KINDS</code></td><td>with --format-check: only these kinds of problems, such as low-punctuation,no-id</td></tr>

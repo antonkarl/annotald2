@@ -23,6 +23,7 @@ from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manife
 from .config import DEFAULT_FORMAT_CHECKS, FORMAT_CHECKS
 from .errors import InputError, read_input, reason, similar
 from .files import expand
+from .formatsession import FormatSession
 from .query import QueryError, QuerySession, has_trees, own_files, psd_files, word_format
 from .save import save, settings_folder
 from .server import Document, serve, settings_js
@@ -295,8 +296,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--lemma-separator", metavar="SEP", help="how lemmas are written: '=' for word=lemma, '-' for word-lemma, '' for none (default: as the manifest says, or as found in the file)")
     ap.add_argument("--split-word-marker", metavar="MARK", help="what marks the parts of a word you split: '@' (zu@ @m) or '$' (default: as in the file, or '@')")
     ap.add_argument("--recursive", action="store_true", help="with --query or --format-check: search every subfolder of a folder, however deep (by default not below a folder with trees)")
-    ap.add_argument("--format-check", action="store_true", help="check the format of files and folders, not the analysis: brackets, IDs, indexes, low punctuation, indentation (with --list)")
-    ap.add_argument("--list", action="store_true", help="with --format-check: list the problems in the terminal, at most 10 of a kind if there are many, and count them")
+    ap.add_argument("--format-check", action="store_true", help="check the format of files and folders, not the analysis (brackets, IDs, indexes, low punctuation, lemmas), and edit the trees with problems")
+    ap.add_argument("--list", action="store_true", help="with --format-check: only list the problems in the terminal, at most 10 of a kind if there are many, and count them")
     ap.add_argument("--all", action="store_true", help="with --format-check: list every problem")
     ap.add_argument("-o", "--output", metavar="FILE", help="with --format-check: write every problem to FILE, a table with tabs between the columns; only the counts are shown")
     ap.add_argument("--only", action="append", metavar="KINDS", help="with --format-check: only these kinds of problems, such as low-punctuation,no-id")
@@ -312,11 +313,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def format_check(args) -> int:
-    """annotald2 --format-check: no browser, and no Treebank Studio."""
+    """annotald2 --format-check: list the problems, or open the trees that
+    have them. No Treebank Studio, and not the corpus's own checks."""
     if args.query:
         raise InputError("--format-check and --query are different ways to start: give one of them")
-    if not (args.list or args.all or args.output):
-        raise InputError("--format-check can only list the problems for now: add --list")
     if args.output and args.all:
         raise InputError("give --all (every problem here) or --output (every problem in a file), not both")
     only = formatcheck.kinds_option(args.only)
@@ -340,9 +340,30 @@ def format_check(args) -> int:
     lemmas = lemma_option(args.lemma_separator if args.lemma_separator is not None else cfg.get("lemma_separator"),
                           manifest or cfg.get("manifest"))
     escape_dash = args.escape_dash or bool(only and "unescaped-dash" in only)
+    listing = bool(args.list or args.all or args.output)
+    if not listing:  # before the files are read, which may take a while
+        settings = settings_files(first, args.settings or cfg.get("settings"))
     report = formatcheck.check_files(files, labels, marker, only, lemmas, escape_dash)
     if output:
         report.write(output)
+    if not listing:
+        name = paths[0].name if len(paths) == 1 else f"{len(files)} files"
+        doc = FormatSession(name, report, settings, set(labels), only, escape_dash, renumber=not args.no_renumber,
+                            lemma_given=lemmas, show_lemmas=bool(args.lemmas or cfg.get("lemmas")), marker_given=marker)
+        if doc.groups:
+            report.show_counts()
+            for text in doc.warnings():
+                print(f"Warning: {text}")
+            n = len(doc.groups)
+            print(f"\nEditing the {n:,} tree{'s' * (n != 1)} with problems (--list lists the problems instead)")
+            doc.punctuation = labels
+            if args.inject_js:
+                doc.inject_js = Path(args.inject_js).read_text(encoding="utf-8")
+            print(f"Settings: {', '.join(map(str, settings)) or 'built-in defaults'}")
+            run_server(serve(doc, "127.0.0.1", args.port), args.no_browser)
+            return 0
+        if report.problems:
+            print("There are no trees to open for these problems:\n")
     try:
         # cut short only where a person would have to scroll through it
         report.show(full=args.all or not sys.stdout.isatty(), output=output)
@@ -350,6 +371,32 @@ def format_check(args) -> int:
     except BrokenPipeError:  # annotald2 ... | head
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return 1 if report.found else 0
+
+
+def settings_files(first: Path, given) -> list[Path]:
+    """The settings files, which must be there and readable."""
+    settings = find_settings(first, given)
+    for f in settings:
+        if not f.is_file():
+            raise InputError(f"no such settings file: {f}{similar(f, ('.js',))}")
+    settings = [f.resolve() for f in settings]
+    settings_js(settings)
+    return settings
+
+
+def run_server(httpd, no_browser: bool) -> None:
+    """Until Ctrl-C."""
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    print(f"Open {url}  —  press Ctrl-C to stop", flush=True)
+    if not no_browser:
+        # once the server below is running (and, under WSL, reachable)
+        threading.Thread(target=open_browser, args=(url,), daemon=True).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        httpd.server_close()
 
 
 def run(argv: list[str] | None = None) -> int:
@@ -386,12 +433,7 @@ def run(argv: list[str] | None = None) -> int:
             setattr(args, key, cfg[key])
         else:
             origin.pop(key, None)
-    settings = find_settings(first, args.settings)
-    for f in settings:
-        if not f.is_file():
-            raise InputError(f"no such settings file: {f}{similar(f, ('.js',))}")
-    settings = [f.resolve() for f in settings]
-    settings_js(settings)  # can they be read?
+    settings = settings_files(first, args.settings)
     # what the command line names must be there; what a config file names is
     # reported, and the file can still be edited without it
     if args.manifest and "manifest" not in origin:
@@ -467,7 +509,6 @@ def run(argv: list[str] | None = None) -> int:
     if args.inject_js:
         doc.inject_js = Path(args.inject_js).read_text(encoding="utf-8")
     httpd = serve(doc, "127.0.0.1", args.port)
-    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     if args.query:
         print(f"Editing the trees {doc.name!r} finds in {len(doc.docs)} files")
     else:
@@ -510,16 +551,9 @@ def run(argv: list[str] | None = None) -> int:
             keep.append(f"the checks folder in {where}")
         if keep:
             print(f"  To keep {' and '.join(keep)}, add --save to the same command")
-    print(f"Open {url}  —  press Ctrl-C to stop", flush=True)
-    if not args.no_browser:
-        # once the server below is running (and, under WSL, reachable)
-        threading.Thread(target=open_browser, args=(url,), daemon=True).start()
     try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        print()
+        run_server(httpd, args.no_browser)
     finally:
-        httpd.server_close()
         worker.close()
     return 0
 
