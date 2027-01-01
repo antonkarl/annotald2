@@ -208,6 +208,9 @@ function isIpLabel(label) {
     return ipnodes.some((ip) => core === ip || core.startsWith(ip + "-") || core.startsWith(ip + "="));
 }
 
+const LOW_PUNCTUATION = "this punctuation can be attached higher in the tree";
+const LONE_INDEX = "nothing else in this tree has this index";
+
 function renderNode(n, isRoot) {
     const el = document.createElement("div");
     el.className = "snode";
@@ -224,9 +227,10 @@ function renderNode(n, isRoot) {
     if (lone && lone.label) markIndex(lab, n.label);
     else lab.textContent = n.label;
     el.appendChild(lab);
-    if (A2.lowPunctuation.has(n)) {
+    const low = A2.lowPunctuation.has(n);
+    if (low) {
         el.classList.add("lowpunct");
-        el.title = "this punctuation can be attached higher in the tree";
+        el.title = LOW_PUNCTUATION;
     }
     if (A2.matchSet.has(n)) el.classList.add("querymatch");
     const flags = A2.flags.get(n);
@@ -237,6 +241,14 @@ function renderNode(n, isRoot) {
         f.className = "flagnote";
         f.textContent = flags.join(", ");
         f.title = flags.map((c) => A2.checkInfo.get(c) || c).join("\n");
+        el.appendChild(f);
+    }
+    if (lone || low) {
+        // the format checks' own flag, like a check's but paler
+        const f = document.createElement("span");
+        f.className = "formatnote";
+        f.textContent = [lone && "lone-index", low && "low-punctuation"].filter(Boolean).join(", ");
+        f.title = [lone && LONE_INDEX, low && LOW_PUNCTUATION].filter(Boolean).join("\n");
         el.appendChild(f);
     }
 

@@ -97,8 +97,9 @@ format](file-format.md), Coindices).
 
 ## Format checks: what is red in a tree
 
-Two things are marked in red as you edit. Nothing is changed, and both can be
-saved.
+Two things are marked in red as you edit, with a pale pink flag that names
+them, `lone-index` and `low-punctuation`. (The red flags are those of the
+[checks](checks-and-queries.md).) Nothing is changed, and both can be saved.
 
 - **An index that nothing else in the tree has** (above).
 - **Punctuation that could be attached higher**: at the start or end of a

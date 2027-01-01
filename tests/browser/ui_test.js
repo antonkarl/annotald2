@@ -304,6 +304,8 @@
         const trace = () => all().find((n) => n.text && n.text.startsWith("*T*"));
         set(man(), "NP-OB1-2");
         ok(red(man()) === "-2" && lab(man()) === "NP-OB1-2" && reds() === 1, "a lone -2 is red, the label reads the same: " + lab(man()));
+        const notes = () => [...document.querySelectorAll("#sn0 .formatnote")].map((e) => e.textContent).join(" ");
+        ok(el(man()).querySelector(":scope > .formatnote").textContent === "lone-index" && notes() === "lone-index", "and has a flag");
         select(find("NP-SBJ", "I")); selectNode(man()); key(67);
         ok(find("NP-SBJ-2", "I") && reds() === 0, "linked with c: not red");
         key(67);
@@ -311,7 +313,7 @@
         key(90); key(90); key(90);
         ok(doc() === original && reds() === 0, "undo");
         set(find("WNP-1"), "WNP");
-        ok(red(trace()) === "-1" && reds() === 1, "a trace without its antecedent: red on its text");
+        ok(red(trace()) === "-1" && reds() === 1 && notes() === "lone-index", "a trace without its antecedent: red on its text, with a flag");
         key(90);
         const draw = (a, b) => { // for the test only: two labels set, and the tree drawn
             const x = find("VBD", "saw"), y = man(); const [p, q] = [x.label, y.label];
@@ -329,7 +331,7 @@
         ok(l.size === 1 && l.get(both.children[0].children[0]).label && !l.get(both.children[0].children[0]).text,
            "(NP-2 *T*-1): only the one without a partner");
         key(32);
-        ok(doc() === original && reds() === 0, "the tree as it was");
+        ok(doc() === original && reds() === 0 && notes() === "", "the tree as it was, no flags");
     });
 
     // a tree for the test only, drawn after the others, and taken away again
@@ -383,6 +385,15 @@
         ];
         for (const [tree, want, name] of cases) { const got = red(tree); ok(got === want, name + ": " + (got || "not red")); }
         ok(red("( (IP (VB b) (NP (N a) (PON .))))") === "", "PON is a word");
+        withTree("( (IP (VB b) (NP (N a) (. *T*-3))))", (t) => {
+            const f = [...A2.elOfToken.get(t).querySelectorAll(".formatnote")];
+            ok(f.length === 1 && f[0].textContent === "lone-index, low-punctuation" && f[0].title.split("\n").length === 2, "one flag for both");
+            f[0].classList.replace("formatnote", "flagnote");
+            const look = () => { const c = getComputedStyle(f[0]); return [c.fontSize, c.fontFamily, c.fontWeight, c.padding, c.borderRadius, f[0].offsetHeight].join(); };
+            const check = look();
+            f[0].classList.replace("flagnote", "formatnote");
+            ok(look() === check, "the same size and font as a check's flag");
+        });
         Model.setPunctuation(["PON", "LB"]);
         ok(red("( (IP (VB b) (NP (N a) (PON .))))") === ".", "unless the corpus's settings say punctuation");
         ok(red("( (IP (VB b) (NP (N a) (LB |))))") === "", "a line break still is not");
