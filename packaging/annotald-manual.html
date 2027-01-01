@@ -104,7 +104,8 @@ started.</p>
   <li><strong>Annotald never overwrites</strong> a file that another program changed after Annotald read it.</li>
 </ul>
 
-<p>There are two ways to work:</p>
+<p>There are two ways to work (and <code>--format-check</code> lists problems with the format of many files,
+<a href="#format-check">section 6.6</a>):</p>
 <ul>
   <li><strong>One file:</strong> <code>annotald2 mytext.psd</code> shows all its trees.</li>
   <li><strong>The trees a query finds</strong>, in any number of files: <code>annotald2 --query QUERY
@@ -485,6 +486,43 @@ CorpusSearch's output, and the trees <code>tbs query</code> writes, give each tr
 are kept: a comment between trees stays in front of the tree it stood before, and if that tree was edited away, in front
 of the tree now in its place. Annotald tells identical trees apart by their IDs and their order, so a comment does not
 move to an identical tree elsewhere.</p>
+
+<h3 id="format-check">6.6 Checking the format of many files</h3>
+<p><code>--format-check</code> looks for problems with how files are written, not with the analysis: brackets, IDs,
+indexes, punctuation, layout. It works on any number of files and folders, changes nothing, and needs no Treebank Studio.
+For now it lists the problems in the terminal:</p>
+<pre><code>annotald2 --format-check --list texts/
+annotald2 --format-check --output problems.tsv texts/
+annotald2 --format-check --list --only low-punctuation,no-id texts/*.psd</code></pre>
+<ul>
+  <li>Each line has the file and the line in it, the tree's ID and what is wrong. The counts of each kind come last.</li>
+  <li>With more than 200 problems, only the first 10 of each kind are shown. <code>--all</code> shows every one.</li>
+  <li><code>--output</code> writes every problem to a file and shows only the counts. The file is a table with tabs
+  between the columns, which Excel opens. It may replace an earlier list, but no other file.</li>
+  <li>An error in one tree does not hide the others. A tree that cannot be read is not checked for anything else.</li>
+  <li>The exit status is 1 if there are problems, and 0 if there are none or only warnings.</li>
+  <li>Indexes and punctuation follow the rules of the red marks (<a href="#leaves">4.5</a>, <a href="#move">4.2</a>),
+  also where <code>format_checks</code> turns those off. If the corpus's punctuation labels have letters, such as
+  <code>PON</code>, name its <code>manifest</code> (<a href="#manifest">9.2</a>).</li>
+</ul>
+<table>
+<tr><th>Kind</th><th>What it finds</th></tr>
+<tr><td><code>brackets</code></td><td>text that cannot be read as trees</td></tr>
+<tr><td><code>no-wrapper</code></td><td>trees without the outer bracket, (IP-MAT ...) for ( (IP-MAT ...))</td></tr>
+<tr><td><code>no-label</code></td><td>nodes without a label inside a tree</td></tr>
+<tr><td><code>empty-node</code></td><td>nodes with nothing in them</td></tr>
+<tr><td><code>no-id</code></td><td>trees without an ID</td></tr>
+<tr><td><code>repeated-id</code></td><td>IDs that another tree in the file has too</td></tr>
+<tr><td><code>misplaced-id</code></td><td>ID nodes that are not at the top of a tree, or a second one</td></tr>
+<tr><td><code>malformed-index</code></td><td>indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ...</td></tr>
+<tr><td><code>lone-index</code></td><td>indexes that nothing else in the tree has</td></tr>
+<tr><td><code>no-index</code></td><td>traces (*T*, *ICH*, *CL*) without an index</td></tr>
+<tr><td><code>low-punctuation</code></td><td>punctuation that could be attached higher</td></tr>
+<tr><td><code>lone-split-word</code></td><td>parts of a split word without the other part</td></tr>
+<tr><td><code>indentation</code></td><td>files with trees indented unlike the others</td></tr>
+<tr><td><code>possible-low-punctuation</code></td><td>punctuation with only empty categories between it and the edge of its phrase (a warning)</td></tr>
+<tr><td><code>mixed-layouts</code></td><td>files in different layouts (a warning)</td></tr>
+</table>
 
 <!-- ======================================================================= -->
 <h2 id="detected">7. What Annotald finds out from the files</h2>
@@ -914,13 +952,14 @@ but look through them first: they name your files and may quote your trees.</p>
 <h2 id="options">12. Every option</h2>
 
 <pre><code>annotald2 [options] FILE
-annotald2 --query QUERY [options] FILE-OR-FOLDER ...</code></pre>
+annotald2 --query QUERY [options] FILE-OR-FOLDER ...
+annotald2 --format-check --list [options] FILE-OR-FOLDER ...</code></pre>
 <p>Options given here win over the config files (<a href="#where">section 10.1</a>). Without <code>--tbs</code>, Annotald
 runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else <code>tbs</code>.</p>
 <!-- options:begin -->
 <table class="options">
 <tr><td><code>-h, --help</code></td><td>show this help message and exit</td></tr>
-<tr><td><code>FILE ...</code></td><td>the .psd file to edit (with --query: files and folders to search)</td></tr>
+<tr><td><code>FILE ...</code></td><td>the .psd file to edit (with --query or --format-check: files and folders)</td></tr>
 <tr><td><code>-q, --query QUERY</code></td><td>edit only the trees this PaCQL query finds: a .pacql file, or the query itself (\n for new lines)</td></tr>
 <tr><td><code>-s, --settings SETTINGS</code></td><td>settings.js file; give it again for more (later ones override earlier ones). Default: settings.js next to the file or in the current directory</td></tr>
 <tr><td><code>-p, --port PORT</code></td><td>port to listen on (default 8484; another free one is picked if taken)</td></tr>
@@ -933,7 +972,12 @@ runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else 
 <tr><td><code>--lemmas</code></td><td>show the Lemmas checkbox (or lemmas = true in a config file)</td></tr>
 <tr><td><code>--lemma-separator SEP</code></td><td>how lemmas are written: &#x27;=&#x27; for word=lemma, &#x27;-&#x27; for word-lemma, &#x27;&#x27; for none (default: as the manifest says, or as found in the file)</td></tr>
 <tr><td><code>--split-word-marker MARK</code></td><td>what marks the parts of a word you split: &#x27;@&#x27; (zu@ @m) or &#x27;$&#x27; (default: as in the file, or &#x27;@&#x27;)</td></tr>
-<tr><td><code>--recursive</code></td><td>with --query: search every subfolder of a folder, however deep (by default not below a folder with trees)</td></tr>
+<tr><td><code>--recursive</code></td><td>with --query or --format-check: search every subfolder of a folder, however deep (by default not below a folder with trees)</td></tr>
+<tr><td><code>--format-check</code></td><td>check the format of files and folders, not the analysis: brackets, IDs, indexes, low punctuation, indentation (with --list)</td></tr>
+<tr><td><code>--list</code></td><td>with --format-check: list the problems in the terminal, at most 10 of a kind if there are many, and count them</td></tr>
+<tr><td><code>--all</code></td><td>with --format-check: list every problem</td></tr>
+<tr><td><code>-o, --output FILE</code></td><td>with --format-check: write every problem to FILE, a table with tabs between the columns; only the counts are shown</td></tr>
+<tr><td><code>--only KINDS</code></td><td>with --format-check: only these kinds of problems, such as low-punctuation,no-id</td></tr>
 <tr><td><code>--debug</code></td><td>show the Python traceback of an unexpected error (it is always in the log file)</td></tr>
 <tr><td><code>--version</code></td><td>show the versions of Annotald and Treebank Studio</td></tr>
 </table>

@@ -23,6 +23,7 @@ import re
 class PsdError(ValueError):
     def __init__(self, msg: str, line: int | None = None):
         self.line = line
+        self.what = msg
         super().__init__(f"line {line}: {msg}" if line else msg)
 
 
@@ -65,22 +66,25 @@ def _unclosed(src: str, start: int) -> str:
             + (f" (the next tree starts in line {src.count(chr(10), 0, m.start()) + 1})" if m else ""))
 
 
-def parse(src: str) -> list[Tree]:
+def parse(src: str, start: int = 0, end: int | None = None) -> list[Tree]:
     """Parse a whole .psd file into a list of root nodes (label "").
 
     CorpusSearch comments, ``/* ... */`` and ``/~* ... *~/``, may stand
     between trees (the IcePaHC release files start with one; CorpusSearch's
     output, and Treebank Studio's ``tbs query``, have both, the second
     holding a tree's sentence); they are skipped here, and the file reader
-    keeps them as they are."""
+    keeps them as they are.
+
+    With `start` and `end`, only that part of the text; lines and spans are
+    still those of the whole."""
     roots: list[Tree] = []
     stack: list[Tree] = []
     root_start = 0
     pending_label = False  # just saw "(" and wait for a label
-    line = 1
-    pos = 0
+    line = 1 + src.count("\n", 0, start)
+    pos = start
     skip_until = 0  # the end of a comment
-    for m in _TOKEN.finditer(src):
+    for m in _TOKEN.finditer(src, start, len(src) if end is None else end):
         if m.start() < skip_until:
             continue
         line += src.count("\n", pos, m.start())
@@ -239,14 +243,14 @@ def canon(t: Tree, skip_id: bool = False) -> str:
 # --------------------------------------------------------------------------
 # coindices
 
-_LABEL_INDEX = re.compile(r"^(.*[^-=])([-=])(\d+)$")
-_TEXT_INDEX = re.compile(r"^(\*[^-]*\*?|\*)-(\d+)$")
+LABEL_INDEX = re.compile(r"^(.*[^-=])([-=])(\d+)$")
+TEXT_INDEX = re.compile(r"^(\*[^-]*\*?|\*)-(\d+)$")
 
 
-def _walk(t: Tree):
+def walk(t: Tree):
     yield t
     for c in t.children:
-        yield from _walk(c)
+        yield from walk(c)
 
 
 def index_series(index: str) -> str | None:
@@ -269,21 +273,21 @@ def renumber_indices(token: Tree) -> None:
     alone."""
     mapping: dict[str, str] = {}
     counts = {"plain": 0, "zeros": 0}
-    for n in _walk(token):
-        m = _LABEL_INDEX.match(n.label)
+    for n in walk(token):
+        m = LABEL_INDEX.match(n.label)
         if m and n.label != "ID" and m.group(3) not in mapping:
             series = index_series(m.group(3))
             if series:
                 counts[series] += 1
                 mapping[m.group(3)] = str(counts[series]) if series == "plain" else "0" * counts[series]
-    for n in _walk(token):
+    for n in walk(token):
         if n.label == "ID":
             continue
-        m = _LABEL_INDEX.match(n.label)
+        m = LABEL_INDEX.match(n.label)
         if m and m.group(3) in mapping:
             n.label = m.group(1) + m.group(2) + mapping[m.group(3)]
         if n.text is not None:
-            m = _TEXT_INDEX.match(n.text)
+            m = TEXT_INDEX.match(n.text)
             if m and m.group(2) in mapping:
                 n.text = f"{m.group(1)}-{mapping[m.group(2)]}"
 
@@ -328,7 +332,7 @@ def lemma_separator(trees: list[Tree]) -> str:
     or "" (without lemmas)."""
     n = dash = equals = 0
     for t in trees:
-        for leaf in _walk(t):
+        for leaf in walk(t):
             if is_word_leaf(leaf):
                 n += 1
                 inside = leaf.text[1:-1]
@@ -363,7 +367,7 @@ def split_marker(trees: list[Tree]) -> str:
     dollars = 0
     for t in trees:
         prev = ""
-        for leaf in _walk(t):
+        for leaf in walk(t):
             if is_word_leaf(leaf):
                 word = leaf.text
                 if word[0] in pairs and ends_with_marker(prev, word[0]):

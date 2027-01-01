@@ -1,0 +1,63 @@
+# Format check
+
+`--format-check` looks for problems with how files are written, not with the
+analysis: brackets, IDs, indexes, punctuation, layout. It works on any number
+of files and folders, changes nothing, and needs no Treebank Studio. For now it
+lists the problems in the terminal:
+
+```bash
+annotald2 --format-check --list texts/
+```
+
+Each line has the file and the line in it, the tree's ID and what is wrong.
+The counts of each kind come last. With more than 200 problems, only the first
+10 of each kind are shown.
+
+| option | what it does |
+|---|---|
+| `--list` | list the problems, at most 10 of a kind if there are many |
+| `--all` | list every problem |
+| `-o FILE`, `--output FILE` | write every problem to `FILE`, and show only the counts |
+| `--only KINDS` | only these kinds, such as `--only low-punctuation,no-id` |
+| `--recursive` | every subfolder of a folder (otherwise as with [`--query`](checks-and-queries.md)) |
+
+Everything is listed, too, when the output goes to another program
+(`| less`) or to a file. The file that `--output` writes is a table with tabs
+between the columns (file, line, tree, id, kind, description), which Excel
+opens. It may replace an earlier list, but no other file.
+
+The exit status is 1 if there are problems, and 0 if there are none or only
+warnings.
+
+## The kinds of problems
+
+| kind | what it finds |
+|---|---|
+| `brackets` | text that cannot be read as trees |
+| `no-wrapper` | trees without the outer bracket, (IP-MAT ...) for ( (IP-MAT ...)) |
+| `no-label` | nodes without a label inside a tree |
+| `empty-node` | nodes with nothing in them |
+| `no-id` | trees without an ID |
+| `repeated-id` | IDs that another tree in the file has too |
+| `misplaced-id` | ID nodes that are not at the top of a tree, or a second one |
+| `malformed-index` | indexes that are neither 1, 2, 3, ... nor 0, 00, 000, ... |
+| `lone-index` | indexes that nothing else in the tree has |
+| `no-index` | traces (*T*, *ICH*, *CL*) without an index |
+| `low-punctuation` | punctuation that could be attached higher |
+| `lone-split-word` | parts of a split word without the other part |
+| `indentation` | files with trees indented unlike the others |
+| `possible-low-punctuation` | punctuation with only empty categories between it and the edge of its phrase (a warning) |
+| `mixed-layouts` | files in different layouts (a warning) |
+
+- **Brackets.** An error in one tree does not hide the others: the file is taken
+  apart where a line starts as a tree does. A tree that cannot be read is not
+  checked for anything else, and the counts say how many there are.
+- **IDs.** A file where no tree has an ID is one problem, not one for each tree.
+  IDs that are out of order are not reported, nor the same ID in two files.
+- **Indexes and punctuation** follow the rules of the
+  [red marks](editing.md#format-checks-what-is-red-in-a-tree) in the editor.
+  `format_checks` in a config file does not turn them off here. For a corpus whose
+  punctuation labels have letters, such as `PON`, name its Treebank Studio
+  settings file with `--manifest` or in `annotald.toml`.
+- **Warnings** may be as they should. Punctuation with CODE outside it is not
+  reported at all.

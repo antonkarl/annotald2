@@ -314,11 +314,12 @@ const Model = (() => {
 
     // Is a node with this label punctuation? The labels that the corpus's
     // reading settings name (setPunctuation), PUNC, and labels without a
-    // letter or digit, such as "." and ",". LB is a line break.
+    // letter or digit, such as "." and ",", but not $, the possessive of the
+    // Penn corpora ('s). LB is a line break.
     let punctuationLabels = new Set();
     const setPunctuation = (labels) => (punctuationLabels = new Set(labels));
     const isPunctuation = (n) => isLeaf(n) && n.label !== "LB" &&
-        (n.label === "PUNC" || punctuationLabels.has(n.label) || !/[\p{L}\p{N}]/u.test(n.label));
+        (n.label === "PUNC" || punctuationLabels.has(n.label) || (n.label !== "$" && !/[\p{L}\p{N}]/u.test(n.label)));
 
     // The punctuation in the tree t that is attached lower than it could be:
     // at the edge of a phrase (several marks in a row count together) that is

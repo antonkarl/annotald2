@@ -6,7 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from annotald2 import config
+from annotald2 import config, formatcheck
 
 ROOT = Path(__file__).resolve().parents[1]
 MANUAL = (ROOT / "packaging" / "annotald-manual.html").read_text(encoding="utf-8")
@@ -27,6 +27,10 @@ class ManualTest(unittest.TestCase):
             if key == "tips":  # corpus tips are experimental and off
                 continue
             self.has(f"<td><code>{key}</code></td>")
+
+    def test_format_check_kinds(self):
+        for kind in formatcheck.KINDS:
+            self.has(f"<tr><td><code>{kind}</code></td>")
 
     def test_settings_variables(self):
         js = (STATIC / "static" / "annotald.js").read_text(encoding="utf-8")

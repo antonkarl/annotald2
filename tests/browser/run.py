@@ -33,10 +33,13 @@ def main():
     tmp = Path(tempfile.mkdtemp())
     psd = tmp / "sample.psd"
     shutil.copy(HERE.parent / "fixtures" / "sample.psd", psd)
+    js = tmp / "ui_test.js"
+    js.write_text("const FORMAT_CASES = " + (HERE.parent / "fixtures" / "format_cases.json").read_text(encoding="utf-8")
+                  + ";\n" + (HERE / "ui_test.js").read_text(encoding="utf-8"), encoding="utf-8")
     port = "8499"
     srv = subprocess.Popen([sys.executable, str(ROOT / "annotald2"), "--no-browser", "-p", port,
                             "-s", str(HERE.parent / "fixtures" / "settings.js"),
-                            "--inject-js", str(HERE / "ui_test.js"), str(psd)],
+                            "--inject-js", str(js), str(psd)],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         time.sleep(1)

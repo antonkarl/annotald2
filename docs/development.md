@@ -21,6 +21,8 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
   puts texts and comments back in their place
 - `src/annotald2/checks.py`: runs a project's checks through Treebank
   Studio's `check-server`
+- `src/annotald2/formatcheck.py`: `--format-check`. Its rules for indexes and
+  punctuation are also in `model.js`; `tests/fixtures/format_cases.json` tests both
 - `src/annotald2/query.py`: editing the trees a query finds, across files
 - `src/annotald2/textfile.py`: how query mode reads files: as text, with only
   the trees found as objects. A file that is in any way unusual is read in

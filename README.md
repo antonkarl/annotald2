@@ -59,6 +59,8 @@ with Ctrl-C in the terminal. Checks and settings for a corpus go in an
   coindexing, saving. The default keys are listed in the download's
   manual, `annotald-manual.html` ([source](packaging/annotald-manual.html#keys))
 - [Checks and queries](docs/checks-and-queries.md)
+- [Format check](docs/format-check.md): finding problems with brackets, IDs,
+  indexes and punctuation in many files
 - [Configuration](docs/configuration.md): options, settings files,
   `annotald.toml`
 - [File format](docs/file-format.md): layout, tree IDs, comments

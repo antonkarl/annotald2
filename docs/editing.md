@@ -111,7 +111,9 @@ them, `lone-index` and `low-punctuation`. (The red flags are those of the
 
 `format_checks` in a [config file](configuration.md#config-files) turns one
 or both off. Punctuation labels are `PUNC`, labels without a letter or digit,
-such as `.` and `,`, and those that the corpus's Treebank Studio settings name.
+such as `.` and `,` (but not `$`, the possessive of the Penn corpora), and those
+that the corpus's Treebank Studio settings name. To find them in many files, and
+other problems with the format, see [format check](format-check.md).
 
 ## Label keys
 

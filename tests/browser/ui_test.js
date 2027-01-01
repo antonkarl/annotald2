@@ -369,22 +369,13 @@
             return out;
         };
         ok(document.querySelectorAll("#sn0 .lowpunct").length === 0, "none in the file");
-        const cases = [
-            ["( (IP (NP (N a)) (VB b) (. .)))", "", "a daughter of the top phrase"],
-            ["( (IP (NP (N a) (, ,)) (VB b)))", ",", "last in an NP"],
-            ["( (IP (VB b) (NP (\" \") (N a))))", "\"", "first in an NP"],
-            ["( (IP (VB b) (NP (N a) (. !) (\" \"))))", "! \"", "two in a row"],
-            ["( (IP (VB b) (NP (N a) (, ;) (N c))))", "", "between two words"],
-            ["( (IP (VB b) (IP (VB c) (. .) (NP *T*-1)) (WNP-1 (D d))))", "", "an empty category after it"],
-            ["( (IP (VB b) (NP (N a) (. .) (CODE <P_1>))))", "", "CODE after it"],
-            ["( (IP (META (N a) (. .)) (VB b)))", "", "in META"],
-            ["( (IP (VB b) (QP (. .) (. .))))", "", "a phrase of punctuation only"],
-            ["( (IP (VB b) (NP (N a) (LB |))))", "", "a line break"],
-            ["( (IP (VB b) (NP (N a) (PUNC .))) (ID X,1))", ".", "PUNC"],
-            ["( (NP (N a) (. .)))", "", "the top phrase is an NP"],
-        ];
-        for (const [tree, want, name] of cases) { const got = red(tree); ok(got === want, name + ": " + (got || "not red")); }
-        ok(red("( (IP (VB b) (NP (N a) (PON .))))") === "", "PON is a word");
+        for (const c of FORMAT_CASES) { // also run by tests/test_formatcheck.py
+            withTree(c.tree, (t) => {
+                const low = [...A2.elOfToken.get(t).querySelectorAll(".lowpunct > .wnode")].map((e) => e.textContent);
+                const lone = [...Model.indexProblems(t).lone.keys()].map((n) => n.label);
+                ok(low.join() === c.low.join() && lone.join() === c.lone.join(), c.name + ": " + low + " | " + lone);
+            });
+        }
         withTree("( (IP (VB b) (NP (N a) (. *T*-3))))", (t) => {
             const f = [...A2.elOfToken.get(t).querySelectorAll(".formatnote")];
             ok(f.length === 1 && f[0].textContent === "lone-index, low-punctuation" && f[0].title.split("\n").length === 2, "one flag for both");
