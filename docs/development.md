@@ -29,6 +29,7 @@ Studio with `--tbs` (a command, or a source checkout run through `uv`).
   words and lemmas
 - `src/annotald2/reformat.py`: `--reformat`. Its rule for moving punctuation is also
   in `model.js`, with the same test cases as the format check's
+- `src/annotald2/wordcount.py`: `--wordcount`; what a word is, is in `psd.count`
 - `src/annotald2/query.py`: editing the trees a query finds
 - `src/annotald2/results.py`: what those two share: trees from several files,
   their pages, and saving each into its own file

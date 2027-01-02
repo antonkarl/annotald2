@@ -102,14 +102,51 @@ warnings.
 
 ## Correcting many files at once
 
-`--reformat` corrects one thing in all the files, without the browser. So far there is
-one: `punctuation`, which moves low punctuation as high as it goes, as Fix does for
-one mark.
+`--reformat` corrects one thing in all the files, without the browser:
 
 ```bash
+annotald2 --reformat reid mytext.psd                # new IDs for every tree
+annotald2 --reformat punctuation texts/             # low punctuation as high as it goes
 annotald2 --reformat punctuation --dry-run texts/   # only say what would change
-annotald2 --reformat punctuation texts/             # change the files
 ```
+
+- Each file that changes is kept as it was, with `.bak` after its name (in place of an
+  earlier `.bak`).
+- Before a file is written, the new text is read and compared with the old: nothing else
+  may have changed.
+- A file with a bracket error, or one that is not UTF-8, is left alone and named at the
+  end, and the exit status is then 1.
+- If a file is open in Annotald at the same time, saving there refuses to overwrite the new
+  version: reload the page, or start again. Save your edits first.
+- Under version control, commit your other changes first, so that this is a commit of its own.
+- `--recursive` works as for the list.
+
+### New IDs: `reid`
+
+For a file joined from parts that were annotated by themselves, for example:
+
+```bash
+cat part1.psd part2.psd > 1250.sturlunga.nar-sag.psd
+annotald2 --reformat reid 1250.sturlunga.nar-sag.psd
+```
+
+- **IDs of the form `NAME,PAGE.N`, or none:** every tree gets the ID that saving gives in a
+  [file numbered by position](file-format.md#tree-ids). `NAME` is the one that the IDs have. If
+  they have several, or there are no IDs, it is the first three parts of the file name in
+  capitals: `1250.STURLUNGA.NAR-SAG`.
+- **IDs of another form** (`TEXT.,148`, or with a page that is not in the text): only the
+  numbers change. They go on from the file's first number, without gaps, and `72a` and `72b`
+  keep their letters. A tree without an ID gets one, unless the page or time beside the
+  number would be a guess; the report counts those. A file without regular numbers is
+  left alone.
+- Only the IDs change in the text. A tree without the outer bracket gets it, since the ID
+  stands there.
+- Papers, saved results and alignments may refer to the old IDs.
+- If two of the files have the same ID, a warning says so.
+
+### Punctuation: `punctuation`
+
+This moves low punctuation as high as it goes, as Fix does for one mark.
 
 - **It changes the annotation**, not only the format. Ask first whether your project
   attaches punctuation as high as possible. To see each mark, use
@@ -118,17 +155,9 @@ annotald2 --reformat punctuation texts/             # change the files
   layout. Everything else stays byte for byte, also IDs and coindices. If a
   file's trees are indented in a way of their own, as in YCOE, those that change are
   indented as saving in the editor would.
-- **Words, marks and empty categories keep their order.** Before a file is written,
-  the new text is read and compared with the old.
-- A file with a bracket error, or one that is not UTF-8, is left alone and named at the
-  end, and the exit status is then 1.
-- Each file that changes is kept as it was, with `.bak` after its name (in place of an
-  earlier `.bak`).
-- If a file is open in Annotald at the same time, saving there refuses to overwrite the new
-  version: reload the page, or start again. Save your edits first.
-- Under version control, commit your other changes first, so that this is a commit of its own.
-- `--recursive` and `--manifest` work as for the list. Punctuation labels with letters
-  (`PON`) are only recognized with the corpus's settings file.
+- **Words, marks and empty categories keep their order.**
+- Punctuation labels with letters (`PON`) are only recognized with the corpus's settings
+  file (`--manifest`, or in `annotald.toml`).
 
 ## The kinds of problems
 

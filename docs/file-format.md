@@ -92,6 +92,9 @@ Files with IDs of another scheme, such as parser output's `TEXT,5.3`
 (page 5, sentence 3), keep them exactly as they are; only missing and
 repeated IDs are reported. Files without IDs stay without them.
 
+[`--reformat reid`](format-check.md#new-ids-reid) numbers a whole file anew, whatever its
+IDs are, for example after joining parts.
+
 When a file opens, trees with missing, repeated or out-of-order IDs are
 marked in red under the tree.
 

@@ -423,6 +423,32 @@ def choose(have: list[str | None], wants: list[bool], how: Scheme,
     return out, made
 
 
+def parts(text: str) -> tuple[str, str] | None:
+    """NAME and PAGE of an ID of the form NAME,PAGE.N."""
+    m = _ID.match(text)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def renumbered(have: list[str | None], wants: list[bool]) -> list[str | None] | None:
+    """Every ID of a file with a scheme of its own, numbered through: only the
+    numbers change. A tree without an ID gets one if the IDs before and after it
+    have the same around the number (with only one of them: as that). None if
+    the file has no such scheme."""
+    how = scheme(have)
+    if how is None:
+        return None
+    given: dict[int, str | None] = {}
+    known = [(i, x) for i, x in enumerate(have) if x and _number(x, how.which)]
+    for i, x in enumerate(have):
+        if x or not wants[i]:
+            continue
+        before = next((y for j, y in reversed(known) if j < i), None)
+        after = next((y for j, y in known if j > i), None)
+        if len({around(y, how) for y in (before, after) if y}) == 1:
+            given[i] = before or after
+    return _whole_file(have, wants, how, given)
+
+
 def pages(trees: list[Tree]) -> list[str]:
     """The page that the positional ID of each tree has."""
     out, page = [], ""

@@ -378,11 +378,25 @@ def split_marker(trees: list[Tree]) -> str:
     return marker_kind(pairs, dollars)
 
 
-def word_count(trees: list[Tree]) -> int:
+@dataclass
+class Counts:
+    """What the leaves of some trees are."""
+    words: int = 0  # of the text; one that the annotation split in two counts once
+    punctuation: int = 0  # also signs such as § that are labeled as words
+    empty: int = 0  # empty categories: *T*-1, *pro*, 0
+    code: int = 0  # CODE nodes, each with all that is in it
+    other: int = 0  # line breaks and notes, {...}
+
+    def add(self, more: "Counts") -> None:
+        for k, n in vars(more).items():
+            setattr(self, k, getattr(self, k) + n)
+
+
+def count(trees: list[Tree]) -> Counts:
     """Words of the text, as Treebank Studio counts them: punctuation, empty
     categories, comments and IDs are not words, and a word the annotation
     split in two (mál$ $inu, word@ @word, word> <word) counts once."""
-    n = 0
+    out = Counts()
     for t in trees:
         leaves = []
         # nothing under a CODE or punctuation phrase is text, e.g. IcePaHC's
@@ -392,17 +406,29 @@ def word_count(trees: list[Tree]) -> int:
             k = stack.pop()
             if k.is_leaf:
                 leaves.append(k)
-            elif k.label and (k.label.startswith("CODE") or k.label in ("PUNC", "LB") or not _LETTER.search(k.label)):
-                continue
+            elif k.label.startswith("CODE"):
+                out.code += 1
+            elif k.label and (k.label in ("PUNC", "LB") or not _LETTER.search(k.label)):
+                out.other += 1
             else:
                 stack.extend(reversed(k.children))
         prev = None
         for leaf in leaves:
-            if not is_word_leaf(leaf):
-                continue
-            starts = leaf.text[:1] in "$@" or (leaf.text[:1] == "<" and not _TAG_START.match(leaf.text))
-            joined = prev is not None and _JOIN_END.search(prev.text) and starts
-            if not joined:
-                n += 1
-            prev = leaf
-    return n
+            if is_word_leaf(leaf):
+                starts = leaf.text[:1] in "$@" or (leaf.text[:1] == "<" and not _TAG_START.match(leaf.text))
+                if not (prev is not None and _JOIN_END.search(prev.text) and starts):
+                    out.words += 1
+                prev = leaf
+            elif leaf.label.startswith("CODE"):
+                out.code += 1
+            elif leaf.text.startswith("*") or leaf.text == "0":
+                out.empty += 1
+            elif leaf.label == "LB" or leaf.text.startswith("{") and len(leaf.text) > 1:
+                out.other += 1
+            elif leaf.label not in ("ID", "$"):  # ($ 's) belongs to the word before it
+                out.punctuation += 1
+    return out
+
+
+def word_count(trees: list[Tree]) -> int:
+    return count(trees).words

@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,6 +78,80 @@ class PunctuationTest(unittest.TestCase):
         self.assertFalse(same(LOW % 1, "( (IP-MAT (, ,) (NP-SBJ (N a)) (VB b)) (ID T,.1))", set()))
 
 
+TREE = "( (IP-MAT (NP (N a))\n\t  (VB b))\n  (ID %s))"
+
+
+def joined(*names):
+    return "\n\n".join(TREE % x for x in names) + "\n"
+
+
+class ReidTest(unittest.TestCase):
+    def reid(self, src, name="1250.saga.nar-sag.psd"):
+        """The new IDs; nothing else may change, nor anything the second time."""
+        r = reformat.reid(src, Path(name))
+        self.assertEqual(re.sub(r"\s*\(ID [^)]*\)", "", r.text), re.sub(r"\s*\(ID [^)]*\)", "", src))
+        again = reformat.reid(r.text, Path(name))
+        self.assertEqual((again.text, again.trees), (r.text, 0))
+        return re.findall(r"\(ID ([^)]*)\)", r.text), r
+
+    def test_parts_joined(self):
+        # the second part is the longer one: most numbers are wrong
+        new, r = self.reid(joined("S,.1", "S,.2", "S,.1", "S,.2", "S,.3", "S,.4"))
+        self.assertEqual(new, [f"S,.{i}" for i in range(1, 7)])
+        self.assertEqual((r.trees, r.says), (4, "4 of 6 IDs new, S,.1 to S,.6"))
+
+    def test_parts_with_names_of_their_own(self):
+        new, _ = self.reid(joined("PART1,.1", "PART1,.2", "PART2,.1"))
+        self.assertEqual(new, [f"1250.SAGA.NAR-SAG,.{i}" for i in (1, 2, 3)])
+
+    def test_pages(self):
+        src = joined("S,.1") + "\n( (CODE <P_7>))\n\n" + joined("S,7.3", "S,7.1")
+        self.assertEqual(self.reid(src)[0], ["S,.1", "S,7.3", "S,7.4"])
+
+    def test_no_ids(self):
+        bare = "( (IP-MAT (VB b)))\n\n( (CODE x))\n\n( (IP-MAT (VB c)))\n"
+        new, r = self.reid(bare)
+        self.assertEqual(new, ["1250.SAGA.NAR-SAG,.1", "1250.SAGA.NAR-SAG,.3"])
+        self.assertIn("(VB b))\n  (ID 1250.SAGA.NAR-SAG,.1))\n\n( (CODE x))", r.text)
+
+    def test_id_on_the_last_line_and_windows(self):
+        src = joined("S,.1", "S,.2").replace("\n  (ID", " (ID") + "\n( (IP (VB c)))\n"
+        self.assertTrue(self.reid(src)[1].text.endswith("( (IP (VB c)) (ID S,.3))\n"))
+        r = self.reid((joined("S,.1") + "\n( (IP (VB c)))\n").replace("\n", "\r\n"))[1]
+        self.assertTrue(r.text.endswith("( (IP (VB c))\r\n  (ID S,.2))\r\n"))
+
+    def test_an_id_that_should_not_be_there(self):
+        new, r = self.reid(joined("S,.1") + "\n( (CODE x)\n  (ID S,.2))\n\n" + joined("S,.3"))
+        self.assertEqual(new, ["S,.1", "S,.3"])
+        self.assertIn("\n( (CODE x))\n", r.text)
+
+    def test_without_the_outer_bracket(self):
+        r = reformat.reid("(IP (VB a))\n\n(IP (VB b) (ID S,.9))\n", Path("x.psd"))
+        self.assertEqual([canon(t) for t in parse(r.text)], ["( (IP (VB a)) (ID S,.1))", "( (IP (VB b)) (ID S,.2))"])
+
+    def test_ids_of_another_form(self):
+        new, _ = self.reid(joined(*(f"T.,{i}" for i in (1, 2, 3, 4, "5a", "5b", *range(7, 21), *range(1, 10)))))
+        self.assertEqual(new, [f"T.,{i}" for i in (1, 2, 3, 4, "5a", "5b", *range(6, 29))])
+        # a page that is not in the text is kept
+        new, _ = self.reid(joined(*(f"T,{5 if i < 7 else 6}.{i}" for i in (*range(1, 13), 15))))
+        self.assertEqual(new, [f"T,{5 if i < 7 else 6}.{i}" for i in range(1, 14)])
+
+    def test_a_tree_without_one_among_others(self):
+        ids = [f"T.,{i}" for i in range(1, 9)]
+        none = "( (IP-MAT (VB x)))\n\n"
+        new, _ = self.reid(joined(*ids[:3]) + "\n" + none + joined(*ids[3:]))
+        self.assertEqual(new, [f"T.,{i}" for i in range(1, 10)])
+        # the page is a guess between two pages
+        src = joined("T,5.1", "T,5.2", "T,5.3") + "\n" + none + joined("T,6.4", "T,6.5", "T,6.6")
+        new, r = self.reid(src)
+        self.assertEqual(new, ["T,5.1", "T,5.2", "T,5.3", "T,6.5", "T,6.6", "T,6.7"])
+        self.assertIn("1 tree still without", r.says)
+
+    def test_no_order(self):
+        with self.assertRaisesRegex(ValueError, "not numbered in a way"):
+            reformat.reid(joined("x", "q", "b", "k"), Path("x.psd"))
+
+
 class CommandTest(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -114,6 +189,19 @@ class CommandTest(unittest.TestCase):
         code, out = self.run_it("--reformat", "punctuation", self.dir / "a.psd")
         self.assertEqual((code, out), (0, "No punctuation to move up in 1 file.\n"))
         self.assertEqual(self.files()["a.psd.bak"], self.low)
+
+    def test_reid(self):
+        both = joined("S,.1", "S,.1")
+        self.put("a.psd", both)
+        (self.dir / "broken.psd").unlink()
+        code, out = self.run_it("--reformat", "reid", "--dry-run", self.dir / "a.psd")
+        self.assertEqual((code, self.files()["a.psd"]), (0, both))
+        self.assertIn("1 of 2 IDs new, S,.1 to S,.2\n\n1 ID would be changed, in 1 of 1 file.\nNothing was written.\n", out)
+        self.put("ok.psd", joined("S,.1"))
+        code, out = self.run_it("--reformat", "reid", self.dir)
+        self.assertEqual((code, self.files()["a.psd"], self.files()["a.psd.bak"]), (0, joined("S,.1", "S,.2"), both))
+        self.assertIn("Warning: 1 ID is in more than one of the files, such as S,.1 in ", out)
+        self.assertEqual(self.run_it("--reformat", "reid", self.dir / "a.psd"), (0, "No IDs to change in 1 file.\n"))
 
     def test_nothing_is_written_if_more_would_change(self):
         before = self.files()

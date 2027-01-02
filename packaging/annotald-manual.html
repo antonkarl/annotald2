@@ -553,21 +553,35 @@ each edit, and nothing is written before you save.</p>
 <tr><td><code>possible-low-punctuation</code></td><td>punctuation with only empty categories between it and the edge of its phrase (a warning)</td></tr>
 <tr><td><code>mixed-layouts</code></td><td>files in different layouts (a warning)</td></tr>
 </table>
-<p><strong>Correcting many files at once.</strong> <code>--reformat punctuation</code> moves low punctuation as high as
-it goes in all the files, without the browser. With <code>--dry-run</code>, it only says what would change:</p>
-<pre><code>annotald2 --reformat punctuation --dry-run texts/
+<p><strong>Correcting many files at once.</strong> <code>--reformat</code> corrects one thing in all the files, without
+the browser. With <code>--dry-run</code>, it only says what would change:</p>
+<pre><code>annotald2 --reformat reid mytext.psd
+annotald2 --reformat punctuation --dry-run texts/
 annotald2 --reformat punctuation texts/</code></pre>
 <ul>
-  <li>This changes the annotation, not only the format: ask first whether your project attaches punctuation as high as
-  possible.</li>
-  <li>Only the trees with low punctuation are written again, in their file's layout. Everything else stays as it is,
-  also IDs and indexes. Words, marks and empty categories keep their order, and this is checked before a file is
-  written.</li>
-  <li>Each file that changes is kept as it was, with <code>.bak</code> after its name, in place of an earlier one. A file
-  with a bracket error is left alone and named at the end.</li>
+  <li><strong><code>reid</code></strong> gives every tree a new ID, for example after joining parts that were
+  annotated by themselves. In a file with IDs of the form <code>NAME,PAGE.N</code>, or without IDs, they are those that
+  saving gives in a file numbered by position (<a href="#ids">6.4</a>). If the IDs have several names, or there are
+  none, the name is the first three parts of the file name in capitals. In a file with IDs of another form, only the
+  numbers change. Papers and saved results may refer to the old IDs.</li>
+  <li><strong><code>punctuation</code></strong> moves low punctuation as high as it goes. This changes the annotation, not
+  only the format: ask first whether your project attaches punctuation as high as possible. Only the trees with low
+  punctuation are written again, in their file's layout.</li>
+  <li>Everything else stays as it is, and this is checked before a file is written. Each file that changes is kept as it
+  was, with <code>.bak</code> after its name, in place of an earlier one. A file with a bracket error is left alone and
+  named at the end.</li>
   <li>Save your edits in Annotald first: if a file is open there, it has to be loaded again. Under version
   control, make this a commit of its own.</li>
 </ul>
+
+<h3 id="wordcount">6.7 Counting words</h3>
+<pre><code>annotald2 --wordcount texts/
+annotald2 --wordcount --plain texts/</code></pre>
+<p><code>--wordcount</code> shows the words and punctuation marks of each file, then the total of both, and each by itself.
+<code>--plain</code> prints only that total, as one number. A split word (<code>mál$ $inu</code>) counts once. Empty
+categories, <code>CODE</code> nodes with everything in them, line breaks and notes in braces are not counted, but the
+report says how many there are. Signs such as <code>§</code> count as punctuation. A file that cannot be read is named and not
+counted.</p>
 
 <!-- ======================================================================= -->
 <h2 id="detected">7. What Annotald finds out from the files</h2>
@@ -999,13 +1013,14 @@ but look through them first: they name your files and may quote your trees.</p>
 <pre><code>annotald2 [options] FILE
 annotald2 --query QUERY [options] FILE-OR-FOLDER ...
 annotald2 --format-check [options] FILE-OR-FOLDER ...
-annotald2 --reformat WHAT [options] FILE-OR-FOLDER ...</code></pre>
+annotald2 --reformat WHAT [options] FILE-OR-FOLDER ...
+annotald2 --wordcount [--plain] FILE-OR-FOLDER ...</code></pre>
 <p>Options given here win over the config files (<a href="#where">section 10.1</a>). Without <code>--tbs</code>, Annotald
 runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else <code>tbs</code>.</p>
 <!-- options:begin -->
 <table class="options">
 <tr><td><code>-h, --help</code></td><td>show this help message and exit</td></tr>
-<tr><td><code>FILE ...</code></td><td>the .psd file to edit (with --query, --format-check or --reformat: files and folders)</td></tr>
+<tr><td><code>FILE ...</code></td><td>the .psd file to edit (with --query, --format-check, --reformat or --wordcount: files and folders)</td></tr>
 <tr><td><code>-q, --query QUERY</code></td><td>edit only the trees this PaCQL query finds: a .pacql file, or the query itself (\n for new lines)</td></tr>
 <tr><td><code>-s, --settings SETTINGS</code></td><td>settings.js file; give it again for more (later ones override earlier ones). Default: settings.js next to the file or in the current directory</td></tr>
 <tr><td><code>-p, --port PORT</code></td><td>port to listen on (default 8484; another free one is picked if taken)</td></tr>
@@ -1018,15 +1033,17 @@ runs the command in the environment variable <code>ANNOTALD_TBS</code>, or else 
 <tr><td><code>--lemmas</code></td><td>show the Lemmas checkbox (or lemmas = true in a config file)</td></tr>
 <tr><td><code>--lemma-separator SEP</code></td><td>how lemmas are written: &#x27;=&#x27; for word=lemma, &#x27;-&#x27; for word-lemma, &#x27;&#x27; for none (default: as the manifest says, or as found in the file)</td></tr>
 <tr><td><code>--split-word-marker MARK</code></td><td>what marks the parts of a word you split: &#x27;@&#x27; (zu@ @m) or &#x27;$&#x27; (default: as in the file, or &#x27;@&#x27;)</td></tr>
-<tr><td><code>--recursive</code></td><td>with --query, --format-check or --reformat: search every subfolder of a folder, however deep (by default not below a folder with trees)</td></tr>
+<tr><td><code>--recursive</code></td><td>with --query, --format-check, --reformat or --wordcount: search every subfolder of a folder, however deep (by default not below a folder with trees)</td></tr>
 <tr><td><code>--format-check</code></td><td>check the format of files and folders, not the analysis (brackets, IDs, indexes, low punctuation, lemmas), and edit the trees with problems</td></tr>
 <tr><td><code>--list</code></td><td>with --format-check: only list the problems in the terminal, at most 10 of a kind if there are many, and count them</td></tr>
 <tr><td><code>--all</code></td><td>with --format-check: list every problem</td></tr>
 <tr><td><code>-o, --output FILE</code></td><td>with --format-check: write every problem to FILE, a table with tabs between the columns; only the counts are shown</td></tr>
 <tr><td><code>--only KINDS</code></td><td>with --format-check: only these kinds of problems, such as low-punctuation,no-id</td></tr>
 <tr><td><code>--escape-dash</code></td><td>with --format-check: also report hyphens in words and lemmas that are not written &lt;dash/&gt;, in files with word-lemma</td></tr>
-<tr><td><code>--reformat WHAT</code></td><td>correct one thing in all the files and folders, without the browser: &#x27;punctuation&#x27; attaches low punctuation as high as it goes. Each file that changes is kept as FILE.bak</td></tr>
+<tr><td><code>--reformat WHAT</code></td><td>correct one thing in all the files and folders, without the browser: &#x27;punctuation&#x27; attaches low punctuation as high as it goes, &#x27;reid&#x27; gives every tree a new ID (after joining files, for example). Each file that changes is kept as FILE.bak</td></tr>
 <tr><td><code>--dry-run</code></td><td>with --reformat: only say what would change</td></tr>
+<tr><td><code>--wordcount</code></td><td>count the words and punctuation marks in files and folders, without the browser</td></tr>
+<tr><td><code>--plain</code></td><td>with --wordcount: print only the total, as one number</td></tr>
 <tr><td><code>--debug</code></td><td>show the Python traceback of an unexpected error (it is always in the log file)</td></tr>
 <tr><td><code>--version</code></td><td>show the versions of Annotald and Treebank Studio</td></tr>
 </table>

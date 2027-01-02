@@ -7,6 +7,7 @@ annotald2 [options] FILE.psd
 annotald2 --query QUERY [options] FILES-OR-FOLDERS ...
 annotald2 --format-check [options] FILES-OR-FOLDERS ...
 annotald2 --reformat WHAT [options] FILES-OR-FOLDERS ...
+annotald2 --wordcount [--plain] FILES-OR-FOLDERS ...
 ```
 
 | option | what it does |
@@ -15,6 +16,8 @@ annotald2 --reformat WHAT [options] FILES-OR-FOLDERS ...
 | `-q`, `--query QUERY` | edit only the trees a PaCQL query finds (a `.pacql` file, or the query with `\n` between lines) |
 | `--format-check` | edit the trees with problems in their format, or list them with `--list`: see [format check](format-check.md) for its options |
 | `--reformat punctuation` | attach low punctuation high in all the files, without the browser; `--dry-run` only says what would change: see [format check](format-check.md#correcting-many-files-at-once) |
+| `--reformat reid` | give every tree in the files a new ID, for example after joining parts: see [format check](format-check.md#new-ids-reid) |
+| `--wordcount` | count words and punctuation: see [below](#counting-words) |
 | `--checks DIR` | the folder of `.pacql` checks |
 | `--manifest FILE` | the corpus's format settings for Treebank Studio |
 | `--tbs TBS` | how to run Treebank Studio: a command, or a source checkout (run through `uv`) |
@@ -33,6 +36,23 @@ file's `.pacql`. A query given on the command line needs quotes around it.
 Without `--tbs`, Annotald runs the command in `$ANNOTALD_TBS`, or else
 `tbs` (installed with Treebank Studio). Without Treebank Studio, Annotald works,
 and says that checks are off.
+
+### Counting words
+
+```bash
+annotald2 --wordcount texts/           # each file, and the totals
+annotald2 --wordcount --plain texts/   # only the total, as one number
+```
+
+The report has the words and the punctuation marks of each file, then the total of both, each
+by itself, and what was not counted: empty categories, `CODE` nodes with everything in them
+(headings too, where they are `CODE`), line breaks and notes in braces. A split word
+(`mál$ $inu`) counts once. The number of words is the one in the title of Annotald's page.
+Signs such as `§` count as punctuation.
+
+A folder's files are found as with [`--query`](checks-and-queries.md), and `--recursive` takes every subfolder.
+A file that cannot be read is not counted: it is named, and the exit status is then 1. With
+`--plain`, that goes to the error output, so the number stands alone.
 
 ## Config files
 
