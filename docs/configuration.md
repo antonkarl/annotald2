@@ -6,6 +6,7 @@
 annotald2 [options] FILE.psd
 annotald2 --query QUERY [options] FILES-OR-FOLDERS ...
 annotald2 --format-check [options] FILES-OR-FOLDERS ...
+annotald2 --reformat WHAT [options] FILES-OR-FOLDERS ...
 ```
 
 | option | what it does |
@@ -13,6 +14,7 @@ annotald2 --format-check [options] FILES-OR-FOLDERS ...
 | `-s FILE`, `--settings FILE` | a settings file (keys, label lists, menus); give it again to add your own after a project's |
 | `-q`, `--query QUERY` | edit only the trees a PaCQL query finds (a `.pacql` file, or the query with `\n` between lines) |
 | `--format-check` | edit the trees with problems in their format, or list them with `--list`: see [format check](format-check.md) for its options |
+| `--reformat punctuation` | attach low punctuation high in all the files, without the browser; `--dry-run` only says what would change: see [format check](format-check.md#correcting-many-files-at-once) |
 | `--checks DIR` | the folder of `.pacql` checks |
 | `--manifest FILE` | the corpus's format settings for Treebank Studio |
 | `--tbs TBS` | how to run Treebank Studio: a command, or a source checkout (run through `uv`) |

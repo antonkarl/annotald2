@@ -370,10 +370,12 @@
         };
         ok(document.querySelectorAll("#sn0 .lowpunct").length === 0, "none in the file");
         for (const c of FORMAT_CASES) { // also run by tests/test_formatcheck.py
-            withTree(c.tree, (t) => {
+            withTree(c.tree, (t, text) => {
                 const low = [...A2.elOfToken.get(t).querySelectorAll(".lowpunct > .wnode")].map((e) => e.textContent);
                 const lone = [...Model.indexProblems(t).lone.keys()].map((n) => n.label);
                 ok(low.join() === c.low.join() && lone.join() === c.lone.join(), c.name + ": " + low + " | " + lone);
+                for (const n of Model.lowPunctuation(t)) Model.raisePunctuation(n);
+                ok(text() === (c.raised || c.tree), c.name + ", raised: " + text());
             });
         }
         withTree("( (IP (NP-2 (D a)) (NP-3 (D b)) (NP *T*-2-3)))", (t) => {

@@ -99,6 +99,25 @@ def read_text(path: Path) -> str:
         raise PsdError(f"the file {errors.not_utf8(data, e.start)}") from None
 
 
+def write_text(path: Path, text: str) -> None:
+    """Replace the file's content in one step, or leave it as it was. The
+    file as it was is kept as NAME.bak."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if path.exists():
+            shutil.copy2(path, path.with_name(path.name + ".bak"))
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
 def disk_sig(path: Path) -> tuple[int, int]:
     """Tells whether the file has changed since."""
     st = path.stat()
@@ -106,6 +125,12 @@ def disk_sig(path: Path) -> tuple[int, int]:
 
 
 _NEWLINE = re.compile(r"\r\n|\n|\r")
+
+
+def main_newline(src: str) -> str:
+    """The file's line ending: the most common one."""
+    endings = collections.Counter(_NEWLINE.findall(src))
+    return endings.most_common(1)[0][0] if endings else "\n"
 
 
 def word_note(sep: str, given: str | None, marker: str) -> str | None:
@@ -179,8 +204,7 @@ class Document:
         when saving are written back exactly as they were."""
         self.layout = Layout.detect(_NEWLINE.sub("\n", src))
         # the file's line ending (the most common one), for edited trees
-        endings = collections.Counter(_NEWLINE.findall(src))
-        self.newline = endings.most_common(1)[0][0] if endings else "\n"
+        self.newline = main_newline(src)
         # trees without the outer bracket, (IP-MAT ...) and not ( (IP-MAT ...)),
         # get one here, where every tree has it; unchanged they are written
         # as they were, and edited without it if most of the file is so
@@ -307,20 +331,7 @@ class Document:
             text, changed = self.render(trees, had, rewrite)
             if self.path.exists() and read_text(self.path) == text:
                 return 0
-            fd, tmp = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-                    f.write(text)
-                    f.flush()
-                    os.fsync(f.fileno())
-                if self.path.exists():
-                    shutil.copy2(self.path, self.path.with_name(self.path.name + ".bak"))
-                    shutil.copymode(self.path, tmp)
-                os.replace(tmp, self.path)
-            except BaseException:
-                if os.path.exists(tmp):
-                    os.unlink(tmp)
-                raise
+            write_text(self.path, text)
             self._load(text)
             self.sig = self._disk_sig()
             self.id_problems = self._id_problems(self.trees)

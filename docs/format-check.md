@@ -100,6 +100,36 @@ opens. It may replace an earlier list, but no other file.
 The exit status of a list is 1 if there are problems, and 0 if there are none or only
 warnings.
 
+## Correcting many files at once
+
+`--reformat` corrects one thing in all the files, without the browser. So far there is
+one: `punctuation`, which moves low punctuation as high as it goes, as Fix does for
+one mark.
+
+```bash
+annotald2 --reformat punctuation --dry-run texts/   # only say what would change
+annotald2 --reformat punctuation texts/             # change the files
+```
+
+- **It changes the annotation**, not only the format. Ask first whether your project
+  attaches punctuation as high as possible. To see each mark, use
+  `--format-check --list --all --only low-punctuation`.
+- **Only the trees with low punctuation are written again**, in their file's
+  layout. Everything else stays byte for byte, also IDs and coindices. If a
+  file's trees are indented in a way of their own, as in YCOE, those that change are
+  indented as saving in the editor would.
+- **Words, marks and empty categories keep their order.** Before a file is written,
+  the new text is read and compared with the old.
+- A file with a bracket error, or one that is not UTF-8, is left alone and named at the
+  end, and the exit status is then 1.
+- Each file that changes is kept as it was, with `.bak` after its name (in place of an
+  earlier `.bak`).
+- If a file is open in Annotald at the same time, saving there refuses to overwrite the new
+  version: reload the page, or start again. Save your edits first.
+- Under version control, commit your other changes first, so that this is a commit of its own.
+- `--recursive` and `--manifest` work as for the list. Punctuation labels with letters
+  (`PON`) are only recognized with the corpus's settings file.
+
 ## The kinds of problems
 
 | kind | what it finds |

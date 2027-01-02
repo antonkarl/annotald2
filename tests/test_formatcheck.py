@@ -30,7 +30,7 @@ class RulesTest(unittest.TestCase):
             with self.subTest(c["name"]):
                 t, = parse(c["tree"])
                 low = list(formatcheck.low_punctuation(t, set()))
-                self.assertEqual([m.text for m, _, _, sure in low if sure], c["low"])
+                self.assertEqual(sorted(m.text for m, _, _, sure in low if sure), sorted(c["low"]))
                 self.assertEqual([m.text for m, _, _, sure in low if not sure], c["possible"])
                 lone = [n.label for n, kind, _ in formatcheck.index_problems(t) if kind == "lone-index"]
                 self.assertEqual(sorted(lone), sorted(c["lone"]))

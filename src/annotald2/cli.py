@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import __version__
 from .psd import MARKERS, PsdError
-from . import config, errors, formatcheck
+from . import config, errors, formatcheck, reformat
 from .checks import (Checker, TbsWorker, checks_problem, find_checks_dir, manifest_problem, tbs_command,
                      tbs_env)
 from .config import DEFAULT_FORMAT_CHECKS, FORMAT_CHECKS
@@ -280,7 +280,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="annotald2", description="Annotate Penn-style treebank (.psd) files in the browser.",
         epilog="With --query, give any number of .psd files and folders: Annotald opens only the trees "
                "the query finds, and saving writes each back into its own file.")
-    ap.add_argument("paths", nargs="+", metavar="FILE", help="the .psd file to edit (with --query or --format-check: files and folders)")
+    ap.add_argument("paths", nargs="+", metavar="FILE", help="the .psd file to edit (with --query, --format-check or --reformat: files and folders)")
     ap.add_argument("-q", "--query", help="edit only the trees this PaCQL query finds: a .pacql file, or the query itself (\\n for new lines)")
     ap.add_argument("-s", "--settings", action="append", help="settings.js file; give it again for more (later ones override earlier ones). Default: settings.js next to the file or in the current directory")
     ap.add_argument("-p", "--port", type=port_number, default=8484, help="port to listen on (default 8484; another free one is picked if taken)")
@@ -295,13 +295,15 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--lemmas", action="store_true", default=None, help="show the Lemmas checkbox (or lemmas = true in a config file)")
     ap.add_argument("--lemma-separator", metavar="SEP", help="how lemmas are written: '=' for word=lemma, '-' for word-lemma, '' for none (default: as the manifest says, or as found in the file)")
     ap.add_argument("--split-word-marker", metavar="MARK", help="what marks the parts of a word you split: '@' (zu@ @m) or '$' (default: as in the file, or '@')")
-    ap.add_argument("--recursive", action="store_true", help="with --query or --format-check: search every subfolder of a folder, however deep (by default not below a folder with trees)")
+    ap.add_argument("--recursive", action="store_true", help="with --query, --format-check or --reformat: search every subfolder of a folder, however deep (by default not below a folder with trees)")
     ap.add_argument("--format-check", action="store_true", help="check the format of files and folders, not the analysis (brackets, IDs, indexes, low punctuation, lemmas), and edit the trees with problems")
     ap.add_argument("--list", action="store_true", help="with --format-check: only list the problems in the terminal, at most 10 of a kind if there are many, and count them")
     ap.add_argument("--all", action="store_true", help="with --format-check: list every problem")
     ap.add_argument("-o", "--output", metavar="FILE", help="with --format-check: write every problem to FILE, a table with tabs between the columns; only the counts are shown")
     ap.add_argument("--only", action="append", metavar="KINDS", help="with --format-check: only these kinds of problems, such as low-punctuation,no-id")
     ap.add_argument("--escape-dash", action="store_true", help="with --format-check: also report hyphens in words and lemmas that are not written <dash/>, in files with word-lemma")
+    ap.add_argument("--reformat", metavar="WHAT", help="correct one thing in all the files and folders, without the browser: 'punctuation' attaches low punctuation as high as it goes. Each file that changes is kept as FILE.bak")
+    ap.add_argument("--dry-run", action="store_true", help="with --reformat: only say what would change")
     ap.add_argument("--debug", action="store_true", help="show the Python traceback of an unexpected error (it is always in the log file)")
     # corpus tips are experimental: off unless asked for, and not in --help
     ap.add_argument("--tips", action="append", metavar="CORPUS", help=argparse.SUPPRESS)
@@ -310,6 +312,37 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action=_Version, nargs=0, help="show the versions of Annotald and Treebank Studio")
     ap.set_defaults(format_checks=None)  # only in config files
     return ap
+
+
+def files_to_check(args) -> tuple[list[Path], list[Path], dict, str | None, list[str]]:
+    """For --format-check and --reformat: (the files and folders given, all
+    the files in them, the config, the manifest of the command line, the
+    labels of punctuation)."""
+    paths = [find_file(p, True) for p in args.paths]
+    first = paths[0] if paths[0].is_file() else paths[0] / "x.psd"
+    cfg, _ = config.load(first, warn=lambda text: print(f"annotald2: warning: {text}", file=sys.stderr))
+    manifest = args.manifest and str(Path(args.manifest).expanduser())
+    if problem := manifest_problem(manifest):
+        raise InputError(problem)
+    labels = punctuation_labels(None, manifest or cfg.get("manifest"))
+    try:
+        files = psd_files(paths, lambda text: print(f"Note: {text}", file=sys.stderr), args.recursive)
+    except QueryError as e:
+        raise InputError(str(e)) from None
+    if not files:
+        raise InputError("no .psd files, or .txt files with trees, in " + ", ".join(map(str, paths)))
+    return paths, files, cfg, manifest, labels
+
+
+def reformat_files(args) -> int:
+    """annotald2 --reformat WHAT: correct one thing in all the files."""
+    if args.query or args.format_check:
+        raise InputError(f"--reformat and {'--query' if args.query else '--format-check'} are different things to do: give one of them")
+    if args.reformat not in reformat.WHAT:
+        names = ", ".join(reformat.WHAT)
+        raise InputError(f"--reformat: there is no {args.reformat!r}. Say what to correct before the files: {names}")
+    _, files, _, _, labels = files_to_check(args)
+    return reformat.run(files, set(labels), args.dry_run)
 
 
 def format_check(args) -> int:
@@ -323,20 +356,9 @@ def format_check(args) -> int:
     output = Path(args.output).expanduser() if args.output else None
     if output:
         formatcheck.check_output(output)
-    paths = [find_file(p, True) for p in args.paths]
+    paths, files, cfg, manifest, labels = files_to_check(args)
     first = paths[0] if paths[0].is_file() else paths[0] / "x.psd"
-    cfg, _ = config.load(first, warn=lambda text: print(f"annotald2: warning: {text}", file=sys.stderr))
-    manifest = args.manifest and str(Path(args.manifest).expanduser())
-    if problem := manifest_problem(manifest):
-        raise InputError(problem)
-    labels = punctuation_labels(None, manifest or cfg.get("manifest"))
     marker = marker_option(args.split_word_marker or cfg.get("split_word_marker"))
-    try:
-        files = psd_files(paths, lambda text: print(f"Note: {text}", file=sys.stderr), args.recursive)
-    except QueryError as e:
-        raise InputError(str(e)) from None
-    if not files:
-        raise InputError("no .psd files, or .txt files with trees, in " + ", ".join(map(str, paths)))
     lemmas = lemma_option(args.lemma_separator if args.lemma_separator is not None else cfg.get("lemma_separator"),
                           manifest or cfg.get("manifest"))
     escape_dash = args.escape_dash or bool(only and "unescaped-dash" in only)
@@ -413,13 +435,17 @@ def run(argv: list[str] | None = None) -> int:
     args.paths = expand(args.paths)
     if args.query is not None and not args.query.strip():
         raise InputError("the query is empty (give --query a .pacql file, or the query itself in quotes)")
-    if args.recursive and not (args.query or args.format_check):
-        raise InputError("--recursive is for folders, with --query or --format-check")
-    if args.format_check:
+    if args.recursive and not (args.query or args.format_check or args.reformat is not None):
+        raise InputError("--recursive is for folders, with --query, --format-check or --reformat")
+    if args.dry_run and args.reformat is None:
+        raise InputError("--dry-run is for --reformat")
+    if args.format_check and args.reformat is None:
         return format_check(args)
     for option in ("list", "all", "output", "only", "escape-dash"):
         if getattr(args, option.replace("-", "_")):
             raise InputError(f"--{option} is for --format-check")
+    if args.reformat is not None:
+        return reformat_files(args)
     if not args.query and len(args.paths) != 1:
         raise InputError("give one .psd file (or use --query to search several files)")
     if args.query:
